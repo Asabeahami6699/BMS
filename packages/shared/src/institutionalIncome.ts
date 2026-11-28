@@ -18,6 +18,35 @@ export const INSTITUTIONAL_INCOME_SOURCE_LABELS: Record<InstitutionalIncomeSourc
   other: "Other income"
 };
 
+export const INCOME_ACCOUNT_TYPE_LABELS: Record<string, string> = {
+  susu: "Susu Account",
+  savings: "Savings Account",
+  current: "Current Account",
+  meba_daakye: "Meba Daakye Account",
+  fixed_deposit: "Fixed Deposit Account",
+  loan: "Loan Account"
+};
+
+export function formatIncomeAccountTypeLabel(
+  accountType: string | null | undefined,
+  source?: InstitutionalIncomeSource
+): string | null {
+  const normalized = accountType?.trim().toLowerCase();
+  if (normalized) {
+    if (INCOME_ACCOUNT_TYPE_LABELS[normalized]) {
+      return INCOME_ACCOUNT_TYPE_LABELS[normalized];
+    }
+    return normalized
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+  if (source === "susu_commission") return "Susu Account";
+  if (source === "savings_fee") return "Savings Account";
+  if (source === "current_fee") return "Current Account";
+  if (source === "meba_daakye_fee") return "Meba Daakye Account";
+  return null;
+}
+
 export const incomeReportPeriodSchema = z.enum(["daily", "weekly", "monthly", "yearly"]);
 export type IncomeReportPeriod = z.infer<typeof incomeReportPeriodSchema>;
 
@@ -46,6 +75,9 @@ export const institutionalIncomeEntrySchema = z.object({
   customerId: z.string().nullable().optional(),
   customerName: z.string().nullable().optional(),
   customerAccountNumber: z.string().nullable().optional(),
+  customerAccountType: z.string().nullable().optional(),
+  sourceAccountLabel: z.string().nullable().optional(),
+  incomeAccountLabel: z.string().nullable().optional(),
   transactionId: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
   idempotencyKey: z.string().min(1),

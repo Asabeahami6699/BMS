@@ -1014,6 +1014,12 @@ export const SETTINGS_ROUTE_VISIBILITY: SettingsRouteVisibilityRow[] = [
     roles: ["admin"]
   },
   {
+    routePath: "settings/system-lock",
+    label: "System lock",
+    anyPermissions: ["workspace.notifications", "users.read"],
+    roles: ["admin"]
+  },
+  {
     routePath: "settings/loan-qualification",
     label: "Loan qualification",
     anyPermissions: ["loans.qualification.manage"],

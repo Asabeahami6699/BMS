@@ -3,9 +3,11 @@ import { Link } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import {
   INSTITUTIONAL_INCOME_SOURCE_LABELS,
+  formatIncomeAccountTypeLabel,
   hasAnyPermission,
   type IncomeReportPeriod,
   type InstitutionalIncomeCapitalTransfer,
+  type InstitutionalIncomeSource,
   type Permission
 } from "@bms/shared";
 import {
@@ -182,6 +184,9 @@ export function InstitutionalIncomePage({ role, permissions, susuOnly, defaultBr
   }, [report, branchOptions]);
 
   const [postingSearch, setPostingSearch] = useState("");
+  const [postingSourceFilter, setPostingSourceFilter] = useState<InstitutionalIncomeSource | "all">(
+    "all"
+  );
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [transferBranchId, setTransferBranchId] = useState("");
   const [transferAmount, setTransferAmount] = useState("");
@@ -314,15 +319,33 @@ export function InstitutionalIncomePage({ role, permissions, susuOnly, defaultBr
     }
   }
 
+  const availablePostingSources = useMemo(() => {
+    if (!report) {
+      return [] as InstitutionalIncomeSource[];
+    }
+    const set = new Set<InstitutionalIncomeSource>();
+    for (const entry of report.recentEntries) {
+      set.add(entry.source);
+    }
+    return [...set];
+  }, [report]);
+
   const recentEntries = useMemo(() => {
     if (!report) {
       return [];
     }
-    const base = report.recentEntries.filter((entry) =>
-      branchOptions.length === 0
-        ? true
-        : branchOptions.some((b) => String(b.id) === String(entry.branchId))
-    );
+    const base = report.recentEntries.filter((entry) => {
+      if (
+        branchOptions.length > 0 &&
+        !branchOptions.some((b) => String(b.id) === String(entry.branchId))
+      ) {
+        return false;
+      }
+      if (postingSourceFilter !== "all" && entry.source !== postingSourceFilter) {
+        return false;
+      }
+      return true;
+    });
     const q = postingSearch.trim().toLowerCase();
     if (!q) {
       return base;
@@ -333,15 +356,21 @@ export function InstitutionalIncomePage({ role, permissions, susuOnly, defaultBr
         branchOptions.find((b) => String(b.id) === String(entry.branchId))?.name ??
         "";
       const sourceLabel = INSTITUTIONAL_INCOME_SOURCE_LABELS[entry.source] ?? entry.source;
+      const acctTypeLabel =
+        entry.sourceAccountLabel ??
+        formatIncomeAccountTypeLabel(entry.customerAccountType, entry.source) ??
+        "";
       return (
         (entry.customerName ?? "").toLowerCase().includes(q) ||
         (entry.customerAccountNumber ?? "").toLowerCase().includes(q) ||
+        acctTypeLabel.toLowerCase().includes(q) ||
+        (entry.incomeAccountLabel ?? "").toLowerCase().includes(q) ||
         branchName.toLowerCase().includes(q) ||
         sourceLabel.toLowerCase().includes(q) ||
         (entry.notes ?? "").toLowerCase().includes(q)
       );
     });
-  }, [report, branchOptions, postingSearch, tenantBranchRows]);
+  }, [report, branchOptions, postingSearch, postingSourceFilter, tenantBranchRows]);
 
   const periodRange = report
     ? report.fromDate === report.toDate
@@ -658,22 +687,47 @@ export function InstitutionalIncomePage({ role, permissions, susuOnly, defaultBr
               <header className="income-panel__head">
                 <div>
                   <h2 id="income-ledger-heading">Postings</h2>
-                  <p className="muted">Fee credits in this period</p>
+                  <p className="muted">
+                    Fee credits in this period with originating customer, account &amp; income
+                    ledger
+                  </p>
                 </div>
                 <input
                   type="search"
                   className="income-panel__search"
                   value={postingSearch}
                   onChange={(e) => setPostingSearch(e.target.value)}
-                  placeholder="Search customer, account #, branch…"
+                  placeholder="Search name, account #, account type, branch…"
                   aria-label="Search fee postings"
                 />
               </header>
 
+              {availablePostingSources.length > 1 ? (
+                <div className="income-ledger-filters" role="group" aria-label="Filter by fee source">
+                  <button
+                    type="button"
+                    className={`income-filter-pill${postingSourceFilter === "all" ? " is-active" : ""}`}
+                    onClick={() => setPostingSourceFilter("all")}
+                  >
+                    All accounts
+                  </button>
+                  {availablePostingSources.map((src) => (
+                    <button
+                      key={src}
+                      type="button"
+                      className={`income-filter-pill${postingSourceFilter === src ? " is-active" : ""}`}
+                      onClick={() => setPostingSourceFilter(src)}
+                    >
+                      {INSTITUTIONAL_INCOME_SOURCE_LABELS[src] ?? src}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
               {recentEntries.length === 0 ? (
                 <p className="income-empty muted">
-                  {postingSearch.trim()
-                    ? "No postings match your search."
+                  {postingSearch.trim() || postingSourceFilter !== "all"
+                    ? "No postings match your filter."
                     : "No postings in this period."}
                 </p>
               ) : (
@@ -683,6 +737,13 @@ export function InstitutionalIncomePage({ role, permissions, susuOnly, defaultBr
                       tenantBranchRows.find((b) => b.branchId === entry.branchId)?.branchName ??
                       branchOptions.find((b) => String(b.id) === String(entry.branchId))?.name ??
                       "Branch";
+                    const incomeAcctLabel =
+                      entry.incomeAccountLabel ??
+                      report?.accounts.find((a) => a.id === entry.incomeAccountId)?.label ??
+                      null;
+                    const sourceAccountLabel =
+                      entry.sourceAccountLabel ??
+                      formatIncomeAccountTypeLabel(entry.customerAccountType, entry.source);
                     const reversed = Boolean(entry.reversedAt);
                     const isReversal = Boolean(entry.reversesEntryId);
                     const status = isReversal ? "reversal" : reversed ? "reversed" : "posted";
@@ -698,22 +759,40 @@ export function InstitutionalIncomePage({ role, permissions, susuOnly, defaultBr
                           <span className="muted">{branchName}</span>
                         </div>
                         <div className="income-ledger__what">
-                          <strong>
-                            {INSTITUTIONAL_INCOME_SOURCE_LABELS[entry.source] ?? entry.source}
-                          </strong>
+                          <div className="income-ledger__title-row">
+                            <strong>
+                              {INSTITUTIONAL_INCOME_SOURCE_LABELS[entry.source] ?? entry.source}
+                            </strong>
+                            {sourceAccountLabel ? (
+                              <span
+                                className={`income-ledger__acct-type income-ledger__acct-type--${entry.source}`}
+                              >
+                                {sourceAccountLabel}
+                              </span>
+                            ) : null}
+                          </div>
                           {entry.customerName || entry.customerAccountNumber ? (
-                            <span className="income-ledger__customer">
-                              <span>{entry.customerName ?? "Customer"}</span>
+                            <div className="income-ledger__customer">
+                              <span className="income-ledger__customer-name">
+                                {entry.customerName ?? "Customer"}
+                              </span>
                               {entry.customerAccountNumber ? (
                                 <code className="income-ledger__acct">
                                   {entry.customerAccountNumber}
                                 </code>
                               ) : null}
-                            </span>
+                            </div>
                           ) : null}
-                          <span className="muted" title={entry.notes ?? undefined}>
-                            {shortenNote(entry.notes)}
-                          </span>
+                          <div className="income-ledger__meta">
+                            <span className="muted" title={entry.notes ?? undefined}>
+                              {shortenNote(entry.notes)}
+                            </span>
+                            {incomeAcctLabel ? (
+                              <span className="income-ledger__dest" title={incomeAcctLabel}>
+                                → {incomeAcctLabel}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
                         <div className="income-ledger__amt">
                           <strong>{formatMoney(entry.amount)}</strong>

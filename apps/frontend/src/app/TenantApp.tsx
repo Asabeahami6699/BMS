@@ -16,6 +16,7 @@ import { CommissionPolicyCard } from "./CommissionPolicyCard";
 import { SusuCycleCommissionPage } from "./SusuCycleCommissionPage";
 import { CustomerOpsCard } from "./CustomerOpsCard";
 import { DashboardShell } from "./DashboardShell";
+import { TopbarBranchMenu } from "./components/TopbarBranchMenu";
 import { SettingsApprovalWorkflowsPage } from "./settings/SettingsApprovalWorkflowsPage";
 import { ModulePlaceholderCard } from "./ModulePlaceholderCard";
 import { PayslipCard } from "./PayslipCard";
@@ -28,6 +29,7 @@ import { SettingsFormSetupPage } from "./settings/SettingsFormSetupPage";
 import { applyTenantFontStep } from "./fontSize";
 import { SettingsNotificationsPage } from "./settings/SettingsNotificationsPage";
 import { SiteAnnouncementsManagerPage } from "./SiteAnnouncementsManagerPage";
+import { SystemLockManagerPage } from "./SystemLockManagerPage";
 import { SettingsLoanQualificationPage } from "./settings/SettingsLoanQualificationPage";
 import { SettingsSubscriptionPage } from "./settings/SettingsSubscriptionPage";
 import { SettingsHubPage } from "./SettingsHubPage";
@@ -116,7 +118,6 @@ import { BankingOverviewPage } from "./BankingOverviewPage";
 import { useBranchesLiveSync } from "./hooks/useBranchesLiveSync";
 import { useBranchesStore } from "./stores/branchesStore";
 import { ALL_BRANCHES_SCOPE, getRuntimeBranchId, setRuntimeBranchId } from "./api";
-import { formatBranchLabel } from "./branchDisplay";
 import { useBranchContextSync } from "./hooks/useBranchContextSync";
 import { FieldAgentApp } from "../agent/FieldAgentApp";
 import { OverviewPage } from "./OverviewPage";
@@ -293,33 +294,15 @@ export function TenantApp() {
       onLogout={handleLogout}
       topbarActions={
         showBranchSelector ? (
-          <div className="dash-header-branch">
-            <label className="dash-header-branch__label" htmlFor="active-branch-context">
-              Branch context
-            </label>
-            <select
-              id="active-branch-context"
-              className="dash-header-branch__select"
-              value={selectedBranch || ALL_BRANCHES_SCOPE}
-              onChange={(e) => {
-                const next = e.target.value;
-                setSelectedBranch(next);
-                setRuntimeBranchId(next);
-              }}
-            >
-              <option value={ALL_BRANCHES_SCOPE}>All branches</option>
-              {selectedBranch &&
-              selectedBranch !== ALL_BRANCHES_SCOPE &&
-              !branches.some((b) => b.id === selectedBranch) ? (
-                <option value={selectedBranch}>{formatBranchLabel(selectedBranch, branches)}</option>
-              ) : null}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name} ({b.code})
-                </option>
-              ))}
-            </select>
-          </div>
+          <TopbarBranchMenu
+            branches={branches}
+            selectedBranch={selectedBranch}
+            allBranchesScope={ALL_BRANCHES_SCOPE}
+            onSelectBranch={(next) => {
+              setSelectedBranch(next);
+              setRuntimeBranchId(next);
+            }}
+          />
         ) : undefined
       }
     >
@@ -984,6 +967,14 @@ export function TenantApp() {
           element={
             <TenantSettingsRoute route="settings/announcements" role={role} permissions={permissions}>
               <SiteAnnouncementsManagerPage scope="tenant" />
+            </TenantSettingsRoute>
+          }
+        />
+        <Route
+          path="/settings/system-lock"
+          element={
+            <TenantSettingsRoute route="settings/system-lock" role={role} permissions={permissions}>
+              <SystemLockManagerPage scope="tenant" />
             </TenantSettingsRoute>
           }
         />

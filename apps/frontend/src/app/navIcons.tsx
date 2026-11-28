@@ -103,6 +103,8 @@ const iconByPath: Record<string, string> = {
   "settings/notifications": "🔔",
   "settings/announcements": "📢",
   announcements: "📢",
+  "settings/system-lock": "🔒",
+  "system-lock": "🔒",
   "settings/audit-logs": "📋"
 };
 

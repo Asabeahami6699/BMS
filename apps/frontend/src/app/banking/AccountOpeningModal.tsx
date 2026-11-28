@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { bankProductDisplayLabel, type TenantBankProduct } from "@bms/shared";
+import {
+  bankProductDisplayLabel,
+  validateCustomerPhoneNumber,
+  type TenantBankProduct
+} from "@bms/shared";
 import type { Branch } from "../api";
 import { Modal } from "../../components/Modal";
+import { useToast } from "../../components/Toast";
 
 export type AccountOpeningFormValues = {
   accountNumber: string;
@@ -52,8 +57,10 @@ export function AccountOpeningModal({
   onClose,
   onSubmit
 }: Props) {
+  const { showToast } = useToast();
   const [form, setForm] = useState<AccountOpeningFormValues>(EMPTY_FORM);
   const seededRef = useRef(false);
+  const phoneIssue = form.phone.trim() ? validateCustomerPhoneNumber(form.phone) : null;
 
   useEffect(() => {
     if (!open) {
@@ -82,6 +89,13 @@ export function AccountOpeningModal({
   }
 
   async function handleSubmit() {
+    if (form.phone.trim()) {
+      const phoneErr = validateCustomerPhoneNumber(form.phone);
+      if (phoneErr) {
+        showToast(phoneErr, "error");
+        return;
+      }
+    }
     await onSubmit(form);
   }
 
@@ -142,10 +156,22 @@ export function AccountOpeningModal({
               <span>Phone</span>
               <input
                 type="tel"
+                inputMode="tel"
                 value={form.phone}
                 onChange={(e) => patchForm({ phone: e.target.value })}
-                placeholder="Customer phone"
+                placeholder="e.g. 0241234567"
+                aria-invalid={Boolean(phoneIssue)}
+                className={phoneIssue ? "field-input--invalid" : undefined}
               />
+              {phoneIssue ? (
+                <small className="field-phone-hint field-phone-hint--error" role="alert">
+                  {phoneIssue}
+                </small>
+              ) : form.phone.trim() ? (
+                <small className="field-phone-hint field-phone-hint--ok">
+                  ✓ {form.phone.replace(/\D/g, "").length} digits — valid number
+                </small>
+              ) : null}
             </label>
             <label className="field">
               <span>Email</span>

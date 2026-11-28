@@ -28,6 +28,11 @@ const SETTINGS_ENTRIES = [
     description: "Publish timed top-bar announcements for all staff and field agents in your company."
   },
   {
+    to: "settings/system-lock",
+    label: "System Lock",
+    description: "Lock your company workspace during maintenance so staff and field agents see a maintenance screen."
+  },
+  {
     to: "settings/loan-qualification",
     label: "Loan qualification",
     description: "Consistency period, Susu thresholds, passbook collateral %, and Susu disbursement."

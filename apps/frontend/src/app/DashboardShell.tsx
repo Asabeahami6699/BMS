@@ -8,6 +8,7 @@ import { GlobalSearch } from "./components/GlobalSearch";
 import { DashboardNotifications } from "./components/DashboardNotifications";
 import { DashboardLoadingBar } from "./components/DashboardLoadingBar";
 import { FloatingAnnouncementBar } from "../components/FloatingAnnouncementBar";
+import { SystemLockOverlay } from "../components/SystemLockOverlay";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { InstallAppButton } from "../pwa/InstallAppButton";
 import { useDashboardPageLoading } from "./hooks/useDashboardPageLoading";
@@ -95,7 +96,23 @@ export function DashboardShell({
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+  const profileCloseTimerRef = useRef<number | null>(null);
   const sidebarRef = useRef<HTMLElement>(null);
+
+  function cancelProfileClose() {
+    if (profileCloseTimerRef.current !== null) {
+      window.clearTimeout(profileCloseTimerRef.current);
+      profileCloseTimerRef.current = null;
+    }
+  }
+
+  function scheduleProfileClose() {
+    cancelProfileClose();
+    profileCloseTimerRef.current = window.setTimeout(() => {
+      setProfileOpen(false);
+      profileCloseTimerRef.current = null;
+    }, 160);
+  }
 
   function handleSidebarMouseLeave() {
     const active = document.activeElement;
@@ -185,8 +202,18 @@ export function DashboardShell({
         setProfileOpen(false);
       }
     }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setProfileOpen(false);
+      }
+    }
     document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
+      cancelProfileClose();
+    };
   }, []);
 
   function toggleGroup(id: string) {
@@ -402,6 +429,7 @@ export function DashboardShell({
 
       <div className="dash-main">
         <div className="dash-header-shell">
+          <SystemLockOverlay variant="desktop" />
           <FloatingAnnouncementBar variant="desktop" />
           <header className="dash-header">
             <div className="dash-header-start">
@@ -430,7 +458,21 @@ export function DashboardShell({
               <ThemeToggle />
               <DashboardNotifications enabled={notificationsEnabled} />
 
-              <div className={`dash-profile-menu${profileOpen ? " is-open" : ""}`} ref={profileRef}>
+              <div
+                className={`dash-profile-menu${profileOpen ? " is-open" : ""}`}
+                ref={profileRef}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === "mouse") {
+                    cancelProfileClose();
+                    setProfileOpen(true);
+                  }
+                }}
+                onPointerLeave={(e) => {
+                  if (e.pointerType === "mouse") {
+                    scheduleProfileClose();
+                  }
+                }}
+              >
               <button
                 type="button"
                 className="dash-profile-trigger"

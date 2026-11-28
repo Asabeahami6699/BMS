@@ -12,7 +12,8 @@ import {
   formatIdCardTypeLabel,
   registrationFormIssue,
   registrationPayloadForSetup,
-  showDailyContributionForAccountType
+  showDailyContributionForAccountType,
+  validateCustomerPhoneNumber
 } from "@bms/shared";
 import type { Branch, Customer, FieldAgentOption } from "../app/api";
 import {
@@ -32,6 +33,14 @@ import { toUserFacingError } from "../lib/networkError";
 
 function money(amount: number): string {
   return formatGhs(amount);
+}
+
+function Req() {
+  return (
+    <span className="field-required-star" aria-hidden="true">
+      *
+    </span>
+  );
 }
 
 const NATIONALITY_OPTIONS = [
@@ -711,9 +720,16 @@ export function RegistrationModal({
     };
   }
 
+  const phoneDigitsCount = form.phone.replace(/\D/g, "").length;
+  const phoneIssue = form.phone.trim() ? validateCustomerPhoneNumber(form.phone) : null;
+
   function reviewError(): string | null {
     if (!form.fullName.trim() || !form.phone.trim() || !form.location.trim()) {
       return "Fill in the customer's name, phone, and location.";
+    }
+    const phoneErr = validateCustomerPhoneNumber(form.phone);
+    if (phoneErr) {
+      return phoneErr;
     }
     const issue = registrationFormIssue(draftRegistration(), formSetup);
     if (issue) {
@@ -937,7 +953,10 @@ export function RegistrationModal({
             ) : null}
             <div className="agent-form__grid">
               <label className="field">
-                <span>Home branch</span>
+                <span>
+                  Home branch
+                  <Req />
+                </span>
                 <select
                   value={homeBranchId}
                   onChange={(e) => setHomeBranchId(e.target.value)}
@@ -952,7 +971,10 @@ export function RegistrationModal({
                 </select>
               </label>
               <label className="field">
-                <span>Assigned field agent</span>
+                <span>
+                  Assigned field agent
+                  <Req />
+                </span>
                 <select
                   value={assignedFieldAgentId}
                   onChange={(e) => setAssignedFieldAgentId(e.target.value)}
@@ -977,7 +999,10 @@ export function RegistrationModal({
           <h3 className="agent-form__section-title">Personal details</h3>
           <div className="agent-form__grid">
             <label className="field agent-form__span-2">
-              <span>Full name</span>
+              <span>
+                Full name
+                <Req />
+              </span>
               <input
                 value={form.fullName}
                 onChange={(e) => updateField("fullName", e.target.value)}
@@ -989,7 +1014,10 @@ export function RegistrationModal({
 
             {formSetup.fields.email !== "hidden" ? (
             <label className="field">
-              <span>Email{formSetup.fields.email === "optional" ? " (optional)" : ""}</span>
+              <span>
+                Email
+                {formSetup.fields.email === "required" ? <Req /> : " (optional)"}
+              </span>
               <input
                 type="email"
                 value={form.email}
@@ -1002,7 +1030,10 @@ export function RegistrationModal({
             ) : null}
 
             <label className="field">
-              <span>Phone</span>
+              <span>
+                Phone
+                <Req />
+              </span>
               <input
                 type="tel"
                 inputMode="tel"
@@ -1010,15 +1041,30 @@ export function RegistrationModal({
                 onChange={(e) => updateField("phone", e.target.value)}
                 placeholder="e.g. 024 123 4567"
                 autoComplete="tel"
+                aria-invalid={Boolean(phoneIssue)}
+                className={phoneIssue ? "field-input--invalid" : undefined}
                 required
               />
+              {phoneIssue ? (
+                <small className="field-phone-hint field-phone-hint--error" role="alert">
+                  {phoneIssue}
+                </small>
+              ) : form.phone.trim() ? (
+                <small className="field-phone-hint field-phone-hint--ok">
+                  ✓ {phoneDigitsCount} digits — ready for SMS alerts
+                </small>
+              ) : (
+                <small className="field-phone-hint muted">
+                  Enter a 10-digit mobile number (e.g. 0241234567) for SMS notifications.
+                </small>
+              )}
             </label>
 
             {formSetup.fields.dateOfBirth !== "hidden" ? (
               <label className="field">
                 <span>
                   Date of birth
-                  {formSetup.fields.dateOfBirth === "optional" ? " (optional)" : ""}
+                  {formSetup.fields.dateOfBirth === "required" ? <Req /> : " (optional)"}
                 </span>
                 <input
                   type="date"
@@ -1034,7 +1080,7 @@ export function RegistrationModal({
               <label className="field">
                 <span>
                   Occupation
-                  {formSetup.fields.occupation === "optional" ? " (optional)" : ""}
+                  {formSetup.fields.occupation === "required" ? <Req /> : " (optional)"}
                 </span>
                 <input
                   value={form.occupation}
@@ -1046,7 +1092,10 @@ export function RegistrationModal({
             ) : null}
 
             <label className="field">
-              <span>Location / area</span>
+              <span>
+                Location / area
+                <Req />
+              </span>
               <input
                 value={form.location}
                 onChange={(e) => updateField("location", e.target.value)}
@@ -1057,7 +1106,10 @@ export function RegistrationModal({
 
             {formSetup.fields.houseNumber !== "hidden" ? (
             <label className="field">
-              <span>House number{formSetup.fields.houseNumber === "optional" ? " (optional)" : ""}</span>
+              <span>
+                House number
+                {formSetup.fields.houseNumber === "required" ? <Req /> : " (optional)"}
+              </span>
               <input
                 value={form.houseNumber}
                 onChange={(e) => updateField("houseNumber", e.target.value)}
@@ -1068,7 +1120,10 @@ export function RegistrationModal({
             ) : null}
 
             <label className="field agent-form__span-2">
-              <span>Account type</span>
+              <span>
+                Account type
+                <Req />
+              </span>
               <select
                 value={form.accountType}
                 onChange={(e) => updateField("accountType", e.target.value as AccountType)}
@@ -1108,7 +1163,8 @@ export function RegistrationModal({
 
             <label className="field">
               <span>
-                Initial deposit (GHS){openingFee > 0 ? ` — min ${money(openingFee)}` : ""} *
+                Initial deposit (GHS){openingFee > 0 ? ` — min ${money(openingFee)}` : ""}
+                <Req />
               </span>
               <input
                 type="number"
@@ -1181,7 +1237,7 @@ export function RegistrationModal({
               <label className="field">
                 <span>
                   {formatIdCardTypeLabel(form.idCardType)} number
-                  {formSetup.fields.idCardNumber === "optional" ? " (optional)" : ""}
+                  {formSetup.fields.idCardNumber === "required" ? <Req /> : " (optional)"}
                 </span>
                 <input
                   value={form.idCardNumber}
@@ -1213,7 +1269,10 @@ export function RegistrationModal({
               </p>
               <div className="agent-form__grid">
                 <label className="field">
-                  <span>Nationality / country of origin</span>
+                  <span>
+                    Nationality / country of origin
+                    <Req />
+                  </span>
                   <select
                     value={
                       customNationalityMode
@@ -1254,7 +1313,10 @@ export function RegistrationModal({
                 </label>
                 {customNationalityMode ? (
                   <label className="field">
-                    <span>Specify nationality</span>
+                    <span>
+                      Specify nationality
+                      <Req />
+                    </span>
                     <input
                       value={form.nationality}
                       onChange={(e) => updateField("nationality", e.target.value)}
@@ -1264,7 +1326,10 @@ export function RegistrationModal({
                   </label>
                 ) : null}
                 <label className="field">
-                  <span>Local introducer full name</span>
+                  <span>
+                    Local introducer full name
+                    <Req />
+                  </span>
                   <input
                     value={form.introducerName}
                     onChange={(e) => updateField("introducerName", e.target.value)}
@@ -1273,7 +1338,10 @@ export function RegistrationModal({
                   />
                 </label>
                 <label className="field">
-                  <span>Introducer phone number</span>
+                  <span>
+                    Introducer phone number
+                    <Req />
+                  </span>
                   <input
                     type="tel"
                     inputMode="tel"
@@ -1284,7 +1352,10 @@ export function RegistrationModal({
                   />
                 </label>
                 <label className="field">
-                  <span>Relationship to customer</span>
+                  <span>
+                    Relationship to customer
+                    <Req />
+                  </span>
                   <input
                     value={form.introducerRelationship}
                     onChange={(e) => updateField("introducerRelationship", e.target.value)}
@@ -1293,7 +1364,10 @@ export function RegistrationModal({
                   />
                 </label>
                 <label className="field agent-form__span-2">
-                  <span>Introducer Ghana Card number</span>
+                  <span>
+                    Introducer Ghana Card number
+                    <Req />
+                  </span>
                   <input
                     value={form.introducerGhanaCard}
                     onChange={(e) => updateField("introducerGhanaCard", e.target.value)}
@@ -1305,9 +1379,43 @@ export function RegistrationModal({
             </div>
           ) : null}
 
+          {form.idCardType !== "no_id_simplified_kyc" &&
+          formSetup.fields.idCardPhoto !== "hidden" &&
+          formSetup.fields.customerPhoto !== "hidden" ? (
+            <div className="agent-photos-guide">
+              <div className="agent-photos-guide__copy">
+                <strong>Required photos — check each slot carefully</strong>
+                <span className="muted">
+                  Put the <b>Ghana Card / ID card</b> in Box 1 and the{" "}
+                  <b>customer&apos;s face photo</b> in Box 2.
+                </span>
+              </div>
+              {idCardPhotoUrl || photoUrl ? (
+                <button
+                  type="button"
+                  className="button secondary button--sm agent-photos-swap-btn"
+                  title="Swap ID card photo and customer face photo if placed in the wrong box"
+                  onClick={() => {
+                    const prevIdUrl = idCardPhotoUrl;
+                    const prevIdName = idCardPhotoName;
+                    setIdCardPhotoUrl(photoUrl);
+                    setIdCardPhotoName(photoName);
+                    setPhotoUrl(prevIdUrl);
+                    setPhotoName(prevIdName);
+                    showToast("Swapped ID card photo and customer face photo", "info");
+                  }}
+                >
+                  ⇄ Swap photos
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="agent-form__photos">
             {form.idCardType !== "no_id_simplified_kyc" && formSetup.fields.idCardPhoto !== "hidden" ? (
             <AgentPhotoField
+              kind="id_card"
+              stepLabel="1 · ID Document"
               label="ID card photo"
               hint="Capture the front of the Ghana Card or other ID — must be readable."
               captureGuide="Center the ID card in the frame"
@@ -1324,15 +1432,21 @@ export function RegistrationModal({
 
             {form.idCardType === "no_id_simplified_kyc" || formSetup.fields.customerPhoto !== "hidden" ? (
             <AgentPhotoField
+              kind="portrait"
+              stepLabel={
+                form.idCardType === "no_id_simplified_kyc"
+                  ? "Customer Face"
+                  : "2 · Customer Face"
+              }
               label={
                 form.idCardType === "no_id_simplified_kyc"
                   ? "Customer face photo (required for Simplified KYC)"
-                  : "Customer photo"
+                  : "Customer face photo"
               }
               hint={
                 form.idCardType === "no_id_simplified_kyc"
                   ? "Required for face verification on withdrawals."
-                  : "Face photo of the customer for the account file."
+                  : "Clear face / passport photo of the customer for the account file."
               }
               captureGuide="Center the customer's face in the frame"
               facingMode="user"
@@ -1354,10 +1468,16 @@ export function RegistrationModal({
 
         {formSetup.fields.nextOfKin !== "hidden" ? (
         <fieldset className="agent-fieldset agent-form__section">
-          <legend>Next of kin{formSetup.fields.nextOfKin === "optional" ? " (optional)" : ""}</legend>
+          <legend>
+            Next of kin
+            {formSetup.fields.nextOfKin === "required" ? <Req /> : " (optional)"}
+          </legend>
           <div className="agent-form__grid">
             <label className="field">
-              <span>Name</span>
+              <span>
+                Name
+                {formSetup.fields.nextOfKin === "required" ? <Req /> : null}
+              </span>
               <input
                 value={form.kinName}
                 onChange={(e) => updateField("kinName", e.target.value)}
@@ -1366,7 +1486,10 @@ export function RegistrationModal({
               />
             </label>
             <label className="field">
-              <span>Phone number</span>
+              <span>
+                Phone number
+                {formSetup.fields.nextOfKin === "required" ? <Req /> : null}
+              </span>
               <input
                 type="tel"
                 inputMode="tel"
@@ -1393,7 +1516,10 @@ export function RegistrationModal({
             ) : (
               <>
                 <label className="field">
-                  <span>Next of kin location</span>
+                  <span>
+                    Next of kin location
+                    {formSetup.fields.nextOfKin === "required" ? <Req /> : null}
+                  </span>
                   <input
                     value={form.kinLocation}
                     onChange={(e) => updateField("kinLocation", e.target.value)}
@@ -1422,7 +1548,7 @@ export function RegistrationModal({
             <label className="field agent-form__field--amount">
               <span>
                 {form.accountType === "susu" ? "Daily savings amount (GHS)" : "Daily contribution (GHS)"}
-                {formSetup.fields.dailyContribution !== "required" ? " (optional)" : ""}
+                {formSetup.fields.dailyContribution === "required" ? <Req /> : " (optional)"}
               </span>
               <input
                 type="text"

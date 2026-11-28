@@ -25,6 +25,23 @@ vi.mock("./notificationService.js", () => ({
   notifyTenantStaff: async () => undefined
 }));
 
+vi.mock("./customerService.js", () => ({
+  listCustomers: async () => [
+    {
+      id: "11111111-1111-4111-8111-111111111111",
+      fullName: "Abena Mensah",
+      accountNumber: "AIY-000145",
+      accountType: "savings"
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      fullName: "Kofi Boateng",
+      accountNumber: "AIY-000288",
+      accountType: "susu"
+    }
+  ]
+}));
+
 import {
   clearMemoryCapitalEntries,
   createBranchCapitalEntry,
@@ -361,5 +378,44 @@ describe("Commission income transfer to Business Capital", () => {
         }
       )
     ).rejects.toThrow(/another branch/i);
+  });
+
+  it("enriches postings with customer name, account number, account type, and credited income account (including idempotency-key fallback)", async () => {
+    // Entry 1: savings_fee without explicit customerId — recovered from idempotencyKey
+    await postInstitutionalIncome(ADMIN_CTX, {
+      branchId: "br-1",
+      source: "savings_fee",
+      amount: 50,
+      businessDate: BUSINESS_DATE,
+      notes: "Savings opening fee (collected)",
+      idempotencyKey: "savings_fee:opening:11111111-1111-4111-8111-111111111111"
+    });
+    // Entry 2: susu_commission with explicit customerId
+    await postInstitutionalIncome(ADMIN_CTX, {
+      branchId: "br-1",
+      source: "susu_commission",
+      amount: 20,
+      customerId: "22222222-2222-4222-8222-222222222222",
+      businessDate: BUSINESS_DATE,
+      notes: "Cycle #1 commission",
+      idempotencyKey: "susu_commission:collect:tx-1"
+    });
+
+    const report = await getInstitutionalIncomeReport(ADMIN_CTX, { period: "daily" });
+    expect(report.recentEntries).toHaveLength(2);
+
+    const savingsEntry = report.recentEntries.find((e) => e.source === "savings_fee");
+    expect(savingsEntry?.customerName).toBe("Abena Mensah");
+    expect(savingsEntry?.customerAccountNumber).toBe("AIY-000145");
+    expect(savingsEntry?.customerAccountType).toBe("savings");
+    expect(savingsEntry?.sourceAccountLabel).toBe("Savings Account");
+    expect(savingsEntry?.incomeAccountLabel).toContain("Bondaye Branch");
+
+    const susuEntry = report.recentEntries.find((e) => e.source === "susu_commission");
+    expect(susuEntry?.customerName).toBe("Kofi Boateng");
+    expect(susuEntry?.customerAccountNumber).toBe("AIY-000288");
+    expect(susuEntry?.customerAccountType).toBe("susu");
+    expect(susuEntry?.sourceAccountLabel).toBe("Susu Account");
+    expect(susuEntry?.incomeAccountLabel).toContain("Bondaye Branch");
   });
 });

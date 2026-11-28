@@ -1,5 +1,6 @@
 import {
   CUSTOMER_ID_CARD_TYPE_OPTIONS,
+  validateCustomerPhoneNumber,
   type CustomerIdCardType,
   type UpdateCustomerDetailsInput
 } from "@bms/shared";
@@ -167,6 +168,11 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
       showToast("Phone number is required.", "error");
       return;
     }
+    const phoneErr = validateCustomerPhoneNumber(form.phone);
+    if (phoneErr) {
+      showToast(phoneErr, "error");
+      return;
+    }
     if (!form.location.trim()) {
       showToast("Location is required.", "error");
       return;
@@ -279,7 +285,12 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
           <h3 className="agent-form__section-title">Personal details</h3>
           <div className="agent-form__grid">
             <label className="field agent-form__span-2">
-              <span>Full name *</span>
+              <span>
+                Full name
+                <span className="field-required-star" aria-hidden="true">
+                  *
+                </span>
+              </span>
               <input
                 value={form.fullName}
                 onChange={(e) => updateField("fullName", e.target.value)}
@@ -288,13 +299,35 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
             </label>
 
             <label className="field">
-              <span>Phone *</span>
+              <span>
+                Phone
+                <span className="field-required-star" aria-hidden="true">
+                  *
+                </span>
+              </span>
               <input
                 type="tel"
+                inputMode="tel"
                 value={form.phone}
                 onChange={(e) => updateField("phone", e.target.value)}
+                placeholder="e.g. 0241234567"
+                aria-invalid={Boolean(form.phone.trim() && validateCustomerPhoneNumber(form.phone))}
+                className={
+                  form.phone.trim() && validateCustomerPhoneNumber(form.phone)
+                    ? "field-input--invalid"
+                    : undefined
+                }
                 required
               />
+              {form.phone.trim() && validateCustomerPhoneNumber(form.phone) ? (
+                <small className="field-phone-hint field-phone-hint--error" role="alert">
+                  {validateCustomerPhoneNumber(form.phone)}
+                </small>
+              ) : form.phone.trim() ? (
+                <small className="field-phone-hint field-phone-hint--ok">
+                  ✓ {form.phone.replace(/\D/g, "").length} digits — ready for SMS alerts
+                </small>
+              ) : null}
             </label>
 
             <label className="field">
@@ -308,7 +341,12 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
             </label>
 
             <label className="field">
-              <span>Location *</span>
+              <span>
+                Location
+                <span className="field-required-star" aria-hidden="true">
+                  *
+                </span>
+              </span>
               <input
                 value={form.location}
                 onChange={(e) => updateField("location", e.target.value)}
@@ -380,34 +418,72 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
             ) : null}
 
             <div className="agent-form__span-2">
-              <AgentPhotoField
-                label="Customer photo"
-                hint="Optional — upload a new photo to replace the existing one."
-                photoUrl={photoUrl}
-                photoName={photoName}
-                onPhotoChange={(nextUrl, nextName) => {
-                  setPhotoUrl(nextUrl);
-                  setPhotoName(nextName);
-                  setPhotoDirty(true);
-                }}
-              />
-            </div>
+              {form.idCardType !== "no_id_simplified_kyc" && (idCardPhotoUrl || photoUrl) ? (
+                <div className="agent-photos-guide" style={{ marginBottom: "0.75rem" }}>
+                  <div className="agent-photos-guide__copy">
+                    <strong>Identity photos</strong>
+                    <span className="muted">
+                      Keep the <b>ID card</b> and <b>customer face photo</b> in their matching
+                      boxes.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="button secondary button--sm agent-photos-swap-btn"
+                    title="Swap ID card photo and customer face photo"
+                    onClick={() => {
+                      const prevIdUrl = idCardPhotoUrl;
+                      const prevIdName = idCardPhotoName;
+                      setIdCardPhotoUrl(photoUrl);
+                      setIdCardPhotoName(photoName);
+                      setPhotoUrl(prevIdUrl);
+                      setPhotoName(prevIdName);
+                      setIdCardPhotoDirty(true);
+                      setPhotoDirty(true);
+                      showToast("Swapped ID card photo and customer face photo", "info");
+                    }}
+                  >
+                    ⇄ Swap photos
+                  </button>
+                </div>
+              ) : null}
 
-            {form.idCardType !== "no_id_simplified_kyc" ? (
-              <div className="agent-form__span-2">
+              <div className="agent-form__photos">
+                {form.idCardType !== "no_id_simplified_kyc" ? (
+                  <AgentPhotoField
+                    kind="id_card"
+                    stepLabel="1 · ID Document"
+                    label="ID card photo"
+                    hint="Optional — capture or upload the front of the Ghana Card or valid ID."
+                    photoUrl={idCardPhotoUrl}
+                    photoName={idCardPhotoName}
+                    onPhotoChange={(nextUrl, nextName) => {
+                      setIdCardPhotoUrl(nextUrl);
+                      setIdCardPhotoName(nextName);
+                      setIdCardPhotoDirty(true);
+                    }}
+                  />
+                ) : null}
+
                 <AgentPhotoField
-                  label="ID card photo"
-                  hint="Optional — upload a new ID card photo to replace the existing one."
-                  photoUrl={idCardPhotoUrl}
-                  photoName={idCardPhotoName}
+                  kind="portrait"
+                  stepLabel={
+                    form.idCardType !== "no_id_simplified_kyc"
+                      ? "2 · Customer Face"
+                      : "Customer Face"
+                  }
+                  label="Customer face photo"
+                  hint="Optional — capture or upload a clear face photo of the customer."
+                  photoUrl={photoUrl}
+                  photoName={photoName}
                   onPhotoChange={(nextUrl, nextName) => {
-                    setIdCardPhotoUrl(nextUrl);
-                    setIdCardPhotoName(nextName);
-                    setIdCardPhotoDirty(true);
+                    setPhotoUrl(nextUrl);
+                    setPhotoName(nextName);
+                    setPhotoDirty(true);
                   }}
                 />
               </div>
-            ) : null}
+            </div>
           </div>
         </section>
 

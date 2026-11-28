@@ -187,6 +187,13 @@ const ACTIVITY_RULES: ActivityRule[] = [
   },
   { methods: ["POST"], pattern: /^\/ai\/public-chat$/i, action: "AI public chat reply generated" },
 
+  { methods: ["POST"], pattern: /^\/system-lock$/i, action: "Activated system maintenance lock" },
+  { methods: ["PUT"], pattern: /^\/system-lock\/schedule$/i, action: "Updated daily auto-lock schedule" },
+  { methods: ["POST"], pattern: /^\/system-lock\/schedule\/skip-current$/i, action: "Unlocked current daily auto-lock window" },
+  { methods: ["POST"], pattern: /^\/system-lock\/[^/]+\/unlock$/i, action: "Unlocked system maintenance lock" },
+  { methods: ["PATCH"], pattern: /^\/system-lock\/[^/]+$/i, action: "Updated system maintenance lock" },
+  { methods: ["DELETE"], pattern: /^\/system-lock\/[^/]+$/i, action: "Deleted system lock history entry" },
+
   { methods: ["POST"], pattern: /^\/sync\//i, action: "Synced offline data" }
 ];
 

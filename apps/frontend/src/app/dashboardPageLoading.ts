@@ -46,6 +46,7 @@ import { useWithdrawalsStore } from "./stores/withdrawalsStore";
 import { useUsersStore } from "./stores/usersStore";
 import { useSubscriptionBillingStore } from "./stores/subscriptionBillingStore";
 import { useSiteAnnouncementsStore } from "./stores/siteAnnouncementsStore";
+import { useSystemLockStore } from "./stores/systemLockStore";
 
 function appPath(pathname: string): string {
   if (pathname.startsWith("/platform")) {
@@ -188,6 +189,10 @@ function settingsWorkspaceLoading(path: string): boolean {
   if (path === "settings/announcements") {
     const ann = useSiteAnnouncementsStore.getState();
     return ann.managedLoading || ann.saving || ann.busyId !== null;
+  }
+  if (path === "settings/system-lock") {
+    const sl = useSystemLockStore.getState();
+    return sl.loading || sl.saving || sl.busyId !== null;
   }
   return any(
     s.section.approvalWorkflow.loading,
@@ -456,6 +461,11 @@ export function computeDashboardPageLoading(pathname: string): boolean {
     return ann.managedLoading || ann.saving || ann.busyId !== null;
   }
 
+  if (path === "system-lock") {
+    const sl = useSystemLockStore.getState();
+    return sl.loading || sl.saving || sl.busyId !== null;
+  }
+
   return false;
 }
 
@@ -511,6 +521,7 @@ const WATCHED_STORES: StoreLike[] = [
   useSettingsWorkspaceStore,
   useSubscriptionBillingStore,
   useSiteAnnouncementsStore,
+  useSystemLockStore,
   useUsersStore
 ];
 

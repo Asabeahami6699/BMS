@@ -43,3 +43,4 @@ export * from "./tenantHost.js";
 export * from "./branchCapital.js";
 export * from "./routeManagement.js";
 export * from "./announcements.js";
+export * from "./systemLock.js";

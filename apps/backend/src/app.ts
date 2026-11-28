@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { env } from "./config/env.js";
 import { auditLog } from "./middleware/auditLog.js";
 import { authenticate } from "./middleware/authenticate.js";
+import { enforceSystemLock } from "./middleware/enforceSystemLock.js";
 import { attachBranchScope } from "./middleware/branchScope.js";
 import { requireTenantModuleForRequest } from "./middleware/requireTenantModule.js";
 import {
@@ -50,6 +51,7 @@ import { emailSettingsRouter } from "./routes/emailSettings.routes.js";
 import { notificationPlatformRouter } from "./routes/notificationPlatform.routes.js";
 import { subscriptionRouter } from "./routes/subscription.routes.js";
 import { announcementsRouter } from "./routes/announcements.routes.js";
+import { systemLockRouter } from "./routes/systemLock.routes.js";
 
 function isAllowedCorsOrigin(origin: string | undefined): boolean {
   // Non-browser clients (health checks, mobile WebViews, server-to-server) have no Origin header.
@@ -136,6 +138,7 @@ export function createApp() {
   app.use(globalRateLimit);
   app.use(auditLog);
   app.use(authenticate);
+  app.use(enforceSystemLock);
   app.use(attachBranchScope);
   app.use(requireTenantModuleForRequest);
 
@@ -179,6 +182,7 @@ export function createApp() {
   app.use("/api/v1/tenant/site-manual", siteManualRouter);
   app.use("/api/v1/tenant/subscription", adminMutationRateLimit, subscriptionRouter);
   app.use("/api/v1/announcements", announcementsRouter);
+  app.use("/api/v1/system-lock", systemLockRouter);
 
   return app;
 }

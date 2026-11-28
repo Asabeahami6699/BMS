@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validateCustomerPhoneNumber } from "./sms.js";
 
 
 
@@ -248,7 +249,12 @@ export const createCustomerInputSchema = z.object({
 
   fullName: z.string().min(1),
 
-  phone: z.string().min(1),
+  phone: z.string().trim().min(1, "Phone number is required").superRefine((val, ctx) => {
+    const issue = validateCustomerPhoneNumber(val);
+    if (issue) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  }),
 
   homeBranchId: z.string().min(1),
 
@@ -269,7 +275,12 @@ export const customerRegistrationInputSchema = z.object({
     .optional()
     .transform((value) => (value === "" ? undefined : value)),
 
-  phone: z.string().min(1),
+  phone: z.string().trim().min(1, "Phone number is required").superRefine((val, ctx) => {
+    const issue = validateCustomerPhoneNumber(val);
+    if (issue) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  }),
 
   location: z.string().min(1),
 
@@ -352,7 +363,18 @@ export const assignCustomerFieldAgentSchema = z.object({
 
 export const updateCustomerDetailsSchema = z.object({
   fullName: z.string().trim().min(1, "Full name is required").max(160).optional(),
-  phone: z.string().trim().min(1, "Phone number is required").max(40).optional(),
+  phone: z
+    .string()
+    .trim()
+    .min(1, "Phone number is required")
+    .max(40)
+    .superRefine((val, ctx) => {
+      const issue = validateCustomerPhoneNumber(val);
+      if (issue) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+      }
+    })
+    .optional(),
   email: z
     .union([z.string().trim().email("Enter a valid email address"), z.literal(""), z.null()])
     .optional(),

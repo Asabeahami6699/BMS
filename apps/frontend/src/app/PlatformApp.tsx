@@ -10,6 +10,7 @@ import { PlatformMigrationPage } from "./platform/PlatformMigrationPage";
 import { PlatformProductPage } from "./platform/PlatformProductPage";
 import { SubscriptionManagementPage } from "./platform/SubscriptionManagementPage";
 import { SiteAnnouncementsManagerPage } from "./SiteAnnouncementsManagerPage";
+import { SystemLockManagerPage } from "./SystemLockManagerPage";
 
 function ProductRoute() {
   const { slug } = useParams();
@@ -58,6 +59,7 @@ export function PlatformApp() {
         <Route path="/backups" element={<PlatformBackupsPage />} />
         <Route path="/migrations" element={<PlatformMigrationPage />} />
         <Route path="/announcements" element={<SiteAnnouncementsManagerPage scope="platform" />} />
+        <Route path="/system-lock" element={<SystemLockManagerPage scope="platform" />} />
         <Route path="/live-chat" element={<PlatformLiveChatPage />} />
         <Route path="*" element={<Navigate to="companies" replace />} />
       </Routes>

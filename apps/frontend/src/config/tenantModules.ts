@@ -259,6 +259,7 @@ const SETTINGS_CHILDREN: NavChildDef[] = [
   { to: "settings/approval-workflows", label: "Approval Workflows", roleCheck: (r) => r === "admin" },
   { to: "settings/notifications", label: "Notification Settings", roleCheck: (r) => r === "admin" },
   { to: "settings/announcements", label: "Announcements", roleCheck: (r) => r === "admin" },
+  { to: "settings/system-lock", label: "System Lock", roleCheck: (r) => r === "admin" },
   {
     to: "settings/loan-qualification",
     label: "Loan qualification",

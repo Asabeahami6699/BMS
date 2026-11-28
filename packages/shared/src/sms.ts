@@ -96,8 +96,35 @@ export function normalizeGhanaPhone(raw: string): string | null {
   if (digits.startsWith("0") && digits.length === 10) {
     return `233${digits.slice(1)}`;
   }
-  if (digits.length === 9) {
+  // 9-digit local mobile without leading 0 (never convert a truncated 0XXXXXXXX typo!)
+  if (digits.length === 9 && !digits.startsWith("0")) {
     return `233${digits}`;
+  }
+  return null;
+}
+
+/**
+ * Validates customer phone numbers during account registration / editing so
+ * truncated numbers never fail SMS delivery with "No valid number in recipients!".
+ * Returns an actionable error string, or null when valid.
+ */
+export function validateCustomerPhoneNumber(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return "Phone number is required.";
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length < 10) {
+    return `Phone number must be at least 10 digits (currently ${digits.length} digit${digits.length === 1 ? "" : "s"}). Enter a valid number like 0241234567 so SMS alerts can be delivered.`;
+  }
+  if (digits.startsWith("0") && digits.length !== 10) {
+    return `Phone number starting with 0 must be exactly 10 digits (currently ${digits.length} digits), e.g. 0241234567.`;
+  }
+  if (digits.startsWith("233") && digits.length !== 12) {
+    return `Phone number starting with 233 must be 12 digits (currently ${digits.length} digits), e.g. +233241234567.`;
+  }
+  if (digits.length > 15) {
+    return "Phone number is too long (maximum 15 digits).";
   }
   return null;
 }

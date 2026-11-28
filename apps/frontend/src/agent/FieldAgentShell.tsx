@@ -7,6 +7,7 @@ import {
 import { AgentNetworkStatusBar } from "./components/AgentNetworkStatusBar";
 import { AgentProfileDrawer } from "./AgentProfileDrawer";
 import { FloatingAnnouncementBar } from "../components/FloatingAnnouncementBar";
+import { SystemLockOverlay } from "../components/SystemLockOverlay";
 
 type Props = {
   onLogout: () => void;
@@ -107,6 +108,7 @@ export function FieldAgentShell({
       </header>
 
       <AgentNetworkStatusBar />
+      <SystemLockOverlay variant="agent" />
       <FloatingAnnouncementBar variant="agent" />
       <main className="agent-main">{children}</main>
 

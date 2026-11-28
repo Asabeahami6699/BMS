@@ -867,6 +867,31 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
     ]
   },
   {
+    id: "settings-system-lock",
+    department: "settings",
+    title: "System Maintenance Lock (Company Admin & Platform Super Admin)",
+    howTo: "How to lock and unlock the workspace during maintenance",
+    keywords: [
+      "system lock",
+      "maintenance lock",
+      "lock system",
+      "unlock",
+      "downtime",
+      "maintenance mode",
+      "tenant lock",
+      "platform lock",
+      "super admin"
+    ],
+    body: [
+      "Company Admins can open Settings → System Lock to place their own company workspace into maintenance lock. Only that company’s staff and field agents are affected — other tenants are never impacted.",
+      "Platform Super Admins can open Platform → System Lock to lock either a single tenant or all tenants across the entire platform during upgrades or emergency maintenance.",
+      "Immediate fullscreen lock + API protection: when a lock is enabled, a fullscreen maintenance lock screen appears automatically on every affected user’s screen (dashboard and field agent mobile app) and backend API mutations/reads are blocked with HTTP 503 until unlocked.",
+      "Safe admin control (zero self-lockout): when a Company Admin activates a company lock, they remain able to operate and see a top Maintenance Lock Active banner with 1-click Unlock Now. If a Platform Super Admin locks a tenant or the entire platform, even the tenant’s Company Admin is locked out until Super Admin unlocks it.",
+      "Use optional timers (15 min, 30 min, 1 hr, 2 hrs, custom minutes, or specific unlock time) to display a live countdown and auto-unlock when maintenance finishes, or lock until manually unlocked.",
+      "Daily Auto-Lock Schedule (Company Admin): under Settings → System Lock, toggle Enable daily automatic lock to automatically lock your company every day at a specific time (e.g. 18:00) and automatically reopen at a specific time (e.g. 07:00 the next morning, or a same-day EOD window). Choose which days of the week apply and your timezone; if staff ever need late access during an active scheduled window, click Unlock for this window without disabling tomorrow’s schedule."
+    ]
+  },
+  {
     id: "banking-teller",
     department: "banking",
     title: "Teller and back-office cash flow",

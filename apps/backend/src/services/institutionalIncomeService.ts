@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   INSTITUTIONAL_INCOME_SOURCE_LABELS,
   formatAccountAmount,
+  formatIncomeAccountTypeLabel,
   incomePeriodDateRange,
   institutionalIncomeCapitalTransferSchema,
   institutionalIncomeEntrySchema,
@@ -1382,7 +1383,9 @@ export async function getInstitutionalIncomeReport(
 
   const recentEntries = await enrichEntriesWithCustomerDetails(
     context.tenantId,
-    entries.slice(0, 100)
+    entries.slice(0, 200),
+    accountById,
+    entries
   );
 
   return institutionalIncomeReportSchema.parse({
@@ -1408,63 +1411,194 @@ export async function getInstitutionalIncomeReport(
   });
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string | null | undefined): value is string {
+  return Boolean(value && UUID_RE.test(value.trim()));
+}
+
+function parseIdsFromIdempotencyKey(key: string): {
+  customerId?: string;
+  transactionId?: string;
+  cycleId?: string;
+} {
+  const savingsMatch = /^savings_fee:(?:opening|locked):([^:]+)$/i.exec(key);
+  if (savingsMatch?.[1]) {
+    return { customerId: savingsMatch[1].trim() };
+  }
+  const collectMatch = /^susu_commission:collect:([^:]+)/i.exec(key);
+  if (collectMatch?.[1]) {
+    return { transactionId: collectMatch[1].trim() };
+  }
+  const withdrawalMatch = /^susu_commission:withdrawal:([^:]+):/i.exec(key);
+  if (withdrawalMatch?.[1]) {
+    const candidate = withdrawalMatch[1].trim();
+    return { transactionId: candidate, cycleId: candidate };
+  }
+  return {};
+}
+
 async function enrichEntriesWithCustomerDetails(
   tenantId: string,
-  entries: InstitutionalIncomeEntry[]
+  entries: InstitutionalIncomeEntry[],
+  accountById: Map<string, BranchIncomeAccount>,
+  allLoadedEntries: InstitutionalIncomeEntry[] = entries
 ): Promise<InstitutionalIncomeEntry[]> {
   if (entries.length === 0) {
     return entries;
   }
 
   const supabase = getSupabaseAdminClient();
+  const entryById = new Map(allLoadedEntries.map((e) => [e.id, e]));
   const txToCustomer = new Map<string, string>();
-  const customerDetails = new Map<string, { fullName: string; accountNumber: string | null }>();
+  const txToBankProduct = new Map<string, string>();
+  const cycleToCustomer = new Map<string, string>();
+  const bankProductNames = new Map<string, string>();
+  const customerDetails = new Map<
+    string,
+    { fullName: string; accountNumber: string | null; accountType: string | null }
+  >();
 
-  const missingCustomerTxIds = [
-    ...new Set(
-      entries
-        .filter((e) => !e.customerId && e.transactionId)
-        .map((e) => String(e.transactionId))
-    )
-  ];
+  // Step 1: Collect direct + inferred customer / transaction / cycle references per entry
+  const inferred = entries.map((entry) => {
+    const reversedOriginal = entry.reversesEntryId
+      ? entryById.get(entry.reversesEntryId)
+      : undefined;
+    const fromKey = parseIdsFromIdempotencyKey(entry.idempotencyKey);
+    const fromOrigKey = reversedOriginal
+      ? parseIdsFromIdempotencyKey(reversedOriginal.idempotencyKey)
+      : {};
+    const customerId =
+      entry.customerId?.trim() ||
+      reversedOriginal?.customerId?.trim() ||
+      fromKey.customerId ||
+      fromOrigKey.customerId ||
+      null;
+    const transactionId =
+      entry.transactionId?.trim() ||
+      reversedOriginal?.transactionId?.trim() ||
+      fromKey.transactionId ||
+      fromOrigKey.transactionId ||
+      null;
+    const cycleId = fromKey.cycleId || fromOrigKey.cycleId || null;
+    return { entry, customerId, transactionId, cycleId };
+  });
 
   if (supabase) {
-    if (missingCustomerTxIds.length > 0) {
-      const { data: txRows } = await supabase
+    // Resolve any transactions (both to recover missing customerIds AND to identify bank_product_id)
+    const txIds = [
+      ...new Set(
+        inferred
+          .map((item) => item.transactionId)
+          .filter((id): id is string => isUuid(id))
+      )
+    ];
+    for (let i = 0; i < txIds.length; i += 200) {
+      const chunk = txIds.slice(i, i + 200);
+      let { data: txRows, error: txErr } = await supabase
         .from("customer_transactions")
-        .select("id, customer_id")
+        .select("id, customer_id, bank_product_id")
         .eq("tenant_id", tenantId)
-        .in("id", missingCustomerTxIds);
+        .in("id", chunk);
+      if (txErr) {
+        const fallback = await supabase
+          .from("customer_transactions")
+          .select("id, customer_id")
+          .eq("tenant_id", tenantId)
+          .in("id", chunk);
+        txRows = (fallback.data ?? []).map((r) => ({ ...r, bank_product_id: null }));
+      }
       for (const row of txRows ?? []) {
         if (row.id && row.customer_id) {
           txToCustomer.set(String(row.id), String(row.customer_id));
+        }
+        if (row.id && row.bank_product_id) {
+          txToBankProduct.set(String(row.id), String(row.bank_product_id));
+        }
+      }
+    }
+
+    // Resolve any bank product names referenced by transactions
+    const productIds = [...new Set(txToBankProduct.values())].filter((id) => isUuid(id));
+    if (productIds.length > 0) {
+      for (let i = 0; i < productIds.length; i += 200) {
+        const chunk = productIds.slice(i, i + 200);
+        const { data: prodRows } = await supabase
+          .from("tenant_bank_products")
+          .select("id, name")
+          .eq("tenant_id", tenantId)
+          .in("id", chunk);
+        for (const row of prodRows ?? []) {
+          if (row.id && row.name) {
+            bankProductNames.set(String(row.id), String(row.name).trim());
+          }
+        }
+      }
+    }
+
+    // Fallback: resolve cycle-keyed withdrawal commissions via susu_customer_cycles
+    const unresolvedCycleIds = [
+      ...new Set(
+        inferred
+          .filter(
+            (item) =>
+              !item.customerId &&
+              !(item.transactionId && txToCustomer.has(item.transactionId)) &&
+              isUuid(item.cycleId)
+          )
+          .map((item) => item.cycleId as string)
+      )
+    ];
+    for (let i = 0; i < unresolvedCycleIds.length; i += 200) {
+      const chunk = unresolvedCycleIds.slice(i, i + 200);
+      const { data: cycleRows } = await supabase
+        .from("susu_customer_cycles")
+        .select("id, customer_id")
+        .eq("tenant_id", tenantId)
+        .in("id", chunk);
+      for (const row of cycleRows ?? []) {
+        if (row.id && row.customer_id) {
+          cycleToCustomer.set(String(row.id), String(row.customer_id));
         }
       }
     }
 
     const customerIds = [
       ...new Set(
-        entries
-          .map((e) => e.customerId ?? (e.transactionId ? txToCustomer.get(e.transactionId) : undefined))
-          .filter((id): id is string => Boolean(id))
+        inferred
+          .map(
+            (item) =>
+              item.customerId ??
+              (item.transactionId ? txToCustomer.get(item.transactionId) : undefined) ??
+              (item.cycleId ? cycleToCustomer.get(item.cycleId) : undefined)
+          )
+          .filter((id): id is string => isUuid(id))
       )
     ];
 
-    if (customerIds.length > 0) {
-      for (let i = 0; i < customerIds.length; i += 200) {
-        const chunk = customerIds.slice(i, i + 200);
-        const { data: custRows } = await supabase
+    for (let i = 0; i < customerIds.length; i += 200) {
+      const chunk = customerIds.slice(i, i + 200);
+      let { data: custRows, error: custErr } = await supabase
+        .from("customers")
+        .select("id, full_name, account_number, account_type")
+        .eq("tenant_id", tenantId)
+        .in("id", chunk);
+      if (custErr) {
+        const fallback = await supabase
           .from("customers")
           .select("id, full_name, account_number")
           .eq("tenant_id", tenantId)
           .in("id", chunk);
-        for (const row of custRows ?? []) {
-          if (row.id) {
-            customerDetails.set(String(row.id), {
-              fullName: String(row.full_name ?? "").trim(),
-              accountNumber: row.account_number ? String(row.account_number).trim() : null
-            });
-          }
+        custRows = (fallback.data ?? []).map((r) => ({ ...r, account_type: null }));
+      }
+      for (const row of custRows ?? []) {
+        if (row.id) {
+          customerDetails.set(String(row.id), {
+            fullName: String(row.full_name ?? "").trim(),
+            accountNumber: row.account_number ? String(row.account_number).trim() : null,
+            accountType: row.account_type ? String(row.account_type).trim() : null
+          });
         }
       }
     }
@@ -1474,21 +1608,38 @@ async function enrichEntriesWithCustomerDetails(
     for (const c of customers) {
       customerDetails.set(c.id, {
         fullName: c.fullName.trim(),
-        accountNumber: c.accountNumber?.trim() || null
+        accountNumber: c.accountNumber?.trim() || null,
+        accountType: c.accountType?.trim() || null
       });
     }
   }
 
-  return entries.map((entry) => {
+  return inferred.map(({ entry, customerId, transactionId, cycleId }) => {
     const resolvedCustomerId =
-      entry.customerId ??
-      (entry.transactionId ? txToCustomer.get(entry.transactionId) ?? null : null);
+      customerId ??
+      (transactionId ? txToCustomer.get(transactionId) ?? null : null) ??
+      (cycleId ? cycleToCustomer.get(cycleId) ?? null : null);
     const info = resolvedCustomerId ? customerDetails.get(resolvedCustomerId) : undefined;
+    const bankProductId = transactionId ? txToBankProduct.get(transactionId) : undefined;
+    const bankProductName = bankProductId ? bankProductNames.get(bankProductId) : undefined;
+
+    const resolvedAccountType = info?.accountType || entry.customerAccountType || null;
+    const sourceAccountLabel =
+      bankProductName ||
+      formatIncomeAccountTypeLabel(resolvedAccountType, entry.source) ||
+      entry.sourceAccountLabel ||
+      null;
+    const incomeAccountLabel =
+      accountById.get(String(entry.incomeAccountId))?.label || entry.incomeAccountLabel || null;
+
     return {
       ...entry,
       customerId: resolvedCustomerId,
       customerName: info?.fullName || entry.customerName || null,
-      customerAccountNumber: info?.accountNumber || entry.customerAccountNumber || null
+      customerAccountNumber: info?.accountNumber || entry.customerAccountNumber || null,
+      customerAccountType: resolvedAccountType,
+      sourceAccountLabel,
+      incomeAccountLabel
     };
   });
 }

@@ -918,6 +918,12 @@ export async function fetchJson<T>(url: string, init?: RequestInit, retried = fa
         if (response.status === 413) {
           throw new Error(body.error ?? "Photo or request data is too large. Try a smaller image.");
         }
+        if (response.status === 503) {
+          const lockBody = body as { code?: string; lock?: import("@bms/shared").SystemLock };
+          if (lockBody.code === "SYSTEM_LOCKED" && lockBody.lock && systemLockListener) {
+            systemLockListener(lockBody.lock);
+          }
+        }
         throw new Error(formatApiError(body, response.status));
       }
       if (response.status === 204) {
@@ -5864,6 +5870,127 @@ export async function commitPlatformTenantMigration(
       method: "POST",
       headers: { ...authHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify(payload)
+    }
+  );
+}
+
+/* ==========================================================================
+   System Maintenance Lock (Platform Super Admin & Tenant Company Admin)
+   ========================================================================== */
+
+let systemLockListener: ((lock: import("@bms/shared").SystemLock) => void) | null = null;
+
+export function registerSystemLockListener(
+  listener: (lock: import("@bms/shared").SystemLock) => void
+): void {
+  systemLockListener = listener;
+}
+
+export async function getSystemLockStatus(): Promise<import("@bms/shared").SystemLockStatus> {
+  return fetchJson<import("@bms/shared").SystemLockStatus>(
+    `${API_BASE_URL}/api/v1/system-lock/status`,
+    { headers: authHeaders() }
+  );
+}
+
+export async function listManagedSystemLocks(): Promise<{
+  scope: "platform" | "tenant";
+  locks: import("@bms/shared").SystemLock[];
+  storageReady: boolean;
+  status: import("@bms/shared").SystemLockStatus;
+  schedule?: import("@bms/shared").TenantSystemLockSchedule | null;
+  scheduleStorageReady?: boolean;
+}> {
+  return fetchJson<{
+    scope: "platform" | "tenant";
+    locks: import("@bms/shared").SystemLock[];
+    storageReady: boolean;
+    status: import("@bms/shared").SystemLockStatus;
+    schedule?: import("@bms/shared").TenantSystemLockSchedule | null;
+    scheduleStorageReady?: boolean;
+  }>(`${API_BASE_URL}/api/v1/system-lock/manage`, { headers: authHeaders() });
+}
+
+export async function getTenantSystemLockScheduleApi(): Promise<{
+  schedule: import("@bms/shared").TenantSystemLockSchedule;
+  storageReady: boolean;
+}> {
+  return fetchJson<{
+    schedule: import("@bms/shared").TenantSystemLockSchedule;
+    storageReady: boolean;
+  }>(`${API_BASE_URL}/api/v1/system-lock/schedule`, { headers: authHeaders() });
+}
+
+export async function updateTenantSystemLockScheduleApi(
+  input: import("@bms/shared").UpdateTenantSystemLockScheduleInput
+): Promise<import("@bms/shared").TenantSystemLockSchedule> {
+  return fetchJson<import("@bms/shared").TenantSystemLockSchedule>(
+    `${API_BASE_URL}/api/v1/system-lock/schedule`,
+    {
+      method: "PUT",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }
+  );
+}
+
+export async function skipCurrentSystemLockScheduleApi(): Promise<{
+  schedule: import("@bms/shared").TenantSystemLockSchedule;
+  unlockedUntil: string | null;
+  wasActive: boolean;
+}> {
+  return fetchJson<{
+    schedule: import("@bms/shared").TenantSystemLockSchedule;
+    unlockedUntil: string | null;
+    wasActive: boolean;
+  }>(`${API_BASE_URL}/api/v1/system-lock/schedule/skip-current`, {
+    method: "POST",
+    headers: authHeaders()
+  });
+}
+
+export async function createSystemLockApi(
+  input: import("@bms/shared").CreateSystemLockInput
+): Promise<import("@bms/shared").SystemLock> {
+  return fetchJson<import("@bms/shared").SystemLock>(`${API_BASE_URL}/api/v1/system-lock`, {
+    method: "POST",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input)
+  });
+}
+
+export async function updateSystemLockApi(
+  id: string,
+  input: import("@bms/shared").UpdateSystemLockInput
+): Promise<import("@bms/shared").SystemLock> {
+  return fetchJson<import("@bms/shared").SystemLock>(
+    `${API_BASE_URL}/api/v1/system-lock/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }
+  );
+}
+
+export async function unlockSystemLockApi(
+  id: string
+): Promise<import("@bms/shared").SystemLock> {
+  return fetchJson<import("@bms/shared").SystemLock>(
+    `${API_BASE_URL}/api/v1/system-lock/${encodeURIComponent(id)}/unlock`,
+    {
+      method: "POST",
+      headers: authHeaders()
+    }
+  );
+}
+
+export async function deleteSystemLockApi(id: string): Promise<{ ok: true }> {
+  return fetchJson<{ ok: true }>(
+    `${API_BASE_URL}/api/v1/system-lock/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+      headers: authHeaders()
     }
   );
 }
