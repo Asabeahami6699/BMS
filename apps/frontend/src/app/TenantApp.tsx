@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
-import { hasAnyPermission, parseTenantSubdomain, tenantHasSusuAndLoans } from "@bms/shared";
+import {
+  hasAnyPermission,
+  hasTenantModule,
+  parseTenantSubdomain,
+  tenantHasSusuAndLoans
+} from "@bms/shared";
 import { prefetchLoanQualificationSetup } from "./stores/loanQualificationStore";
 import { prefetchSiteManual } from "./stores/siteManualStore";
 import { useAuth } from "../auth/AuthContext";
@@ -41,6 +46,7 @@ import { WithdrawalsPage } from "./WithdrawalsPage";
 import { GroupSavingsPage } from "./GroupSavingsPage";
 import { PerformancePage } from "./PerformancePage";
 import { BranchCounterCard } from "./BranchCounterCard";
+import { TellerCounterPage } from "./TellerCounterPage";
 import { TellerCalloverPage } from "./TellerCalloverPage";
 import { BranchFloatAdminPage } from "./BranchFloatAdminPage";
 import { CalloverBatchesPage } from "./CalloverBatchesPage";
@@ -173,6 +179,8 @@ export function TenantApp() {
   const modules = user?.subscribedModules;
   const addons = user?.subscribedAddons;
   const reportsAnalytics = user?.reportsAnalytics !== false;
+  const hasCombinedTeller =
+    hasTenantModule(modules, "susu_management") && hasTenantModule(modules, "banking");
 
   const activeBranchFilter = selectedBranch === ALL_BRANCHES_SCOPE ? undefined : selectedBranch;
   const displayName = user?.fullName ?? user?.email?.split("@")[0] ?? role;
@@ -352,6 +360,28 @@ export function TenantApp() {
           }
         />
 
+        {/* Unified Teller Counter (Susu + Agency Banking combined tenants) */}
+        <Route
+          path="/teller-counter"
+          element={
+            hasCombinedTeller ? (
+              <TellerCounterPage
+                role={role}
+                displayName={displayName}
+                permissions={permissions}
+                modules={modules}
+                defaultTab="susu"
+              />
+            ) : hasTenantModule(modules, "susu_management") ? (
+              <Navigate to="/app/susu/collections" replace />
+            ) : hasTenantModule(modules, "banking") ? (
+              <Navigate to="/app/banking/teller" replace />
+            ) : (
+              <Navigate to="/app/dashboard" replace />
+            )
+          }
+        />
+
         {/* Susu Management */}
         <Route path="/susu/dashboard" element={<Navigate to="/app/susu/overview" replace />} />
         <Route
@@ -397,7 +427,30 @@ export function TenantApp() {
         <Route path="/susu/callover-batches" element={<TenantSusuRoute route="susu/callover-batches" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><CalloverBatchesPage role={role} /></TenantSusuRoute>} />
         <Route path="/susu/overages-shortages" element={<TenantSusuRoute route="susu/overages-shortages" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><OveragesShortagesPage role={role} /></TenantSusuRoute>} />
         <Route path="/susu/till-float" element={<TenantSusuRoute route="susu/till-float" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><BranchFloatAdminPage role={role} currentUserId={user?.userId} /></TenantSusuRoute>} />
-        <Route path="/susu/collections" element={<TenantSusuRoute route="susu/collections" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><BranchCounterCard role={role} permissions={permissions} modules={modules} /></TenantSusuRoute>} />
+        <Route
+          path="/susu/collections"
+          element={
+            <TenantSusuRoute
+              route="susu/collections"
+              modules={modules}
+              role={role}
+              permissions={permissions}
+              susuNavVisibility={user?.susuNavVisibility}
+            >
+              {hasCombinedTeller ? (
+                <TellerCounterPage
+                  role={role}
+                  displayName={displayName}
+                  permissions={permissions}
+                  modules={modules}
+                  defaultTab="susu"
+                />
+              ) : (
+                <BranchCounterCard role={role} permissions={permissions} modules={modules} />
+              )}
+            </TenantSusuRoute>
+          }
+        />
         <Route path="/susu/teller-callover" element={<TenantSusuRoute route="susu/teller-callover" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><TellerCalloverPage role={role} /></TenantSusuRoute>} />
         <Route path="/susu/commissions" element={<TenantSusuRoute route="susu/commissions" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><CommissionPolicyCard role={role} /></TenantSusuRoute>} />
         <Route path="/susu/cycle-commission" element={<TenantSusuRoute route="susu/cycle-commission" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><SusuCycleCommissionPage role={role} /></TenantSusuRoute>} />
@@ -452,7 +505,17 @@ export function TenantApp() {
           element={
             <TenantAgencyRoute route="banking/teller" modules={modules} permissions={permissions}>
               <RoleDeskRoute kind="teller" role={role} permissions={permissions}>
-                <TellerDeskPage displayName={displayName} />
+                {hasCombinedTeller ? (
+                  <TellerCounterPage
+                    role={role}
+                    displayName={displayName}
+                    permissions={permissions}
+                    modules={modules}
+                    defaultTab="payouts"
+                  />
+                ) : (
+                  <TellerDeskPage displayName={displayName} />
+                )}
               </RoleDeskRoute>
             </TenantAgencyRoute>
           }
@@ -461,7 +524,17 @@ export function TenantApp() {
           path="/banking/deposits"
           element={
             <TenantAgencyRoute route="banking/deposits" modules={modules} permissions={permissions}>
-              <AgencyDepositsPage />
+              {hasCombinedTeller ? (
+                <TellerCounterPage
+                  role={role}
+                  displayName={displayName}
+                  permissions={permissions}
+                  modules={modules}
+                  defaultTab="deposits"
+                />
+              ) : (
+                <AgencyDepositsPage />
+              )}
             </TenantAgencyRoute>
           }
         />

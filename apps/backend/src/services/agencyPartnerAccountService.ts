@@ -147,21 +147,76 @@ export async function findPartnerBankAccountByNumber(
     if (error) {
       throw new Error(`Failed to look up partner account: ${error.message}`);
     }
-    if (!data) {
-      return null;
+    if (data) {
+      const customer =
+        data.customer_id != null
+          ? await getCustomerById(context.tenantId, String(data.customer_id))
+          : null;
+      const product =
+        data.bank_product_id != null
+          ? await getBankProductById(context.tenantId, String(data.bank_product_id))
+          : null;
+      return mapRow(data as Record<string, unknown>, {
+        customerName: customer?.fullName,
+        bankProductName: product?.name
+      });
     }
-    const customer =
-      data.customer_id != null
-        ? await getCustomerById(context.tenantId, String(data.customer_id))
-        : null;
-    const product =
-      data.bank_product_id != null
-        ? await getBankProductById(context.tenantId, String(data.bank_product_id))
-        : null;
-    return mapRow(data as Record<string, unknown>, {
-      customerName: customer?.fullName,
-      bankProductName: product?.name
-    });
+
+    // Fallback: check prior agency banking transactions for this partner account number
+    // so accounts added on earlier deposits auto-fill on future lookups even without a partner-bank API.
+    const { data: priorTx, error: priorTxError } = await supabase
+      .from("customer_transactions")
+      .select("id, tenant_id, customer_id, bank_product_id, transaction_branch_id, recorded_by_user_id, workflow_data, created_at")
+      .eq("tenant_id", context.tenantId)
+      .filter("workflow_data->>account_number", "eq", trimmed)
+      .is("reversed_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!priorTxError && priorTx) {
+      const wf = (priorTx.workflow_data as Record<string, unknown> | null) ?? {};
+      const holderName =
+        typeof wf.account_holder_name === "string" && wf.account_holder_name.trim()
+          ? wf.account_holder_name.trim()
+          : "";
+      const product =
+        priorTx.bank_product_id != null
+          ? await getBankProductById(context.tenantId, String(priorTx.bank_product_id))
+          : null;
+      if (holderName || product) {
+        const customer =
+          priorTx.customer_id != null
+            ? await getCustomerById(context.tenantId, String(priorTx.customer_id))
+            : null;
+        const isWalkInCustomer =
+          customer?.fullName?.toLowerCase().includes("walk-in") ||
+          customer?.fullName?.toLowerCase().includes("agency banking");
+        return partnerBankAccountSchema.parse({
+          id: String(priorTx.id),
+          tenantId: String(priorTx.tenant_id),
+          customerId: customer && !isWalkInCustomer ? customer.id : undefined,
+          customerName: holderName || customer?.fullName,
+          bankProductId: priorTx.bank_product_id != null ? String(priorTx.bank_product_id) : null,
+          bankProductName: product?.name,
+          bankLabel: product?.bankLabel || "Partner bank",
+          accountNumber: trimmed,
+          accountName: holderName || customer?.fullName || trimmed,
+          branchId:
+            priorTx.transaction_branch_id != null ? String(priorTx.transaction_branch_id) : null,
+          workflowData:
+            typeof wf.ghana_card_number === "string" && wf.ghana_card_number.trim()
+              ? { ghana_card_number: wf.ghana_card_number.trim() }
+              : {},
+          status: "active",
+          createdByUserId: String(priorTx.recorded_by_user_id ?? context.userId),
+          createdAt: String(priorTx.created_at),
+          updatedAt: String(priorTx.created_at)
+        });
+      }
+    }
+
+    return null;
   }
 
   const list = memoryAccounts.get(context.tenantId) ?? [];

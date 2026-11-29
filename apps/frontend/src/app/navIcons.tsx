@@ -44,6 +44,7 @@ const iconByPath: Record<string, string> = {
   "operations/announcements": "📢",
   "operations/documents": "📄",
   "operations/incidents": "🚨",
+  "teller-counter": "₵",
   "banking/teller": "₵",
   "banking/deposits": "↓",
   "banking/reconciliation": "≡",

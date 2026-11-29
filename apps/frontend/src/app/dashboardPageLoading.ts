@@ -235,6 +235,18 @@ export function computeDashboardPageLoading(pathname: string): boolean {
     return useCustomersStore.getState().loading;
   }
 
+  if (path === "teller-counter") {
+    const counter = useBranchCounterStore.getState();
+    const agencyTeller = useAgencyTellerStore.getState();
+    const roleDesk = useRoleWorkspaceStore.getState();
+    // Only show top-bar loading during initial cold load (not during background tab pre-warming or silent syncs).
+    return any(
+      counter.loading && counter.customers.length === 0,
+      agencyTeller.loading && agencyTeller.bankProducts.length === 0,
+      roleDesk.loading && roleDesk.agency == null
+    );
+  }
+
   if (path === "susu/collections" || path === "susu/teller-callover") {
     return branchCounterLoading();
   }

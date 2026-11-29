@@ -20,6 +20,7 @@ import {
   isFresh,
   runHydrate
 } from "./storeSync";
+import { useBranchCounterStore } from "./branchCounterStore";
 
 const LEDGER_STALE_MS = 45_000;
 const silentScheduler = createSilentRefreshScheduler();
@@ -117,6 +118,24 @@ export const useAgencyTellerStore = create<AgencyTellerState>((set, get) => ({
   walkInCustomerIdByBranch: {},
 
   hydrate: (options) => {
+    const current = get();
+    // Instant catalog reuse: if BranchCounterStore already loaded branches & bankProducts,
+    // seed them synchronously so the deposit form renders immediately with zero spinner.
+    if (current.branches.length === 0 || current.bankProducts.length === 0) {
+      const counter = useBranchCounterStore.getState();
+      if (counter.branches.length > 0 && counter.bankProducts.length > 0) {
+        const seededBranch = resolveBranchId(
+          current.transactionBranchId || counter.transactionBranchId,
+          counter.branches
+        );
+        set({
+          customers: counter.customers,
+          branches: counter.branches,
+          bankProducts: filterDepositProducts(counter.bankProducts),
+          transactionBranchId: seededBranch
+        });
+      }
+    }
     const { loading, lastFetchedAt } = get();
     runHydrate({
       force: options?.force,
@@ -133,18 +152,74 @@ export const useAgencyTellerStore = create<AgencyTellerState>((set, get) => ({
       return fetchInFlight;
     }
     const branchId = get().transactionBranchId || getRuntimeBranchId() || "";
-    set({ loading: true, error: null });
+    const counter = useBranchCounterStore.getState();
+    const canReuseCounterCatalog =
+      counter.branches.length > 0 &&
+      counter.bankProducts.length > 0 &&
+      counter.lastFetchedAt != null &&
+      Date.now() - counter.lastFetchedAt < 2 * 60_000;
+
+    if (canReuseCounterCatalog) {
+      const nextBranchId = resolveBranchId(
+        get().transactionBranchId || counter.transactionBranchId,
+        counter.branches
+      );
+      set({
+        customers: counter.customers,
+        branches: counter.branches,
+        bankProducts: filterDepositProducts(counter.bankProducts),
+        transactionBranchId: nextBranchId,
+        lastFetchedAt: Date.now(),
+        error: null,
+        loading: false,
+        depositsLoading: get().recentDeposits.length === 0
+      });
+      if (nextBranchId) {
+        setRuntimeBranchId(nextBranchId, { silent: true });
+      }
+      const date = todayIso();
+      fetchInFlight = (async () => {
+        try {
+          const depositsData = await loadDepositsForBranch(nextBranchId, date);
+          if (depositsData) {
+            set({
+              recentDeposits: depositsData.deposits,
+              depositsBusinessDate: depositsData.businessDate,
+              lastFetchedAt: Date.now()
+            });
+          }
+        } finally {
+          set({ depositsLoading: false });
+          fetchInFlight = null;
+        }
+      })();
+      return fetchInFlight;
+    }
+
+    const hasCatalog = get().branches.length > 0 && get().bankProducts.length > 0;
+    set({ loading: !hasCatalog, depositsLoading: get().recentDeposits.length === 0, error: null });
 
     fetchInFlight = (async () => {
       try {
         const date = todayIso();
-        const data = await getBranchCounterBootstrap(branchId, date, { minimal: true });
+        // Run bootstrap + deposits in parallel when branchId is already known to eliminate waterfall delay.
+        const [data, prefetchedDeposits] = await Promise.all([
+          getBranchCounterBootstrap(branchId, date, { minimal: true }),
+          branchId ? loadDepositsForBranch(branchId, date) : Promise.resolve(null)
+        ]);
         const nextBranchId = resolveBranchId(get().transactionBranchId, data.branches);
         set({
           customers: data.customers,
           branches: data.branches,
           bankProducts: filterDepositProducts(data.bankProducts ?? []),
           transactionBranchId: nextBranchId,
+          ...(prefetchedDeposits && (!branchId || nextBranchId === branchId)
+            ? {
+                recentDeposits: prefetchedDeposits.deposits,
+                depositsBusinessDate: prefetchedDeposits.businessDate,
+                depositsLoading: false
+              }
+            : {}),
           lastFetchedAt: Date.now(),
           error: null,
           loading: false
@@ -152,23 +227,29 @@ export const useAgencyTellerStore = create<AgencyTellerState>((set, get) => ({
         if (nextBranchId) {
           setRuntimeBranchId(nextBranchId, { silent: true });
         }
-        set({ depositsLoading: true });
-        void loadDepositsForBranch(nextBranchId, date)
-          .then((depositsData) => {
-            if (depositsData) {
-              set({
-                recentDeposits: depositsData.deposits,
-                depositsBusinessDate: depositsData.businessDate
-              });
-            }
-          })
-          .finally(() => set({ depositsLoading: false }));
+        if (!prefetchedDeposits || (branchId && nextBranchId !== branchId)) {
+          set({ depositsLoading: get().recentDeposits.length === 0 });
+          void loadDepositsForBranch(nextBranchId, date)
+            .then((depositsData) => {
+              if (depositsData) {
+                set({
+                  recentDeposits: depositsData.deposits,
+                  depositsBusinessDate: depositsData.businessDate
+                });
+              }
+            })
+            .finally(() => set({ depositsLoading: false }));
+        }
         const selected = get().selectedCustomerId;
         if (selected) {
           void get().loadLedger(selected, { force: true });
         }
       } catch (error) {
-        set({ error: toUserFacingError(error, "Could not load agency teller data"), loading: false });
+        set({
+          error: toUserFacingError(error, "Could not load agency teller data"),
+          loading: false,
+          depositsLoading: false
+        });
       } finally {
         fetchInFlight = null;
       }

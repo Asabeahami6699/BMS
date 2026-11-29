@@ -9,8 +9,12 @@ export function useRoleWorkspaceSync(kind: RoleWorkspaceKind): void {
   const stopLiveSync = useRoleWorkspaceStore((s) => s.stopLiveSync);
 
   useEffect(() => {
+    const store = useRoleWorkspaceStore.getState();
+    const alreadyWarm =
+      store.kind === kind && store.lastFetchedAt != null && store.agency != null;
     setKind(kind);
-    hydrate({ force: true });
+    // Reuse fresh/warm cache instantly and refresh silently instead of flashing a loading spinner.
+    hydrate(alreadyWarm ? undefined : { force: true });
     startLiveSync();
     return () => stopLiveSync();
   }, [kind, setKind, hydrate, startLiveSync, stopLiveSync]);

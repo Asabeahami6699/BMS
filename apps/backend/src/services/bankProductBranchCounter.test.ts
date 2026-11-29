@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   accountTypeRequiresSusuBankProduct,
   bankProductsForBranchCounter,
+  depositProductsForAgencyTeller,
   isSusuBankProduct,
   type TenantBankProduct,
   type TenantProductModule
@@ -113,5 +114,61 @@ describe("branch counter bank product filtering", () => {
     expect(
       bankProductsForBranchCounter(SAMPLE_PRODUCTS, ALL_MODULES, "withdrawal", "meba_daakye").map((p) => p.id)
     ).toEqual(["p-gcb-wd", "p-susu-wd"]);
+  });
+
+  it("routes agency teller deposit products cleanly for combined Susu + Banking tenants", () => {
+    // Savings tab / savings account resolves to Susu deposit product instead of empty list
+    expect(
+      depositProductsForAgencyTeller({
+        products: SAMPLE_PRODUCTS,
+        modules: ALL_MODULES,
+        captureMode: "banks",
+        customerSearchTab: "savings",
+        customerAccountType: "savings"
+      }).map((p) => p.id)
+    ).toEqual(["p-susu-dep"]);
+
+    // Susu tab / susu account resolves to Susu deposit product
+    expect(
+      depositProductsForAgencyTeller({
+        products: SAMPLE_PRODUCTS,
+        modules: ALL_MODULES,
+        captureMode: "banks",
+        customerSearchTab: "susu",
+        customerAccountType: "susu"
+      }).map((p) => p.id)
+    ).toEqual(["p-susu-dep"]);
+
+    // Manual partner bank walk-in excludes Susu and shows only partner bank deposit products
+    expect(
+      depositProductsForAgencyTeller({
+        products: SAMPLE_PRODUCTS,
+        modules: ALL_MODULES,
+        captureMode: "manual",
+        customerSearchTab: "all"
+      }).map((p) => p.id)
+    ).toEqual(["p-gcb-dep", "p-ecobank-dep"]);
+
+    // Linked partner bank account lookup excludes Susu and shows only partner bank deposit products
+    expect(
+      depositProductsForAgencyTeller({
+        products: SAMPLE_PRODUCTS,
+        modules: ALL_MODULES,
+        captureMode: "banks",
+        customerSearchTab: "all",
+        customerAccountType: "savings",
+        isPartnerBankAccount: true
+      }).map((p) => p.id)
+    ).toEqual(["p-gcb-dep", "p-ecobank-dep"]);
+
+    // Single-module Banking tenant stays unchanged (partner bank products only)
+    expect(
+      depositProductsForAgencyTeller({
+        products: SAMPLE_PRODUCTS,
+        modules: ["banking"],
+        captureMode: "banks",
+        customerSearchTab: "all"
+      }).map((p) => p.id)
+    ).toEqual(["p-gcb-dep", "p-ecobank-dep"]);
   });
 });

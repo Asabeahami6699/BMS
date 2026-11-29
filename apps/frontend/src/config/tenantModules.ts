@@ -291,7 +291,8 @@ function filterBankingNavChildLink(
 
 function filterBankingNavChildren(
   role: AppRole | string,
-  permissions: Permission[] | undefined
+  permissions: Permission[] | undefined,
+  combinedTeller: boolean
 ): DashboardNavChild[] {
   const items: DashboardNavChild[] = [];
   for (const row of BANKING_NAV_VISIBILITY) {
@@ -305,6 +306,27 @@ function filterBankingNavChildren(
       .map((row) => filterBankingNavChildLink(row, role, permissions))
       .filter((row): row is DashboardNavChildLink => row != null);
     if (children.length > 0) {
+      if (combinedTeller && subgroup.id === "banking_teller") {
+        const hasTellerCounterEntry = children.some(
+          (c) => c.to === "banking/teller" || c.to === "banking/deposits"
+        );
+        const remaining = children.filter(
+          (c) => c.to !== "banking/teller" && c.to !== "banking/deposits"
+        );
+        const merged: Array<{ to: string; label: string }> = [
+          ...(hasTellerCounterEntry ? [{ to: "teller-counter", label: "Teller counter" }] : []),
+          ...remaining.map(({ to, label }) => ({ to, label }))
+        ];
+        if (merged.length > 0) {
+          items.push({
+            kind: "subgroup",
+            id: subgroup.id,
+            label: subgroup.label,
+            children: merged
+          });
+        }
+        continue;
+      }
       items.push({
         kind: "subgroup",
         id: subgroup.id,
@@ -397,10 +419,20 @@ export function buildTenantNav(
     });
   }
 
+  const hasCombinedTeller =
+    hasTenantModule(subscribedModules, "susu_management") &&
+    hasTenantModule(subscribedModules, "banking");
+
+  const susuNavChildren = buildSusuNavChildren(susuNavVisibility).map((child) =>
+    hasCombinedTeller && child.to === "susu/collections"
+      ? { ...child, to: "teller-counter", label: "Teller counter" }
+      : child
+  );
+
   const susu = buildGroup(
     "susu_management",
     MODULE_LABELS.susu_management,
-    buildSusuNavChildren(susuNavVisibility),
+    susuNavChildren,
     role,
     permissions,
     subscribedModules,
@@ -414,7 +446,7 @@ export function buildTenantNav(
     if (!hasTenantModule(subscribedModules, "banking")) {
       return null;
     }
-    const children = filterBankingNavChildren(role, permissions);
+    const children = filterBankingNavChildren(role, permissions, hasCombinedTeller);
     if (children.length === 0) {
       return null;
     }

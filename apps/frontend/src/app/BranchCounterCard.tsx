@@ -106,9 +106,15 @@ function formatLedgerDate(iso: string): string {
   }
 }
 
-type Props = { role: AppRole; permissions?: Permission[]; modules?: TenantProductModule[] };
+type Props = {
+  role: AppRole;
+  permissions?: Permission[];
+  modules?: TenantProductModule[];
+  /** When true, renders inside the unified Teller Counter page without a duplicate page title. */
+  embedded?: boolean;
+};
 
-export function BranchCounterCard({ role, permissions, modules }: Props) {
+export function BranchCounterCard({ role, permissions, modules, embedded = false }: Props) {
   const { showToast } = useToast();
   const { user } = useAuth();
   const { requestStepUp } = useTransactionPin();
@@ -360,7 +366,13 @@ export function BranchCounterCard({ role, permissions, modules }: Props) {
     if (id !== verifiedCustomerId) {
       setVerifiedCustomerId(null);
     }
-    setSearchParams(id ? { customerId: id } : {}, { replace: true });
+    const nextParams = new URLSearchParams(searchParams);
+    if (id) {
+      nextParams.set("customerId", id);
+    } else {
+      nextParams.delete("customerId");
+    }
+    setSearchParams(nextParams, { replace: true });
   }
 
   function applyQuickAmount(value: number) {
@@ -561,12 +573,12 @@ export function BranchCounterCard({ role, permissions, modules }: Props) {
     : "Loading…";
 
   return (
-    <div className="branch-counter">
-      <header className="branch-counter__toolbar">
+    <div className={`branch-counter${embedded ? " branch-counter--embedded" : ""}`}>
+      <header className={`branch-counter__toolbar${embedded ? " teller-counter__embedded-bar" : ""}`}>
         <div>
-          <h2>Branch counter</h2>
+          {embedded ? null : <h2>Branch counter</h2>}
           <p className="muted branch-counter__subtitle">
-            Susu teller desk — walk-in deposits &amp; withdrawals · {updatedLabel}
+            Susu &amp; Savings walk-in deposits &amp; withdrawals · {updatedLabel}
           </p>
         </div>
         <div className="branch-counter__toolbar-actions">

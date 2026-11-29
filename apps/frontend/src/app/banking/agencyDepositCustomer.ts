@@ -13,28 +13,40 @@ function matchByAccountNumber(customers: Customer[], accountNumber: string): Cus
   return customers.find((customer) => customer.accountNumber?.toLowerCase() === normalized);
 }
 
+export type ResolvedDepositAccount = {
+  customer?: Customer;
+  partnerAccountNumber?: string;
+  partnerAccountName?: string;
+  partnerBankLabel?: string;
+  partnerBankProductId?: string | null;
+  partnerGhanaCardNumber?: string;
+};
+
 export async function resolveDepositCustomerByAccountNumber(
   accountNumber: string,
-  localCustomers: Customer[]
-): Promise<{ customer: Customer; partnerAccountNumber?: string; partnerBankLabel?: string } | null> {
+  localCustomers: Customer[],
+  options?: { partnerBankOnly?: boolean }
+): Promise<ResolvedDepositAccount | null> {
   const trimmed = accountNumber.trim();
   if (!trimmed) {
     return null;
   }
 
-  const localMatch = matchByAccountNumber(localCustomers, trimmed);
-  if (localMatch) {
-    return { customer: localMatch };
-  }
-
-  try {
-    const searchResults = await searchCustomers(trimmed);
-    const exact = matchByAccountNumber(searchResults, trimmed);
-    if (exact) {
-      return { customer: exact };
+  if (!options?.partnerBankOnly) {
+    const localMatch = matchByAccountNumber(localCustomers, trimmed);
+    if (localMatch) {
+      return { customer: localMatch };
     }
-  } catch {
-    /* fall through to partner lookup */
+
+    try {
+      const searchResults = await searchCustomers(trimmed);
+      const exact = matchByAccountNumber(searchResults, trimmed);
+      if (exact) {
+        return { customer: exact };
+      }
+    } catch {
+      /* fall through to partner lookup */
+    }
   }
 
   try {
@@ -42,9 +54,22 @@ export async function resolveDepositCustomerByAccountNumber(
     if (!partnerAccount) {
       return null;
     }
+    const partnerGhanaCardNumber =
+      typeof partnerAccount.workflowData?.ghana_card_number === "string" &&
+      partnerAccount.workflowData.ghana_card_number.trim()
+        ? partnerAccount.workflowData.ghana_card_number.trim()
+        : undefined;
+    const partnerAccountName =
+      partnerAccount.accountName?.trim() || partnerAccount.customerName?.trim() || undefined;
     const customerId = partnerAccount.customerId;
     if (!customerId) {
-      return null;
+      return {
+        partnerAccountNumber: partnerAccount.accountNumber,
+        partnerAccountName,
+        partnerBankLabel: partnerAccount.bankLabel,
+        partnerBankProductId: partnerAccount.bankProductId ?? null,
+        partnerGhanaCardNumber
+      };
     }
 
     const linked = localCustomers.find((customer) => customer.id === customerId);
@@ -52,7 +77,10 @@ export async function resolveDepositCustomerByAccountNumber(
       return {
         customer: linked,
         partnerAccountNumber: partnerAccount.accountNumber,
-        partnerBankLabel: partnerAccount.bankLabel
+        partnerAccountName: partnerAccountName ?? linked.fullName,
+        partnerBankLabel: partnerAccount.bankLabel,
+        partnerBankProductId: partnerAccount.bankProductId ?? null,
+        partnerGhanaCardNumber
       };
     }
 
@@ -62,14 +90,17 @@ export async function resolveDepositCustomerByAccountNumber(
       return {
         customer: fromSearch,
         partnerAccountNumber: partnerAccount.accountNumber,
-        partnerBankLabel: partnerAccount.bankLabel
+        partnerAccountName: partnerAccountName ?? fromSearch.fullName,
+        partnerBankLabel: partnerAccount.bankLabel,
+        partnerBankProductId: partnerAccount.bankProductId ?? null,
+        partnerGhanaCardNumber
       };
     }
 
     return {
       customer: {
         id: customerId,
-        fullName: partnerAccount.accountName || partnerAccount.customerName || "Account holder",
+        fullName: partnerAccountName || "Account holder",
         phone: "",
         homeBranchId: partnerAccount.branchId ?? "",
         dailyContributionAmount: 0,
@@ -77,7 +108,10 @@ export async function resolveDepositCustomerByAccountNumber(
         accountNumber: partnerAccount.accountNumber
       },
       partnerAccountNumber: partnerAccount.accountNumber,
-      partnerBankLabel: partnerAccount.bankLabel
+      partnerAccountName,
+      partnerBankLabel: partnerAccount.bankLabel,
+      partnerBankProductId: partnerAccount.bankProductId ?? null,
+      partnerGhanaCardNumber
     };
   } catch {
     return null;

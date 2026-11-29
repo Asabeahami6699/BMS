@@ -16,6 +16,7 @@ import { ensureTransactionStepUpForRole } from "../../lib/ensureTransactionStepU
 import { useRoleWorkspaceSync } from "../hooks/useRoleWorkspaceSync";
 
 import { formatWorkspaceMoney, useRoleWorkspaceStore } from "../stores/roleWorkspaceStore";
+import { useBranchCounterStore } from "../stores/branchCounterStore";
 import { useTellerReconciliationStore } from "../stores/tellerReconciliationStore";
 
 import { getRoleDeskConfig } from "./roleDeskConfig";
@@ -27,11 +28,13 @@ import { TellerPayoutDetailModal, type TellerPayoutRow } from "./TellerPayoutDet
 
 
 
-type Props = { displayName?: string };
+type Props = {
+  displayName?: string;
+  /** When true, renders inside the unified Teller Counter page without duplicating the outer RoleDeskShell header. */
+  embedded?: boolean;
+};
 
-
-
-export function TellerDeskPage({ displayName }: Props) {
+export function TellerDeskPage({ displayName, embedded = false }: Props) {
 
   const config = getRoleDeskConfig("teller");
 
@@ -109,6 +112,9 @@ export function TellerDeskPage({ displayName }: Props) {
       await payWithdrawal(disclosureId);
       setPayoutDetail(null);
       void refreshReconciliation();
+      if (useBranchCounterStore.getState().lastFetchedAt != null) {
+        void useBranchCounterStore.getState().refreshSilent();
+      }
       showToast("Cash paid — withdrawal completed", "success");
     } catch (err) {
       showToast(toUserFacingError(err, "Payout failed"), "error");
@@ -117,55 +123,23 @@ export function TellerDeskPage({ displayName }: Props) {
 
 
 
-  return (
-
-    <RoleDeskShell
-
-      config={config}
-
-      displayName={displayName}
-
-      updatedLabel={updatedLabel}
-
-      error={error}
-
-      loading={loading && !agency}
-
-      kpis={agency || loading ? kpis : undefined}
-
-      onRefresh={() => void refresh()}
-
-      refreshing={loading}
-
-    >
-
+  const deskPanels = (
+    <>
       <section className="card role-workspace__panel">
-
         <header className="role-workspace__panel-head">
-
           <div>
-
             <h3>Cash payout queue</h3>
-
             <p className="muted">
               Confirm withdrawal details and pay cash. Walk-in requests arrive here directly after CS
               initiation; aabanker members appear after CS verification.
             </p>
-
           </div>
-
         </header>
 
-
-
         {payouts.length === 0 ? (
-
           <p className="muted role-workspace__empty">No withdrawals ready for cash payout.</p>
-
         ) : (
-
           <div className="role-workspace__queue">
-
             {payouts.map((row, index) => {
               const amount = Number(row.withdrawalAmount ?? 0);
               const customerName = String(row.customerName ?? row.id);
@@ -229,37 +203,22 @@ export function TellerDeskPage({ displayName }: Props) {
                 </article>
               );
             })}
-
           </div>
-
         )}
-
       </section>
 
-
-
       <section className="card role-workspace__panel">
-
         <header className="role-workspace__panel-head">
-
           <div>
-
             <h3>Today&apos;s reconciliation</h3>
-
             <p className="muted">Opening, deposits, withdrawals, closing, and difference.</p>
-
           </div>
-
           <Link to="/app/banking/reconciliation" className="button secondary">
-
             Full view →
-
           </Link>
-
         </header>
 
         <TellerReconciliationWorkbench compact fallbackBranchId={user?.branchId} />
-
       </section>
 
       <TellerPayoutDetailModal
@@ -273,6 +232,63 @@ export function TellerDeskPage({ displayName }: Props) {
           }
         }}
       />
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="role-workspace agency-banking-page role-workspace--emerald teller-counter__payouts">
+        <header className="branch-counter__toolbar teller-counter__embedded-bar">
+          <div>
+            <p className="muted branch-counter__subtitle">
+              Agency cash payout queue &amp; daily reconciliation
+              {updatedLabel ? ` · ${updatedLabel}` : ""}
+            </p>
+            {error ? <p className="error-text">{error}</p> : null}
+          </div>
+          <div className="branch-counter__toolbar-actions">
+            <button
+              type="button"
+              className="button secondary"
+              disabled={loading}
+              onClick={() => void refresh()}
+            >
+              {loading ? "Syncing…" : "Refresh"}
+            </button>
+          </div>
+        </header>
+
+        {agency || loading ? (
+          <section className="kpi-grid role-workspace__kpis">
+            {kpis.map((kpi) => (
+              <article
+                key={kpi.label}
+                className={`kpi-card${kpi.tone ? ` kpi-card--${kpi.tone}` : ""} role-workspace__kpi`}
+              >
+                <p className="kpi-value">{kpi.value}</p>
+                <span className="kpi-label">{kpi.label}</span>
+              </article>
+            ))}
+          </section>
+        ) : null}
+
+        <div className="role-workspace__main">{deskPanels}</div>
+      </div>
+    );
+  }
+
+  return (
+    <RoleDeskShell
+      config={config}
+      displayName={displayName}
+      updatedLabel={updatedLabel}
+      error={error}
+      loading={loading && !agency}
+      kpis={agency || loading ? kpis : undefined}
+      onRefresh={() => void refresh()}
+      refreshing={loading}
+    >
+      {deskPanels}
     </RoleDeskShell>
   );
 }

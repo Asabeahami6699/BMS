@@ -4,31 +4,22 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { useShallow } from "zustand/react/shallow";
 
-import { adaptDepositCaptureFields,
-
+import {
+  adaptDepositCaptureFields,
   AGENCY_BANKING_ACCOUNT_LABEL,
-
   applyWorkflowAutoFields,
-
+  bankLabelsMatch,
   bankProductDisplayLabel,
-
+  depositProductsForAgencyTeller,
   hasTenantModule,
-
   isDepositSelfWorkflow,
-
   isMomoBankProduct,
-
-  depositProductsForCustomerTab,
-
-  bankProductsForSubscription,
-
   formatGhanaCardInput,
-
   STANDARD_DEPOSIT_CAPTURE_FIELDS,
-
   validateDepositCaptureWorkflow,
-
-  workflowFieldsForStage, formatAccountAmount } from "@bms/shared";
+  workflowFieldsForStage,
+  formatAccountAmount
+} from "@bms/shared";
 
 import { useAuth } from "../../auth/AuthContext";
 import { useTransactionPin } from "../../auth/TransactionPinProvider";
@@ -53,16 +44,24 @@ import { balancesFromLedger } from "../../lib/customerBalance";
 
 import { toUserFacingError } from "../../lib/networkError";
 
-import type { Customer, BranchFloatSummary } from "../api";
-import { getBranchCounterBootstrap } from "../api";
+import type { Customer, BranchFloatSummary, GhanaBankOption } from "../api";
+import {
+  getBranchCounterBootstrap,
+  listGhanaBanks,
+  resolveBankAccountName,
+  resolveMomoAccountName
+} from "../api";
+import {
+  detectGhanaMomoNetwork,
+  isCompleteGhanaMomoPhone
+} from "../../lib/momoPhone";
 
 import {
-
   selectActiveAgencyCustomers,
-
   useAgencyTellerStore
-
 } from "../stores/agencyTellerStore";
+import { useBranchCounterStore } from "../stores/branchCounterStore";
+import { useTellerReconciliationStore } from "../stores/tellerReconciliationStore";
 
 import { TellerDepositStatusList } from "./TellerDepositStatusList";
 import { TellerDepositConfirmModal, type DepositPreview } from "./TellerDepositConfirmModal";
@@ -90,7 +89,12 @@ type CustomerSearchTab = "all" | "susu" | "savings";
 
 
 
-export function AgencyDepositsPage() {
+type AgencyDepositsPageProps = {
+  /** When true, renders inside the unified Teller Counter page without a duplicate page title. */
+  embedded?: boolean;
+};
+
+export function AgencyDepositsPage({ embedded = false }: AgencyDepositsPageProps = {}) {
 
   const { user } = useAuth();
   const { requestStepUp } = useTransactionPin();
@@ -124,6 +128,24 @@ export function AgencyDepositsPage() {
     accountNumber?: string;
     bankLabel?: string;
   } | null>(null);
+  const [lookupBankChoice, setLookupBankChoice] = useState("");
+  const [paystackBanks, setPaystackBanks] = useState<GhanaBankOption[]>([]);
+  const [unmatchedAccount, setUnmatchedAccount] = useState<{
+    accountNumber: string;
+    bankName?: string;
+    message?: string;
+  } | null>(null);
+  const [depositorLookupBusy, setDepositorLookupBusy] = useState(false);
+  const [depositorLookup, setDepositorLookup] = useState<{
+    phone: string;
+    verified: boolean;
+    accountName: string | null;
+    networkLabel: string;
+    message?: string;
+  } | null>(null);
+  const depositorLookupSeqRef = useRef(0);
+  const depositorLookupKeyRef = useRef<string | null>(null);
+  const lastAutoFilledDepositorNameRef = useRef<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [confirmPreview, setConfirmPreview] = useState<DepositPreview | null>(null);
@@ -283,6 +305,14 @@ export function AgencyDepositsPage() {
 
 
   useEffect(() => {
+    // In unified Teller Counter (embedded), Agency deposits is strictly for partner bank deposits:
+    // never pull Susu/Savings customerId from URL or carry over a non-partner customer selection.
+    if (embedded) {
+      if (!partnerAccountMeta && selectedCustomerId) {
+        selectCustomer("");
+      }
+      return;
+    }
 
     const paramId = searchParams.get("customerId");
 
@@ -292,18 +322,44 @@ export function AgencyDepositsPage() {
 
     }
 
-  }, [searchParams, selectCustomer]);
+  }, [embedded, partnerAccountMeta, selectedCustomerId, searchParams, selectCustomer]);
 
 
 
   const activeCustomers = useMemo(() => selectActiveAgencyCustomers(customers), [customers]);
 
-  const depositProducts = useMemo(() => {
-    if ((hasSusu && !hasBanking) || (!hasSusu && hasBanking)) {
-      return bankProductsForSubscription(bankProducts, user?.subscribedModules, "deposit");
+  const selectedCustomer = useMemo(() => {
+    if (embedded && !partnerAccountMeta) {
+      return null;
     }
-    return depositProductsForCustomerTab(bankProducts, customerSearchTab);
-  }, [bankProducts, customerSearchTab, hasSusu, hasBanking, user?.subscribedModules]);
+    if (lookupCustomer?.id === selectedCustomerId) {
+      return lookupCustomer;
+    }
+    return activeCustomers.find((c) => c.id === selectedCustomerId) ?? null;
+  }, [embedded, partnerAccountMeta, activeCustomers, selectedCustomerId, lookupCustomer]);
+
+  const depositProducts = useMemo(
+    () =>
+      depositProductsForAgencyTeller({
+        products: bankProducts,
+        modules: user?.subscribedModules,
+        captureMode,
+        customerSearchTab,
+        customerAccountType: selectedCustomer?.accountType,
+        isPartnerBankAccount: embedded || Boolean(partnerAccountMeta)
+      }),
+    [
+      bankProducts,
+      user?.subscribedModules,
+      captureMode,
+      customerSearchTab,
+      selectedCustomer?.accountType,
+      embedded,
+      partnerAccountMeta
+    ]
+  );
+
+  const missingDepositProduct = bankProducts.length > 0 && depositProducts.length === 0;
 
   const customersForSearchTab = useMemo(() => {
     if (customerSearchTab === "susu") {
@@ -353,26 +409,39 @@ export function AgencyDepositsPage() {
     }
   }, [branchSelectable, tellerBranchId, transactionBranchId, setTransactionBranchId]);
 
-
-
-  const selectedCustomer = useMemo(() => {
-    if (lookupCustomer?.id === selectedCustomerId) {
-      return lookupCustomer;
-    }
-    return activeCustomers.find((c) => c.id === selectedCustomerId) ?? null;
-  }, [activeCustomers, selectedCustomerId, lookupCustomer]);
-
   useEffect(() => {
-    if (
-      bankProductId &&
-      depositProducts.length > 0 &&
-      !depositProducts.some((product) => product.id === bankProductId)
-    ) {
-      setBankProductId("");
+    if (depositProducts.length === 0) {
+      if (bankProductId) {
+        setBankProductId("");
+      }
+      return;
     }
-  }, [depositProducts, bankProductId]);
+    const isCurrentValid =
+      Boolean(bankProductId) && depositProducts.some((product) => product.id === bankProductId);
+    if (depositProducts.length === 1) {
+      if (bankProductId !== depositProducts[0]!.id) {
+        setBankProductId(depositProducts[0]!.id);
+      }
+      return;
+    }
+    if (!isCurrentValid) {
+      if (partnerAccountMeta?.bankLabel) {
+        const matched = depositProducts.find((product) =>
+          bankLabelsMatch(product.bankLabel, partnerAccountMeta.bankLabel)
+        );
+        if (matched) {
+          setBankProductId(matched.id);
+          return;
+        }
+      }
+      if (bankProductId) {
+        setBankProductId("");
+      }
+    }
+  }, [depositProducts, bankProductId, partnerAccountMeta?.bankLabel]);
 
-  const canPostDeposit = captureMode === "manual" || Boolean(selectedCustomer);
+  const canPostDeposit =
+    !missingDepositProduct && (captureMode === "manual" || Boolean(selectedCustomer));
 
   const selectedProduct = useMemo(
     () => depositProducts.find((p) => p.id === bankProductId),
@@ -440,7 +509,7 @@ export function AgencyDepositsPage() {
       }
       if (partnerAccountMeta?.accountNumber) {
         apply("account_number", partnerAccountMeta.accountNumber);
-      } else if (selectedCustomer) {
+      } else if (selectedCustomer && !embedded) {
         if (selectedProduct && isMomoBankProduct(selectedProduct)) {
           const phoneDigits = selectedCustomer.phone?.replace(/\D/g, "").slice(-10);
           if (phoneDigits) {
@@ -468,6 +537,115 @@ export function AgencyDepositsPage() {
 
 
 
+  // Lazily load Paystack Ghana bank list for partner account lookup (agency banking only).
+  useEffect(() => {
+    if (!hasBanking || paystackBanks.length > 0) {
+      return;
+    }
+    let cancelled = false;
+    void listGhanaBanks()
+      .then((res) => {
+        if (!cancelled && res.banks.length > 0) {
+          setPaystackBanks(res.banks);
+        }
+      })
+      .catch(() => {
+        /* non-blocking */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasBanking, paystackBanks.length]);
+
+  const partnerLookupBankLabels = useMemo(() => {
+    const seen = new Set<string>();
+    const labels: string[] = [];
+    for (const product of bankProducts) {
+      if (product.direction !== "deposit" || !product.isActive) continue;
+      const label = product.bankLabel.trim();
+      if (!label || /\bsusu\b/i.test(label) || /^bms$/i.test(label)) continue;
+      const key = label.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        labels.push(label);
+      }
+    }
+    return labels;
+  }, [bankProducts]);
+
+  // Auto-fill Depositor name from 10-digit Ghana mobile number via Paystack MoMo Resolve (agency banking only).
+  const depositorNumberDigits = String(workflowData.depositor_number ?? "").replace(/\D/g, "");
+  const canAutoFillDepositor =
+    hasBanking &&
+    !depositSelf &&
+    captureFieldKeys.includes("depositor_number") &&
+    captureFieldKeys.includes("depositor_name");
+
+  useEffect(() => {
+    if (!canAutoFillDepositor) {
+      setDepositorLookup(null);
+      setDepositorLookupBusy(false);
+      depositorLookupKeyRef.current = null;
+      return;
+    }
+    if (!isCompleteGhanaMomoPhone(depositorNumberDigits)) {
+      if (depositorLookup && depositorLookup.phone !== depositorNumberDigits) {
+        setDepositorLookup(null);
+        depositorLookupKeyRef.current = null;
+      }
+      setDepositorLookupBusy(false);
+      return;
+    }
+    const network = detectGhanaMomoNetwork(depositorNumberDigits);
+    if (!network) {
+      return;
+    }
+    const lookupKey = `${network}:${depositorNumberDigits}`;
+    if (depositorLookupKeyRef.current === lookupKey) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const seq = ++depositorLookupSeqRef.current;
+      setDepositorLookupBusy(true);
+      void resolveMomoAccountName(depositorNumberDigits, network)
+        .then((res) => {
+          if (seq !== depositorLookupSeqRef.current) return;
+          depositorLookupKeyRef.current = lookupKey;
+          setDepositorLookup({
+            phone: res.phone,
+            verified: res.verified,
+            accountName: res.accountName,
+            networkLabel: res.networkLabel,
+            message: res.message
+          });
+          if (res.verified && res.accountName) {
+            const resolvedName = res.accountName;
+            setWorkflowData((prev) => {
+              const currentName = String(prev.depositor_name ?? "").trim();
+              if (!currentName || currentName === lastAutoFilledDepositorNameRef.current) {
+                lastAutoFilledDepositorNameRef.current = resolvedName;
+                return { ...prev, depositor_name: resolvedName };
+              }
+              return prev;
+            });
+          }
+        })
+        .catch(() => {
+          if (seq !== depositorLookupSeqRef.current) return;
+          setDepositorLookup(null);
+        })
+        .finally(() => {
+          if (seq === depositorLookupSeqRef.current) {
+            setDepositorLookupBusy(false);
+          }
+        });
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canAutoFillDepositor, depositorNumberDigits]);
+
   const ledger = selectedCustomerId ? ledgerByCustomer[selectedCustomerId] ?? [] : [];
 
   const balances = useMemo(
@@ -490,6 +668,9 @@ export function AgencyDepositsPage() {
     setAmount("");
     setNotes("");
     setWorkflowData({});
+    setDepositorLookup(null);
+    depositorLookupKeyRef.current = null;
+    lastAutoFilledDepositorNameRef.current = null;
   }
 
   function clearDepositForm() {
@@ -497,6 +678,89 @@ export function AgencyDepositsPage() {
     resetDepositForm();
     setBankProductId("");
     setAccountNumberInput("");
+    setUnmatchedAccount(null);
+  }
+
+  function updateCustomerSearchParam(customerId?: string) {
+    const nextParams = new URLSearchParams(searchParams);
+    if (customerId) {
+      nextParams.set("customerId", customerId);
+    } else {
+      nextParams.delete("customerId");
+    }
+    setSearchParams(nextParams, { replace: true });
+  }
+
+  function parseLookupBankSelection(): { bankCode?: string; bankName?: string } {
+    if (lookupBankChoice.startsWith("paystack:")) {
+      const rest = lookupBankChoice.slice("paystack:".length);
+      const sep = rest.indexOf(":");
+      if (sep > 0) {
+        return { bankCode: rest.slice(0, sep), bankName: rest.slice(sep + 1) };
+      }
+      return { bankCode: rest };
+    }
+    if (lookupBankChoice.startsWith("product:")) {
+      return { bankName: lookupBankChoice.slice("product:".length) };
+    }
+    if (selectedProduct && !/\bsusu\b/i.test(selectedProduct.bankLabel)) {
+      return { bankName: selectedProduct.bankLabel };
+    }
+    return {};
+  }
+
+  function matchDepositProductForBank(
+    bankLabel?: string | null,
+    preferredProductId?: string | null
+  ): string | undefined {
+    if (preferredProductId && depositProducts.some((p) => p.id === preferredProductId)) {
+      return preferredProductId;
+    }
+    if (!bankLabel?.trim()) {
+      return undefined;
+    }
+    const direct = depositProducts.find((p) => bankLabelsMatch(p.bankLabel, bankLabel));
+    if (direct) {
+      return direct.id;
+    }
+    if (/(mtn|telecel|vodafone|airtel|tigo|momo|at money)/i.test(bankLabel)) {
+      const momoProd = depositProducts.find((p) => isMomoBankProduct(p));
+      if (momoProd) return momoProd.id;
+    }
+    return undefined;
+  }
+
+  function applyPartnerAccountToSlip(input: {
+    accountNumber: string;
+    accountName?: string;
+    bankLabel?: string;
+    bankProductId?: string | null;
+    ghanaCardNumber?: string;
+  }) {
+    setCaptureMode("manual");
+    selectCustomer("");
+    setLookupCustomer(null);
+    setPartnerAccountMeta({
+      accountNumber: input.accountNumber,
+      bankLabel: input.bankLabel
+    });
+    setUnmatchedAccount(null);
+    updateCustomerSearchParam();
+
+    const matchedProductId = matchDepositProductForBank(input.bankLabel, input.bankProductId);
+    if (matchedProductId) {
+      setBankProductId(matchedProductId);
+    }
+
+    setWorkflowData((prev) => ({
+      ...prev,
+      ...(selectedBranch ? { branch: selectedBranch.name } : {}),
+      account_number: input.accountNumber,
+      ...(input.accountName?.trim() ? { account_holder_name: input.accountName.trim() } : {}),
+      ...(input.ghanaCardNumber?.trim()
+        ? { ghana_card_number: formatGhanaCardInput(input.ghanaCardNumber.trim()) }
+        : {})
+    }));
   }
 
   function enableManualMode() {
@@ -505,9 +769,10 @@ export function AgencyDepositsPage() {
     setLookupCustomer(null);
     setPartnerAccountMeta(null);
     setAccountNumberInput("");
+    setUnmatchedAccount(null);
     setSearch("");
     resetDepositForm();
-    setSearchParams({}, { replace: true });
+    updateCustomerSearchParam();
   }
 
   function enableBanksMode() {
@@ -516,9 +781,10 @@ export function AgencyDepositsPage() {
     setLookupCustomer(null);
     setPartnerAccountMeta(null);
     setAccountNumberInput("");
+    setUnmatchedAccount(null);
     setSearch("");
     resetDepositForm();
-    setSearchParams({}, { replace: true });
+    updateCustomerSearchParam();
   }
 
   function handleSelectCustomer(id: string, customer?: Customer) {
@@ -526,10 +792,11 @@ export function AgencyDepositsPage() {
     selectCustomer(id);
     setLookupCustomer(customer ?? null);
     setPartnerAccountMeta(null);
-    setSearchParams(id ? { customerId: id } : {}, { replace: true });
+    setUnmatchedAccount(null);
+    updateCustomerSearchParam(id || undefined);
   }
 
-  async function handleAccountLookup() {
+  async function handleAccountLookup(overrideBank?: { bankCode?: string; bankName?: string }) {
     const trimmed = accountNumberInput.trim();
     if (!trimmed) {
       showToast("Enter an account number to look up", "error");
@@ -537,30 +804,114 @@ export function AgencyDepositsPage() {
     }
 
     setAccountLookupBusy(true);
+    setUnmatchedAccount(null);
     try {
-      const result = await resolveDepositCustomerByAccountNumber(trimmed, activeCustomers);
-      if (!result) {
-        showToast("No linked bank account found for that number in aabanker", "error");
+      // 1 & 2. Check BMS saved partner accounts + prior agency transactions first.
+      if (!overrideBank) {
+        const result = await resolveDepositCustomerByAccountNumber(trimmed, activeCustomers, {
+          partnerBankOnly: embedded
+        });
+        if (result) {
+          if (result.customer) {
+            setCaptureMode("banks");
+            setLookupCustomer(result.customer);
+            selectCustomer(result.customer.id);
+            if (!embedded) {
+              updateCustomerSearchParam(result.customer.id);
+            }
+            if (result.partnerAccountNumber) {
+              setPartnerAccountMeta({
+                accountNumber: result.partnerAccountNumber,
+                bankLabel: result.partnerBankLabel
+              });
+            } else {
+              setPartnerAccountMeta(null);
+            }
+            const matchedProductId = matchDepositProductForBank(
+              result.partnerBankLabel,
+              result.partnerBankProductId
+            );
+            if (matchedProductId) {
+              setBankProductId(matchedProductId);
+            }
+            if (result.partnerAccountName || result.partnerGhanaCardNumber) {
+              setWorkflowData((prev) => ({
+                ...prev,
+                ...(result.partnerAccountNumber ? { account_number: result.partnerAccountNumber } : {}),
+                ...(result.partnerAccountName ? { account_holder_name: result.partnerAccountName } : {}),
+                ...(result.partnerGhanaCardNumber
+                  ? { ghana_card_number: formatGhanaCardInput(result.partnerGhanaCardNumber) }
+                  : {})
+              }));
+            }
+            showToast(
+              `Account found — ${result.partnerAccountName || result.customer.fullName}`,
+              "success"
+            );
+            return;
+          }
+
+          if (result.partnerAccountNumber) {
+            applyPartnerAccountToSlip({
+              accountNumber: result.partnerAccountNumber,
+              accountName: result.partnerAccountName,
+              bankLabel: result.partnerBankLabel,
+              bankProductId: result.partnerBankProductId,
+              ghanaCardNumber: result.partnerGhanaCardNumber
+            });
+            showToast(
+              `Account found from agency records — ${result.partnerAccountName || result.partnerAccountNumber}`,
+              "success"
+            );
+            return;
+          }
+        }
+      }
+
+      // 3. Fall back to Paystack Ghana bank / MoMo resolve API when a partner bank is selected.
+      const bankTarget = overrideBank ?? parseLookupBankSelection();
+      const digitsOnly = trimmed.replace(/\D/g, "");
+      if (hasBanking && (bankTarget.bankCode || bankTarget.bankName) && digitsOnly.length >= 6) {
+        const paystackRes = await resolveBankAccountName(digitsOnly, {
+          bankCode: bankTarget.bankCode,
+          bankName: bankTarget.bankCode ? undefined : bankTarget.bankName
+        });
+        if (paystackRes.verified && paystackRes.accountName) {
+          applyPartnerAccountToSlip({
+            accountNumber: paystackRes.accountNumber || trimmed,
+            accountName: paystackRes.accountName,
+            bankLabel: paystackRes.bankName || bankTarget.bankName
+          });
+          showToast(
+            `Verified via Paystack (${paystackRes.bankName}) — ${paystackRes.accountName}`,
+            "success"
+          );
+          return;
+        }
+        setUnmatchedAccount({
+          accountNumber: trimmed,
+          bankName: paystackRes.bankName || bankTarget.bankName,
+          message:
+            paystackRes.message ||
+            "Could not auto-fetch details from Paystack. Add this account directly to the deposit slip."
+        });
         return;
       }
 
-      setCaptureMode("banks");
-      setLookupCustomer(result.customer);
-      selectCustomer(result.customer.id);
-      setSearchParams({ customerId: result.customer.id }, { replace: true });
-
-      if (result.partnerAccountNumber) {
-        setPartnerAccountMeta({
-          accountNumber: result.partnerAccountNumber,
-          bankLabel: result.partnerBankLabel
-        });
-      } else {
-        setPartnerAccountMeta(null);
-      }
-
-      showToast(`Account found — ${result.customer.fullName}`, "success");
+      // 4. Not yet in saved transactions — allow one-click add or choosing a bank for Paystack lookup.
+      setUnmatchedAccount({
+        accountNumber: trimmed,
+        bankName: bankTarget.bankName,
+        message: hasBanking
+          ? "Account is not in saved agency transactions yet. Pick a partner bank above to verify via Paystack, or add it directly to the deposit slip."
+          : "Account is not in saved records yet. Add it directly to the deposit slip to continue."
+      });
     } catch (err) {
-      showToast(toUserFacingError(err, "Account lookup failed"), "error");
+      const msg = toUserFacingError(err, "Account lookup failed");
+      setUnmatchedAccount({
+        accountNumber: trimmed,
+        message: `${msg}. You can still add this account directly to the deposit slip.`
+      });
     } finally {
       setAccountLookupBusy(false);
     }
@@ -616,6 +967,16 @@ export function AgencyDepositsPage() {
 
       return;
 
+    }
+
+    if (missingDepositProduct) {
+      showToast(
+        embedded
+          ? "No active partner bank deposit product is configured. Configure one in Bank products first."
+          : "No active Susu deposit bank product is configured for this account. Configure one in Bank products first.",
+        "error"
+      );
+      return;
     }
 
     if (depositProducts.length > 0 && !bankProductId) {
@@ -747,6 +1108,12 @@ export function AgencyDepositsPage() {
 
       void postDeposit(payload)
         .then(() => {
+          if (hasSusu && useBranchCounterStore.getState().lastFetchedAt != null) {
+            void useBranchCounterStore.getState().refreshSilent();
+          }
+          if (useTellerReconciliationStore.getState().lastFetchedAt != null) {
+            void useTellerReconciliationStore.getState().refreshSilent();
+          }
           showToast(
             queued
               ? `Deposit GHS ${formatAccountAmount(postedAmount)} recorded — pending back-office bank execution`
@@ -780,14 +1147,19 @@ export function AgencyDepositsPage() {
 
 
   return (
-    <div className="branch-counter agency-deposits-counter">
-      <header className="branch-counter__toolbar">
+    <div className={`branch-counter agency-deposits-counter${embedded ? " branch-counter--embedded" : ""}`}>
+      <header className={`branch-counter__toolbar${embedded ? " teller-counter__embedded-bar" : ""}`}>
         <div>
-          <p className="role-workspace__eyebrow">Agency banking · Teller</p>
-          <h2>Record deposit</h2>
+          {embedded ? null : (
+            <>
+              <p className="role-workspace__eyebrow">Agency banking · Teller</p>
+              <h2>Record deposit</h2>
+            </>
+          )}
           <p className="muted branch-counter__subtitle">
-            AABANKER SUSU &amp; Savings credit immediately · {AGENCY_BANKING_ACCOUNT_LABEL.toLowerCase()} deposits
-            queue for back-office bank execution · {updatedLabel}
+            {embedded
+              ? `Partner bank deposits & linked bank accounts — queue for back-office bank execution · ${updatedLabel}`
+              : `AABANKER SUSU & Savings credit immediately · ${AGENCY_BANKING_ACCOUNT_LABEL.toLowerCase()} deposits queue for back-office bank execution · ${updatedLabel}`}
           </p>
           {error ? <p className="error-text">{error}</p> : null}
         </div>
@@ -804,9 +1176,11 @@ export function AgencyDepositsPage() {
             </svg>
             Calculator
           </button>
-          <Link to="/app/banking/teller" className="button secondary">
-            ← Teller desk
-          </Link>
+          {embedded ? null : (
+            <Link to="/app/banking/teller" className="button secondary">
+              ← Teller desk
+            </Link>
+          )}
         </div>
       </header>
 
@@ -820,7 +1194,7 @@ export function AgencyDepositsPage() {
         <section className="branch-counter__find card">
           <div className="branch-counter__section-head">
             <span className="branch-counter__step">1</span>
-            <h3>Find customer</h3>
+            <h3>{embedded ? "Partner bank account" : "Find customer"}</h3>
           </div>
 
           <button
@@ -843,7 +1217,7 @@ export function AgencyDepositsPage() {
             </div>
           ) : (
             <>
-              {hasSusu || activeCustomers.length > 0 ? (
+              {!embedded && (hasSusu || activeCustomers.length > 0) ? (
                 <>
                   {hasSusu ? (
                   <div className="branch-counter__type-tabs" role="tablist" aria-label="Account type">
@@ -930,14 +1304,53 @@ export function AgencyDepositsPage() {
               <div className="agency-deposits-banks-lookup">
                 <h4 className="agency-deposits-lookup-title">Banks account lookup</h4>
                 <p className="muted agency-deposits-account-hint">
-                  Enter a linked partner bank account number to pull customer details from aabanker records.
+                  Search saved agency records or look up via Paystack. If an account is new, you can add it straight to the slip.
                 </p>
+                {hasBanking ? (
+                  <label className="field">
+                    <span>Partner bank (optional · for Paystack lookup)</span>
+                    <select
+                      value={lookupBankChoice}
+                      disabled={accountLookupBusy}
+                      onChange={(e) => setLookupBankChoice(e.target.value)}
+                    >
+                      <option value="">
+                        {selectedProduct && !/\bsusu\b/i.test(selectedProduct.bankLabel)
+                          ? `Use selected product (${selectedProduct.bankLabel})`
+                          : "Select bank for Paystack lookup…"}
+                      </option>
+                      {partnerLookupBankLabels.length > 0 ? (
+                        <optgroup label="Configured partner banks">
+                          {partnerLookupBankLabels.map((label) => (
+                            <option key={label} value={`product:${label}`}>
+                              {label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : null}
+                      {paystackBanks.length > 0 ? (
+                        <optgroup label="Ghana banks (Paystack)">
+                          {paystackBanks.map((bank) => (
+                            <option key={bank.code} value={`paystack:${bank.code}:${bank.name}`}>
+                              {bank.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : null}
+                    </select>
+                  </label>
+                ) : null}
                 <label className="field">
                   <span>Bank account number</span>
                   <input
                     type="text"
                     value={accountNumberInput}
-                    onChange={(e) => setAccountNumberInput(e.target.value)}
+                    onChange={(e) => {
+                      setAccountNumberInput(e.target.value);
+                      if (unmatchedAccount) {
+                        setUnmatchedAccount(null);
+                      }
+                    }}
                     placeholder="Partner bank account number"
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
@@ -955,6 +1368,45 @@ export function AgencyDepositsPage() {
                 >
                   {accountLookupBusy ? "Looking up…" : "Find account"}
                 </button>
+                {unmatchedAccount ? (
+                  <div className="agency-deposits-unmatched-card" role="status">
+                    <strong>Account {unmatchedAccount.accountNumber} not in saved records</strong>
+                    {unmatchedAccount.message ? (
+                      <p className="muted agency-deposits-unmatched-card__msg">
+                        {unmatchedAccount.message}
+                      </p>
+                    ) : null}
+                    <div className="agency-deposits-unmatched-card__actions">
+                      <button
+                        type="button"
+                        className="button primary"
+                        onClick={() => {
+                          const bankTarget = parseLookupBankSelection();
+                          applyPartnerAccountToSlip({
+                            accountNumber: unmatchedAccount.accountNumber,
+                            bankLabel: bankTarget.bankName || unmatchedAccount.bankName
+                          });
+                          showToast(
+                            `Account ${unmatchedAccount.accountNumber} added to deposit slip — enter holder name to continue`,
+                            "info"
+                          );
+                        }}
+                      >
+                        + Add &amp; use this account
+                      </button>
+                      {hasBanking && parseLookupBankSelection().bankName ? (
+                        <button
+                          type="button"
+                          className="button secondary"
+                          disabled={accountLookupBusy}
+                          onClick={() => void handleAccountLookup(parseLookupBankSelection())}
+                        >
+                          {accountLookupBusy ? "Checking Paystack…" : "Lookup via Paystack"}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
                 {selectedCustomer && captureMode === "banks" && partnerAccountMeta ? (
                   <div className="agency-deposits-account-result">
                     <strong>{selectedCustomer.fullName}</strong>
@@ -990,15 +1442,26 @@ export function AgencyDepositsPage() {
                   {captureMode === "manual" ? (
                     "Enter all deposit slip details below"
                   ) : selectedCustomer ? (
-                    <>
-                      {partnerAccountMeta?.accountNumber ??
-                        selectedCustomer?.accountNumber ??
-                        "—"}{" "}
-                      · {selectedCustomer?.accountType?.replace(/_/g, " ") ?? "Account"}
-                      {hasSusu && isSusuCustomer(selectedCustomer) ? " · Susu" : ""}
-                    </>
+                    embedded ? (
+                      <>
+                        {partnerAccountMeta?.bankLabel
+                          ? `${partnerAccountMeta.bankLabel} · `
+                          : "Partner bank · "}
+                        {partnerAccountMeta?.accountNumber ?? "—"}
+                      </>
+                    ) : (
+                      <>
+                        {partnerAccountMeta?.accountNumber ??
+                          selectedCustomer?.accountNumber ??
+                          "—"}{" "}
+                        · {selectedCustomer?.accountType?.replace(/_/g, " ") ?? "Account"}
+                        {hasSusu && isSusuCustomer(selectedCustomer) ? " · Susu" : ""}
+                      </>
+                    )
                   ) : (
-                    "Customer name appears here after search or banks lookup"
+                    embedded
+                      ? "Use Agency Banking Account or look up a linked partner bank account"
+                      : "Customer name appears here after search or banks lookup"
                   )}
                 </p>
               </div>
@@ -1012,7 +1475,7 @@ export function AgencyDepositsPage() {
                 </button>
               ) : null}
             </div>
-            {captureMode !== "manual" && selectedCustomer && hasSusu ? (
+            {!embedded && captureMode !== "manual" && selectedCustomer && hasSusu ? (
               <div className="branch-counter__hero-balances">
                 <div className="branch-counter__hero-balance branch-counter__hero-balance--primary">
                   <span>Account balance</span>
@@ -1069,10 +1532,16 @@ export function AgencyDepositsPage() {
                       </select>
                     </label>
                   ) : bankProducts.length > 0 ? (
-                    <p className="muted">
-                      No {customerSearchTab === "susu" ? "Susu" : "Savings"} deposit products configured.
-                      Switch to <strong>All accounts</strong> for partner bank products.
-                    </p>
+                    <label className="field">
+                      <span>Deposit product</span>
+                      <select disabled value="">
+                        <option value="">
+                          {embedded
+                            ? "No active partner bank deposit product configured"
+                            : "No active Susu deposit product configured"}
+                        </option>
+                      </select>
+                    </label>
                   ) : null}
                   <label className="field">
                     <span>Branch</span>
@@ -1154,6 +1623,50 @@ export function AgencyDepositsPage() {
                   }}
                 />
 
+                {canAutoFillDepositor && (depositorLookupBusy || depositorLookup) ? (
+                  <div
+                    className={`momo-lookup-status ${
+                      depositorLookupBusy
+                        ? "momo-lookup-status--loading"
+                        : depositorLookup?.verified
+                          ? "momo-lookup-status--verified"
+                          : "momo-lookup-status--warn"
+                    }`}
+                    aria-live="polite"
+                  >
+                    {depositorLookupBusy ? (
+                      <span>Looking up depositor name for {depositorNumberDigits} via Paystack…</span>
+                    ) : depositorLookup?.verified && depositorLookup.accountName ? (
+                      <>
+                        <span>✓</span>
+                        <span>
+                          Depositor verified ({depositorLookup.networkLabel}):{" "}
+                          <strong>{depositorLookup.accountName}</strong>
+                        </span>
+                        {String(workflowData.depositor_name ?? "").trim().toLowerCase() !==
+                        depositorLookup.accountName.toLowerCase() ? (
+                          <button
+                            type="button"
+                            className="partner-verify-bar__apply-btn"
+                            onClick={() => {
+                              const resolved = depositorLookup.accountName!;
+                              lastAutoFilledDepositorNameRef.current = resolved;
+                              setWorkflowData((prev) => ({ ...prev, depositor_name: resolved }));
+                            }}
+                          >
+                            Use verified name
+                          </button>
+                        ) : null}
+                      </>
+                    ) : (
+                      <span>
+                        Could not auto-fill depositor name from {depositorLookup?.phone} — enter
+                        depositor name manually.
+                      </span>
+                    )}
+                  </div>
+                ) : null}
+
                 <DynamicWorkflowForm
                   fields={visibleCaptureFields}
                   values={workflowData}
@@ -1199,7 +1712,9 @@ export function AgencyDepositsPage() {
                 </button>
                 {!canPostDeposit && captureMode === "banks" ? (
                   <p className="muted branch-counter__post-hint">
-                    Select an account on the left or use banks account lookup to enable posting.
+                    {embedded
+                      ? "Click Agency Banking Account or look up a linked partner bank account to enable posting."
+                      : "Select an account on the left or use banks account lookup to enable posting."}
                   </p>
                 ) : null}
               </div>

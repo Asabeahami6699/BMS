@@ -909,14 +909,71 @@ export function depositProductsForCustomerTab(
   products: TenantBankProduct[],
   tab: "all" | "susu" | "savings"
 ): TenantBankProduct[] {
-  const deposits = products.filter((product) => product.direction === "deposit");
+  const deposits = products.filter((product) => product.isActive && product.direction === "deposit");
   if (tab === "susu") {
     return deposits.filter(isSusuDepositBankProduct);
   }
   if (tab === "savings") {
+    const susu = deposits.filter(isSusuDepositBankProduct);
+    if (susu.length > 0) {
+      return susu;
+    }
     return deposits.filter(isSavingsDepositBankProduct);
   }
   return deposits;
+}
+
+/**
+ * Active deposit bank products for the Agency Banking deposit desk.
+ * - Single-module tenants use standard subscription filtering.
+ * - Combined Susu + Agency Banking tenants:
+ *   - Partner bank deposits (`manual` walk-in or linked partner bank lookup) show partner bank products only (excluding Susu).
+ *   - Internal `susu` or `savings` accounts (or Susu/Savings tabs) show Susu bank products only (falling back to Savings-tagged products if no Susu product exists).
+ */
+export function depositProductsForAgencyTeller(options: {
+  products: TenantBankProduct[];
+  modules: TenantProductModule[] | undefined;
+  captureMode: "banks" | "manual";
+  customerSearchTab: "all" | "susu" | "savings";
+  customerAccountType?: string | null;
+  isPartnerBankAccount?: boolean;
+}): TenantBankProduct[] {
+  const {
+    products,
+    modules,
+    captureMode,
+    customerSearchTab,
+    customerAccountType,
+    isPartnerBankAccount
+  } = options;
+  const scoped = bankProductsForSubscription(products, modules, "deposit");
+  const hasSusu = hasTenantModule(modules, "susu_management");
+  const hasBanking = hasTenantModule(modules, "banking");
+  if (!(hasSusu && hasBanking)) {
+    return scoped;
+  }
+  if (captureMode === "manual" || isPartnerBankAccount) {
+    const partnerOnly = scoped.filter((product) => !isSusuBankProduct(product));
+    return partnerOnly.length > 0 ? partnerOnly : scoped;
+  }
+  if (
+    accountTypeRequiresSusuBankProduct(customerAccountType) ||
+    customerSearchTab === "susu" ||
+    customerSearchTab === "savings"
+  ) {
+    const susuOnly = scoped.filter(isSusuBankProduct);
+    if (susuOnly.length > 0) {
+      return susuOnly;
+    }
+    if (customerSearchTab === "savings" || customerAccountType?.trim().toLowerCase() === "savings") {
+      const savingsOnly = scoped.filter(isSavingsDepositBankProduct);
+      if (savingsOnly.length > 0) {
+        return savingsOnly;
+      }
+    }
+    return susuOnly;
+  }
+  return scoped;
 }
 
 /** Active products for a transaction direction, limited to the company's subscribed products. */
