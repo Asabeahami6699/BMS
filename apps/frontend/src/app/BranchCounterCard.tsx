@@ -4,7 +4,9 @@ import { useShallow } from "zustand/react/shallow";
 import {
   SUSU_COMMISSION_DEBIT_TAG,
   SUSU_COMMISSION_REFUND_TAG,
+  accountTypeRequiresSusuBankProduct,
   bankProductDisplayLabel,
+  bankProductsForBranchCounter,
   bankProductsForSubscription,
   evaluateWalkInWithdrawalVerification,
   withdrawalVerificationRequirementMessage,
@@ -252,28 +254,6 @@ export function BranchCounterCard({ role, permissions, modules }: Props) {
     }
   }, [txTypes, type]);
 
-  const productsForType = useMemo(() => {
-    if (type === "daily_susu") {
-      return [];
-    }
-    return bankProductsForSubscription(bankProducts, modules, type);
-  }, [bankProducts, modules, type]);
-
-  useEffect(() => {
-    if (branches.length === 1 && transactionBranchId !== branches[0].id) {
-      setTransactionBranchId(branches[0].id);
-    }
-  }, [branches, transactionBranchId, setTransactionBranchId]);
-
-  useEffect(() => {
-    if (productsForType.length === 0) {
-      return;
-    }
-    if (!bankProductId || !productsForType.some((p) => p.id === bankProductId)) {
-      setBankProductId(productsForType[0]?.id ?? "");
-    }
-  }, [productsForType, bankProductId]);
-
   const activeCustomers = useMemo(() => selectActiveCustomers(customers), [customers]);
 
   const filteredCustomers = useMemo(
@@ -304,6 +284,50 @@ export function BranchCounterCard({ role, permissions, modules }: Props) {
       accountBalance: customerDetail.accountBalance ?? fromList.accountBalance
     };
   }, [activeCustomers, selectedCustomerId, customerDetail]);
+
+  const subscriptionProductsForType = useMemo(() => {
+    if (type === "daily_susu") {
+      return [];
+    }
+    return bankProductsForSubscription(bankProducts, modules, type);
+  }, [bankProducts, modules, type]);
+
+  const requiresSusuBankProduct = accountTypeRequiresSusuBankProduct(selectedCustomer?.accountType);
+
+  const productsForType = useMemo(() => {
+    if (type === "daily_susu") {
+      return [];
+    }
+    return bankProductsForBranchCounter(
+      bankProducts,
+      modules,
+      type,
+      selectedCustomer?.accountType
+    );
+  }, [bankProducts, modules, type, selectedCustomer?.accountType]);
+
+  const missingSusuProduct =
+    requiresSusuBankProduct &&
+    subscriptionProductsForType.length > 0 &&
+    productsForType.length === 0;
+
+  useEffect(() => {
+    if (branches.length === 1 && transactionBranchId !== branches[0].id) {
+      setTransactionBranchId(branches[0].id);
+    }
+  }, [branches, transactionBranchId, setTransactionBranchId]);
+
+  useEffect(() => {
+    if (productsForType.length === 0) {
+      if (bankProductId) {
+        setBankProductId("");
+      }
+      return;
+    }
+    if (!bankProductId || !productsForType.some((p) => p.id === bankProductId)) {
+      setBankProductId(productsForType[0]?.id ?? "");
+    }
+  }, [productsForType, bankProductId]);
 
   const isSelectedCustomerVerified = Boolean(
     selectedCustomer && verifiedCustomerId === selectedCustomer.id
@@ -408,6 +432,13 @@ export function BranchCounterCard({ role, permissions, modules }: Props) {
     }
     if (type === "withdrawal" && !confirmWithdraw) {
       setConfirmWithdraw(true);
+      return;
+    }
+    if (missingSusuProduct) {
+      showToast(
+        `No active Susu ${TX_LABELS[type].toLowerCase()} bank product is configured for ${formatAccountTypeLabel(selectedCustomer.accountType)} accounts`,
+        "error"
+      );
       return;
     }
     if (productsForType.length > 0 && !bankProductId) {
@@ -881,19 +912,25 @@ export function BranchCounterCard({ role, permissions, modules }: Props) {
             </div>
 
             <div className="branch-counter__post-grid">
-              {productsForType.length > 0 ? (
+              {productsForType.length > 0 || missingSusuProduct ? (
                 <label className="field">
                   <span>Bank product</span>
                   <select
-                    value={bankProductId}
-                    disabled={!selectedCustomer || posting || sessionExpired}
+                    value={missingSusuProduct ? "" : bankProductId}
+                    disabled={!selectedCustomer || posting || sessionExpired || missingSusuProduct}
                     onChange={(e) => setBankProductId(e.target.value)}
                   >
-                    {productsForType.map((product) => (
-                      <option key={product.id} value={product.id}>
-                        {bankProductDisplayLabel(product)}
+                    {missingSusuProduct ? (
+                      <option value="">
+                        No active Susu {TX_LABELS[type].toLowerCase()} product configured
                       </option>
-                    ))}
+                    ) : (
+                      productsForType.map((product) => (
+                        <option key={product.id} value={product.id}>
+                          {bankProductDisplayLabel(product)}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </label>
               ) : null}
@@ -1015,7 +1052,8 @@ export function BranchCounterCard({ role, permissions, modules }: Props) {
                   txTypes.length === 0 ||
                   tillBlocksPosting ||
                   floatInsufficient ||
-                  crossBranchWithdrawalBlocked
+                  crossBranchWithdrawalBlocked ||
+                  missingSusuProduct
                 }
                 onClick={() => void handlePost()}
               >

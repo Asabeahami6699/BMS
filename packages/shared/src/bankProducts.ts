@@ -873,13 +873,20 @@ function isBmsInternalBankLabel(bankLabel: string): boolean {
   return normalized === "bms" || normalized.startsWith("bms");
 }
 
+export function isSusuBankProduct(
+  product: Pick<TenantBankProduct, "code" | "name" | "bankLabel">
+): boolean {
+  const text = bankProductMatchText(product).replace(/[_-]+/g, " ");
+  return /\bsusu\b/.test(text);
+}
+
 export function isSusuDepositBankProduct(
   product: Pick<TenantBankProduct, "code" | "name" | "bankLabel" | "direction">
 ): boolean {
   if (product.direction !== "deposit") {
     return false;
   }
-  return /\bsusu\b/.test(bankProductMatchText(product));
+  return isSusuBankProduct(product);
 }
 
 export function isSavingsDepositBankProduct(
@@ -888,10 +895,10 @@ export function isSavingsDepositBankProduct(
   if (product.direction !== "deposit") {
     return false;
   }
-  const text = bankProductMatchText(product);
-  if (/\bsusu\b/.test(text)) {
+  if (isSusuBankProduct(product)) {
     return false;
   }
+  const text = bankProductMatchText(product).replace(/[_-]+/g, " ");
   if (/\bsavings?\b/.test(text)) {
     return true;
   }
@@ -925,12 +932,35 @@ export function bankProductsForSubscription(
   const hasSusu = hasTenantModule(modules, "susu_management");
   const hasBanking = hasTenantModule(modules, "banking");
   if (hasSusu && !hasBanking) {
-    return active.filter((product) => /\bsusu\b/.test(bankProductMatchText(product)));
+    return active.filter(isSusuBankProduct);
   }
   if (hasBanking && !hasSusu) {
-    return active.filter((product) => !/\bsusu\b/.test(bankProductMatchText(product)));
+    return active.filter((product) => !isSusuBankProduct(product));
   }
   return active;
+}
+
+/** Account types on the branch counter that must only use Susu bank products. */
+export function accountTypeRequiresSusuBankProduct(accountType?: string | null): boolean {
+  const normalized = accountType?.trim().toLowerCase();
+  return normalized === "susu" || normalized === "savings";
+}
+
+/**
+ * Active bank products available on the branch counter for a given direction and customer account type.
+ * When a `susu` or `savings` account is selected, only Susu bank products are returned.
+ */
+export function bankProductsForBranchCounter(
+  products: TenantBankProduct[],
+  modules: TenantProductModule[] | undefined,
+  direction: BankProductDirection,
+  customerAccountType?: string | null
+): TenantBankProduct[] {
+  const scoped = bankProductsForSubscription(products, modules, direction);
+  if (accountTypeRequiresSusuBankProduct(customerAccountType)) {
+    return scoped.filter(isSusuBankProduct);
+  }
+  return scoped;
 }
 
 export const TELLER_DEPOSIT_SELF_FIELD: BankProductWorkflowField = {
