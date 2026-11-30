@@ -34,6 +34,13 @@ import {
 } from "../lib/supabaseJwt.js";
 import { listBranches } from "./branchService.js";
 import { getSupabaseAdminClient, getSupabaseAuthClient } from "../config/supabaseClient.js";
+import {
+  deleteCachedAuthContext,
+  getCachedAuthContext,
+  invalidateAuthContextCache,
+  resolveWithInFlightDedupe,
+  setCachedAuthContext
+} from "./authContextCache.js";
 import { assertLoginMatchesHost } from "./tenantHostService.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { UserContext } from "../types/express.js";
@@ -360,18 +367,7 @@ async function userContextFromProfile(
     return undefined;
   }
 
-  if (profile.tenant_id) {
-    const { data: tenant } = await supabase
-      .from("tenants")
-      .select("subscription_status")
-      .eq("id", profile.tenant_id)
-      .maybeSingle();
-    if (tenant?.subscription_status === "inactive") {
-      return undefined;
-    }
-  }
-
-  return enrichTenantContext({
+  const enriched = await enrichTenantContext({
     userId: profile.id,
     tenantId: profile.tenant_id ?? "platform",
     role: roleParsed,
@@ -381,6 +377,12 @@ async function userContextFromProfile(
     email: profile.email ?? emailFallback,
     fullName: profile.full_name ?? undefined
   });
+
+  if (profile.tenant_id && enriched.reportsAnalytics === false) {
+    return undefined;
+  }
+
+  return enriched;
 }
 
 async function loadUserContextByAuthUserId(
@@ -486,12 +488,25 @@ export async function resolveUserFromAccessToken(
 
   const supabase = getSupabaseAdminClient();
   if (supabase && !token.startsWith("sess_")) {
-    const resolved = await resolveAuthUserIdFromAccessToken(supabase, token);
-    if (!resolved) {
-      return undefined;
+    const tokenDigest = hashAccessToken(token);
+    const cached = getCachedAuthContext(tokenDigest);
+    if (cached) {
+      return cached;
     }
+    return resolveWithInFlightDedupe(tokenDigest, async () => {
+      const resolved = await resolveAuthUserIdFromAccessToken(supabase, token);
+      if (!resolved) {
+        return undefined;
+      }
 
-    return loadUserContextByAuthUserId(supabase, resolved.authUserId, resolved.email);
+      const context = await loadUserContextByAuthUserId(supabase, resolved.authUserId, resolved.email);
+      if (context && !isAccessTokenRevoked(token)) {
+        const claims = decodeSupabaseAccessTokenClaims(token);
+        const tokenExpMs = claims?.exp ? claims.exp * 1000 : undefined;
+        setCachedAuthContext(tokenDigest, context, tokenExpMs);
+      }
+      return context;
+    });
   }
 
   const stored = resolveSession(token);
@@ -520,7 +535,9 @@ export function logoutAccessToken(token: string): void {
       revokedAccessTokens.delete(oldest);
     }
   }
-  revokedAccessTokens.set(hashAccessToken(token), expiresAt);
+  const digest = hashAccessToken(token);
+  revokedAccessTokens.set(digest, expiresAt);
+  deleteCachedAuthContext(digest);
 
   const supabase = getSupabaseAdminClient();
   if (supabase) {
@@ -787,6 +804,7 @@ export async function updateTenantSubscription(
     }
   }
 
+  invalidateAuthContextCache({ tenantId });
   return toTenantRecord(upsertTenantInStore({ ...existing, subscriptionStatus }));
 }
 
@@ -1177,6 +1195,7 @@ export async function updateTenantUser(
   }
 
   void actorUserId;
+  invalidateAuthContextCache({ tenantId, userId });
   const updated = await getTenantUser(tenantId, userId);
   if (!updated) {
     throw new Error("User not found after update");
@@ -1551,8 +1570,10 @@ export async function deleteTenantUser(
     if (profile.auth_user_id) {
       await supabase.auth.admin.deleteUser(profile.auth_user_id);
     }
+    invalidateAuthContextCache({ tenantId, userId });
     return;
   }
 
   deleteStoredAuthUser(userId);
+  invalidateAuthContextCache({ tenantId, userId });
 }

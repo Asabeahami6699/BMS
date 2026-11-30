@@ -5,6 +5,7 @@ import {
   type TenantProductModule
 } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { invalidateAuthContextCache } from "./authContextCache.js";
 import { getTenantFromStore, upsertTenantInStore, type StoredTenant } from "./authStore.js";
 import { getTenantAddonsFromStore } from "./tenantAddonService.js";
 import { syncBuiltinRolePermissionsForModules } from "./builtinRolePermissionService.js";
@@ -99,6 +100,7 @@ export async function saveTenantModules(
     await syncBuiltinRolePermissionsForModules(tenantId, unique);
   }
 
+  invalidateAuthContextCache({ tenantId });
   return unique;
 }
 

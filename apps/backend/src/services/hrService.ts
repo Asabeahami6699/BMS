@@ -322,7 +322,7 @@ export async function listMyAttendanceHistory(
   if (supabase) {
     const { data, error } = await supabase
       .from("hr_attendance_records")
-      .select("*")
+      .select("id, tenant_id, user_id, branch_id, business_date, status, check_in, check_out, notes")
       .eq("tenant_id", tenantId)
       .eq("user_id", userId)
       .order("business_date", { ascending: false })

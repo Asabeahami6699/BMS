@@ -1,5 +1,6 @@
 import { normalizeTenantAddon, TENANT_ADDONS, tenantAddonSchema, type TenantAddon } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { invalidateAuthContextCache } from "./authContextCache.js";
 import { getTenantFromStore, upsertTenantInStore, type StoredTenant } from "./authStore.js";
 
 const addonsByTenant = new Map<string, TenantAddon[]>();
@@ -59,6 +60,7 @@ export async function saveTenantAddons(tenantId: string, addons: TenantAddon[]):
     }
   }
 
+  invalidateAuthContextCache({ tenantId });
   return unique;
 }
 

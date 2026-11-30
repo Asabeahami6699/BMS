@@ -15,6 +15,7 @@ import {
 } from "@bms/shared";
 import { z } from "zod";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { invalidateAuthContextCache } from "./authContextCache.js";
 import { loadTenantJobTitleDuties } from "./tenantJobTitleService.js";
 
 const CUSTOMIZABLE_BUILTIN_ROLES: readonly TenantCustomizableBuiltinRole[] = [
@@ -384,6 +385,7 @@ export async function saveBuiltinRolePermissions(
     memoryOverrides.set(memoryKey(tenantId, role), duties);
   }
 
+  invalidateAuthContextCache({ tenantId });
   return {
     role,
     defaultDuties: getPermissionsForRole(role),
@@ -417,6 +419,7 @@ export async function resetBuiltinRolePermissions(
     memoryOverrides.delete(memoryKey(tenantId, role));
   }
 
+  invalidateAuthContextCache({ tenantId });
   return {
     role,
     defaultDuties: getPermissionsForRole(role),

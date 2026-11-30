@@ -113,7 +113,7 @@ async function selectTenantHostRow(
   throw new Error(`Failed to look up company address: ${full.error.message}`);
 }
 
-const HOST_CACHE_TTL_MS = 60_000;
+const HOST_CACHE_TTL_MS = 5 * 60_000;
 const hostCache = new Map<string, { value: TenantHostMatch; expiresAt: number }>();
 
 export function invalidateTenantHostCache(tenantIdOrSubdomain?: string): void {

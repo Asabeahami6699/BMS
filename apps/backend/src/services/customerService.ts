@@ -1696,34 +1696,37 @@ async function enrichCustomersWithAccountBalances(
     }
   }
 
-  const withBalances = await Promise.all(
-    customers.map(async (customer) => {
-      if (customer.status !== "active") {
-        return customer;
-      }
-      const accountBalance = totals.get(customer.id) ?? 0;
-      const locked = resolveSavingsEffectiveLockAmount(customer);
-      const collateral = customer.loanCollateralLocked ?? 0;
-      let loanReserveAmount = 0;
-      try {
-        const { getCustomerLoanInstallmentReserve } = await import("./loanReserveService.js");
-        loanReserveAmount = await getCustomerLoanInstallmentReserve(tenantId, customer.id);
-      } catch {
-        loanReserveAmount = 0;
-      }
-      return customerSchema.parse({
-        ...customer,
-        accountBalance,
-        loanCollateralLocked: collateral > 0 ? collateral : undefined,
-        loanReserveAmount: loanReserveAmount > 0 ? loanReserveAmount : undefined,
-        loanQualificationSuggestedMaxGhs: undefined,
-        withdrawableBalance: Math.max(
-          0,
-          accountBalance - locked - collateral - loanReserveAmount
-        )
-      });
-    })
-  );
+  let reservesByCustomer = new Map<string, number>();
+  try {
+    const { getLoanInstallmentReservesByCustomer } = await import("./loanReserveService.js");
+    reservesByCustomer = await getLoanInstallmentReservesByCustomer(
+      tenantId,
+      active.map((c) => c.id)
+    );
+  } catch {
+    reservesByCustomer = new Map();
+  }
+
+  const withBalances = customers.map((customer) => {
+    if (customer.status !== "active") {
+      return customer;
+    }
+    const accountBalance = totals.get(customer.id) ?? 0;
+    const locked = resolveSavingsEffectiveLockAmount(customer);
+    const collateral = customer.loanCollateralLocked ?? 0;
+    const loanReserveAmount = reservesByCustomer.get(customer.id) ?? 0;
+    return customerSchema.parse({
+      ...customer,
+      accountBalance,
+      loanCollateralLocked: collateral > 0 ? collateral : undefined,
+      loanReserveAmount: loanReserveAmount > 0 ? loanReserveAmount : undefined,
+      loanQualificationSuggestedMaxGhs: undefined,
+      withdrawableBalance: Math.max(
+        0,
+        accountBalance - locked - collateral - loanReserveAmount
+      )
+    });
+  });
   return withBalances;
 }
 

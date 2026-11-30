@@ -12,6 +12,7 @@ import {
 } from "@bms/shared";
 import { z } from "zod";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { invalidateAuthContextCache } from "./authContextCache.js";
 
 export type TenantJobTitleView = {
   roleKey: string;
@@ -289,6 +290,7 @@ export async function updateTenantJobTitle(
     }
 
     const dutiesParsed = z.array(permissionSchema).safeParse(data.duties ?? []);
+    invalidateAuthContextCache({ tenantId });
     return {
       roleKey: data.role_key,
       displayName: data.display_name,
@@ -306,6 +308,7 @@ export async function updateTenantJobTitle(
     updatedAt: new Date().toISOString()
   };
   memoryJobTitles.set(memoryJobTitleKey(tenantId, roleKey), view);
+  invalidateAuthContextCache({ tenantId });
   return view;
 }
 
@@ -338,10 +341,12 @@ export async function deleteTenantJobTitle(tenantId: string, roleKey: string): P
     if (error) {
       throw new Error(`Failed to delete job title: ${error.message}`);
     }
+    invalidateAuthContextCache({ tenantId });
     return;
   }
 
   memoryJobTitles.delete(memoryJobTitleKey(tenantId, roleKey));
+  invalidateAuthContextCache({ tenantId });
 }
 
 export function parseProfileJobTitle(role: string): UserJobTitle | null {

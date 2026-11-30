@@ -7,6 +7,7 @@ import {
 } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { getTenantFromStore, upsertTenantInStore } from "./authStore.js";
+import { invalidateAuthContextCache } from "./authContextCache.js";
 import { invalidateTenantHostCache } from "./tenantHostService.js";
 
 const PROFILE_COLUMNS_BASE = "id, name, phone, email, address, tax_id, logo_url, brand_color";
@@ -16,6 +17,10 @@ const PROFILE_COLUMNS_WITH_BRIDGE = `${PROFILE_COLUMNS_WITH_FEE}, susu_loan_brid
 const PROFILE_COLUMNS_FULL = `${PROFILE_COLUMNS_WITH_BRIDGE}, owner_alert_phone`;
 
 const memoryProfiles = new Map<string, CompanyProfile>();
+const memoryProfileFetchedAt = new Map<string, number>();
+const profileFetchInFlight = new Map<string, Promise<CompanyProfile>>();
+const bridgeEnabledCache = new Map<string, { enabled: boolean; expiresAt: number }>();
+const PROFILE_CACHE_TTL_MS = 5 * 60_000;
 
 function optionalText(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -66,7 +71,13 @@ function mapRow(tenantId: string, row: Record<string, unknown>, fallbackName?: s
 }
 
 function remember(profile: CompanyProfile): CompanyProfile {
+  const now = Date.now();
   memoryProfiles.set(profile.tenantId, profile);
+  memoryProfileFetchedAt.set(profile.tenantId, now);
+  bridgeEnabledCache.set(profile.tenantId, {
+    enabled: Boolean(profile.susuLoanBridgeEnabled),
+    expiresAt: now + PROFILE_CACHE_TTL_MS
+  });
   const existing = getTenantFromStore(profile.tenantId);
   if (existing) {
     upsertTenantInStore({ ...existing, name: profile.name });
@@ -74,7 +85,20 @@ function remember(profile: CompanyProfile): CompanyProfile {
   return profile;
 }
 
-export async function getCompanyProfile(tenantId: string): Promise<CompanyProfile> {
+export function invalidateCompanyProfileCache(tenantId?: string): void {
+  if (!tenantId) {
+    memoryProfileFetchedAt.clear();
+    bridgeEnabledCache.clear();
+    return;
+  }
+  memoryProfileFetchedAt.delete(tenantId);
+  bridgeEnabledCache.delete(tenantId);
+}
+
+export async function getCompanyProfile(
+  tenantId: string,
+  options?: { force?: boolean }
+): Promise<CompanyProfile> {
   const cached = memoryProfiles.get(tenantId);
   const stored = getTenantFromStore(tenantId);
   const supabase = getSupabaseAdminClient();
@@ -88,39 +112,58 @@ export async function getCompanyProfile(tenantId: string): Promise<CompanyProfil
     );
   }
 
-  const selected = await supabase.from("tenants").select(PROFILE_COLUMNS_FULL).eq("id", tenantId).maybeSingle();
-  let data = selected.data as Record<string, unknown> | null;
-  let error = selected.error;
-  if (error && /owner_alert_phone/i.test(error.message)) {
-    const retry = await supabase.from("tenants").select(PROFILE_COLUMNS_WITH_BRIDGE).eq("id", tenantId).maybeSingle();
-    data = retry.data;
-    error = retry.error;
+  const fetchedAt = memoryProfileFetchedAt.get(tenantId) ?? 0;
+  if (!options?.force && cached && Date.now() - fetchedAt < PROFILE_CACHE_TTL_MS) {
+    return cached;
   }
-  if (error && /susu_loan_bridge_enabled/i.test(error.message)) {
-    const retry = await supabase.from("tenants").select(PROFILE_COLUMNS_WITH_FEE).eq("id", tenantId).maybeSingle();
-    data = retry.data;
-    error = retry.error;
+
+  const inFlight = profileFetchInFlight.get(tenantId);
+  if (inFlight && !options?.force) {
+    return inFlight;
   }
-  if (error && /savings_opening_fee_ghs/i.test(error.message)) {
-    const retry = await supabase.from("tenants").select(PROFILE_COLUMNS).eq("id", tenantId).maybeSingle();
-    data = retry.data;
-    error = retry.error;
-  }
-  if (error && /font_size_step/i.test(error.message)) {
-    const retry = await supabase.from("tenants").select(PROFILE_COLUMNS_BASE).eq("id", tenantId).maybeSingle();
-    data = retry.data;
-    error = retry.error;
-  }
-  if (error) {
-    if (/phone|email|address|tax_id|logo_url|brand_color|column/i.test(error.message) && stored) {
-      return cached ?? companyProfileSchema.parse({ tenantId, name: stored.name });
+
+  const job = (async () => {
+    try {
+      const selected = await supabase.from("tenants").select(PROFILE_COLUMNS_FULL).eq("id", tenantId).maybeSingle();
+      let data = selected.data as Record<string, unknown> | null;
+      let error = selected.error;
+      if (error && /owner_alert_phone/i.test(error.message)) {
+        const retry = await supabase.from("tenants").select(PROFILE_COLUMNS_WITH_BRIDGE).eq("id", tenantId).maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
+      if (error && /susu_loan_bridge_enabled/i.test(error.message)) {
+        const retry = await supabase.from("tenants").select(PROFILE_COLUMNS_WITH_FEE).eq("id", tenantId).maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
+      if (error && /savings_opening_fee_ghs/i.test(error.message)) {
+        const retry = await supabase.from("tenants").select(PROFILE_COLUMNS).eq("id", tenantId).maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
+      if (error && /font_size_step/i.test(error.message)) {
+        const retry = await supabase.from("tenants").select(PROFILE_COLUMNS_BASE).eq("id", tenantId).maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
+      if (error) {
+        if (/phone|email|address|tax_id|logo_url|brand_color|column/i.test(error.message) && stored) {
+          return cached ?? companyProfileSchema.parse({ tenantId, name: stored.name });
+        }
+        throw new Error(`Failed to load company profile: ${error.message}`);
+      }
+      if (!data) {
+        return cached ?? companyProfileSchema.parse({ tenantId, name: stored?.name ?? tenantId });
+      }
+      return remember(mapRow(tenantId, data, stored?.name));
+    } finally {
+      profileFetchInFlight.delete(tenantId);
     }
-    throw new Error(`Failed to load company profile: ${error.message}`);
-  }
-  if (!data) {
-    return cached ?? companyProfileSchema.parse({ tenantId, name: stored?.name ?? tenantId });
-  }
-  return remember(mapRow(tenantId, data, stored?.name));
+  })();
+
+  profileFetchInFlight.set(tenantId, job);
+  return job;
 }
 
 export async function updateCompanyProfile(
@@ -233,6 +276,7 @@ export async function updateCompanyProfile(
   }
 
   invalidateTenantHostCache(tenantId);
+  invalidateAuthContextCache({ tenantId });
   return remember(next);
 }
 
@@ -250,6 +294,9 @@ export function cacheSavingsOpeningFee(tenantId: string, amount: number): void {
     ...base,
     savingsOpeningFeeGhs: savingsOpeningFeeFrom(amount)
   });
+  if (!existing) {
+    memoryProfileFetchedAt.delete(tenantId);
+  }
 }
 
 export async function getSavingsOpeningFeeGhs(tenantId: string): Promise<number> {
@@ -302,17 +349,28 @@ export function cacheOwnerAlertPhone(tenantId: string, name: string, ownerAlertP
     name,
     ownerAlertPhone: ownerAlertPhone?.trim() || undefined
   });
+  if (!existing) {
+    memoryProfileFetchedAt.delete(tenantId);
+  }
 }
 
-/** Fast read of the Susu↔Loans bridge opt-in (default false). */
+/** Fast cached read of the Susu↔Loans bridge opt-in (default false). */
 export async function getSusuLoanBridgeEnabled(tenantId: string): Promise<boolean> {
-  const cached = memoryProfiles.get(tenantId);
-  if (cached) {
-    return Boolean(cached.susuLoanBridgeEnabled);
+  const now = Date.now();
+  const cachedBridge = bridgeEnabledCache.get(tenantId);
+  if (cachedBridge && cachedBridge.expiresAt > now) {
+    return cachedBridge.enabled;
+  }
+  const cachedProfile = memoryProfiles.get(tenantId);
+  const fetchedAt = memoryProfileFetchedAt.get(tenantId);
+  if (cachedProfile && fetchedAt !== undefined && now - fetchedAt < PROFILE_CACHE_TTL_MS) {
+    const enabled = Boolean(cachedProfile.susuLoanBridgeEnabled);
+    bridgeEnabledCache.set(tenantId, { enabled, expiresAt: now + PROFILE_CACHE_TTL_MS });
+    return enabled;
   }
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
-    return false;
+    return Boolean(cachedProfile?.susuLoanBridgeEnabled);
   }
   const { data, error } = await supabase
     .from("tenants")
@@ -321,9 +379,12 @@ export async function getSusuLoanBridgeEnabled(tenantId: string): Promise<boolea
     .maybeSingle();
   if (error) {
     if (/susu_loan_bridge_enabled/i.test(error.message)) {
+      bridgeEnabledCache.set(tenantId, { enabled: false, expiresAt: now + PROFILE_CACHE_TTL_MS });
       return false;
     }
     throw new Error(`Failed to load Susu–Loans bridge setting: ${error.message}`);
   }
-  return susuLoanBridgeFrom((data as { susu_loan_bridge_enabled?: unknown } | null)?.susu_loan_bridge_enabled);
+  const enabled = susuLoanBridgeFrom((data as { susu_loan_bridge_enabled?: unknown } | null)?.susu_loan_bridge_enabled);
+  bridgeEnabledCache.set(tenantId, { enabled, expiresAt: now + PROFILE_CACHE_TTL_MS });
+  return enabled;
 }
