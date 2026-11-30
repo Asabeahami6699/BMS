@@ -53,6 +53,22 @@ type NotificationsChannels = {
   hasEmail: boolean;
 };
 
+export type MessageLogFilters = {
+  from: string;
+  to: string;
+  status: "all" | "failed" | "sent" | "pending" | "logged";
+  channel: "all" | "sms" | "email";
+  q: string;
+};
+
+const DEFAULT_MESSAGE_LOG_FILTERS: MessageLogFilters = {
+  from: "",
+  to: "",
+  status: "all",
+  channel: "all",
+  q: ""
+};
+
 type SettingsWorkspaceState = {
   approvalWorkflow: ApprovalWorkflow;
   companyProfile: CompanyProfile | null;
@@ -65,6 +81,10 @@ type SettingsWorkspaceState = {
   messageLogItems: MessageLogItem[];
   messageLogReady: boolean;
   messageLogLoading: boolean;
+  messageLogLoadingMore: boolean;
+  messageLogHasMore: boolean;
+  messageLogNextBefore: string | null;
+  messageLogFilters: MessageLogFilters;
   retryingMessageIds: string[];
   retryingAllFailed: boolean;
   notificationsChannels: NotificationsChannels | null;
@@ -81,7 +101,10 @@ type SettingsWorkspaceState = {
   refreshSection: (section: SettingsWorkspaceSection) => Promise<void>;
   refreshSectionSilent: (section: SettingsWorkspaceSection) => Promise<void>;
   setNotificationsChannels: (channels: NotificationsChannels) => void;
+  setMessageLogFilters: (patch: Partial<MessageLogFilters>) => void;
+  resetMessageLogFilters: () => Promise<void>;
   refreshMessageLog: () => Promise<void>;
+  loadMoreMessageLog: () => Promise<void>;
   retryMessageLogItem: (id: string) => Promise<RetryMessageResult>;
   retryAllFailedMessages: () => Promise<RetryAllFailedResult>;
 
@@ -170,6 +193,10 @@ export const useSettingsWorkspaceStore = create<SettingsWorkspaceState>((set, ge
   messageLogItems: [],
   messageLogReady: true,
   messageLogLoading: false,
+  messageLogLoadingMore: false,
+  messageLogHasMore: false,
+  messageLogNextBefore: null,
+  messageLogFilters: { ...DEFAULT_MESSAGE_LOG_FILTERS },
   retryingMessageIds: [],
   retryingAllFailed: false,
   notificationsChannels: null,
@@ -408,22 +435,75 @@ export const useSettingsWorkspaceStore = create<SettingsWorkspaceState>((set, ge
     return job;
   },
 
+  setMessageLogFilters: (patch) =>
+    set((state) => ({
+      messageLogFilters: { ...state.messageLogFilters, ...patch }
+    })),
+
+  resetMessageLogFilters: async () => {
+    set({ messageLogFilters: { ...DEFAULT_MESSAGE_LOG_FILTERS } });
+    await get().refreshMessageLog();
+  },
+
   refreshMessageLog: async () => {
     const channels = get().notificationsChannels ?? { hasSms: false, hasEmail: false };
     if (!channels.hasSms && !channels.hasEmail) {
       set({ messageLogLoading: false });
       return;
     }
+    const filters = get().messageLogFilters;
     set({ messageLogLoading: true });
     try {
-      const log = await getMessageLog();
+      const log = await getMessageLog({
+        limit: 50,
+        from: filters.from || undefined,
+        to: filters.to || undefined,
+        status: filters.status,
+        channel: filters.channel,
+        q: filters.q || undefined
+      });
       set({
         messageLogItems: log.items,
         messageLogReady: log.storageReady,
+        messageLogHasMore: Boolean(log.hasMore),
+        messageLogNextBefore: log.nextBefore ?? null,
         messageLogLoading: false
       });
     } catch {
       set({ messageLogLoading: false });
+    }
+  },
+
+  loadMoreMessageLog: async () => {
+    const state = get();
+    if (state.messageLogLoadingMore || !state.messageLogHasMore || !state.messageLogNextBefore) {
+      return;
+    }
+    const filters = state.messageLogFilters;
+    set({ messageLogLoadingMore: true });
+    try {
+      const log = await getMessageLog({
+        limit: 50,
+        before: state.messageLogNextBefore,
+        from: filters.from || undefined,
+        to: filters.to || undefined,
+        status: filters.status,
+        channel: filters.channel,
+        q: filters.q || undefined
+      });
+      set((current) => {
+        const seen = new Set(current.messageLogItems.map((item) => item.id));
+        const appended = log.items.filter((item) => !seen.has(item.id));
+        return {
+          messageLogItems: [...current.messageLogItems, ...appended],
+          messageLogReady: log.storageReady,
+          messageLogHasMore: Boolean(log.hasMore),
+          messageLogNextBefore: log.nextBefore ?? null,
+          messageLogLoadingMore: false
+        };
+      });
+    } catch {
+      set({ messageLogLoadingMore: false });
     }
   },
 

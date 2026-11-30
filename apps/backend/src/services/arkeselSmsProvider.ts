@@ -337,71 +337,76 @@ export async function fetchArkeselDeliveryReports(
   }
 
   const config = getArkeselSmsConfig();
-  try {
-    const response = await fetch(`${config.baseUrl}/api/v2/sms/message-reports`, {
-      method: "POST",
-      headers: {
-        "api-key": config.apiKey,
-        "Content-Type": "application/json",
-        Accept: "application/json"
-      },
-      body: JSON.stringify({ msg_ids: v2Ids }),
-      signal: AbortSignal.timeout(6_000)
-    });
+  const CHUNK_SIZE = 50;
 
-    if (!response.ok) {
-      return result;
-    }
+  for (let offset = 0; offset < v2Ids.length; offset += CHUNK_SIZE) {
+    const chunk = v2Ids.slice(offset, offset + CHUNK_SIZE);
+    try {
+      const response = await fetch(`${config.baseUrl}/api/v2/sms/message-reports`, {
+        method: "POST",
+        headers: {
+          "api-key": config.apiKey,
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({ msg_ids: chunk }),
+        signal: AbortSignal.timeout(6_000)
+      });
 
-    const body = await parseJsonSafe(response);
-    if (!body || typeof body !== "object") {
-      return result;
-    }
-    const data = (body as Record<string, unknown>).data;
-    if (!data || typeof data !== "object" || Array.isArray(data)) {
-      return result;
-    }
-
-    for (const [id, rawEntry] of Object.entries(data as Record<string, unknown>)) {
-      if (!rawEntry || typeof rawEntry !== "object") {
-        continue;
-      }
-      const entry = rawEntry as Record<string, unknown>;
-      const entryStatus = String(entry.status ?? "").toLowerCase();
-      const entryResponse = String(entry.response ?? "");
-
-      if (entryStatus === "error" && /does not exist|no record/i.test(entryResponse)) {
-        result.set(id, {
-          state: "missing",
-          detail: "Dropped by Arkesel gateway (message does not exist)"
-        });
+      if (!response.ok) {
         continue;
       }
 
-      const msgStatus = String(entry.message_status ?? "").toUpperCase();
-      if (msgStatus === "DELIVERED") {
-        result.set(id, { state: "delivered", providerStatus: msgStatus });
-      } else if (
-        msgStatus === "NOT_DELIVERED" ||
-        msgStatus === "FAILED" ||
-        msgStatus === "REJECTED" ||
-        msgStatus === "EXPIRED" ||
-        msgStatus === "UNDELIVERED"
-      ) {
-        result.set(id, {
-          state: "failed",
-          providerStatus: msgStatus,
-          detail: `Carrier delivery failed (${msgStatus})`
-        });
-      } else if (msgStatus) {
-        result.set(id, { state: "submitted", providerStatus: msgStatus });
+      const body = await parseJsonSafe(response);
+      if (!body || typeof body !== "object") {
+        continue;
       }
+      const data = (body as Record<string, unknown>).data;
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        continue;
+      }
+
+      for (const [id, rawEntry] of Object.entries(data as Record<string, unknown>)) {
+        if (!rawEntry || typeof rawEntry !== "object") {
+          continue;
+        }
+        const entry = rawEntry as Record<string, unknown>;
+        const entryStatus = String(entry.status ?? "").toLowerCase();
+        const entryResponse = String(entry.response ?? "");
+
+        if (entryStatus === "error" && /does not exist|no record/i.test(entryResponse)) {
+          result.set(id, {
+            state: "missing",
+            detail: "Dropped by Arkesel gateway (message does not exist)"
+          });
+          continue;
+        }
+
+        const msgStatus = String(entry.message_status ?? "").toUpperCase();
+        if (msgStatus === "DELIVERED") {
+          result.set(id, { state: "delivered", providerStatus: msgStatus });
+        } else if (
+          msgStatus === "NOT_DELIVERED" ||
+          msgStatus === "FAILED" ||
+          msgStatus === "REJECTED" ||
+          msgStatus === "EXPIRED" ||
+          msgStatus === "UNDELIVERED"
+        ) {
+          result.set(id, {
+            state: "failed",
+            providerStatus: msgStatus,
+            detail: `Carrier delivery failed (${msgStatus})`
+          });
+        } else if (msgStatus) {
+          result.set(id, { state: "submitted", providerStatus: msgStatus });
+        }
+      }
+    } catch (err) {
+      console.warn(
+        "[sms] Arkesel delivery report lookup failed:",
+        err instanceof Error ? err.message : String(err)
+      );
     }
-  } catch (err) {
-    console.warn(
-      "[sms] Arkesel delivery report lookup failed:",
-      err instanceof Error ? err.message : String(err)
-    );
   }
 
   return result;

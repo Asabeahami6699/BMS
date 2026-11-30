@@ -1614,9 +1614,35 @@ export type MessageLogItem = {
   createdAt: string;
 };
 
-export async function getMessageLog(): Promise<{ items: MessageLogItem[]; storageReady: boolean }> {
-  return fetchJson<{ items: MessageLogItem[]; storageReady: boolean }>(
-    `${API_BASE_URL}/api/v1/tenant/notifications/log`,
+export type MessageLogQuery = {
+  limit?: number;
+  before?: string;
+  from?: string;
+  to?: string;
+  status?: "all" | "pending" | "sent" | "failed" | "logged";
+  channel?: "all" | "sms" | "email";
+  q?: string;
+};
+
+export type MessageLogResponse = {
+  items: MessageLogItem[];
+  storageReady: boolean;
+  hasMore: boolean;
+  nextBefore?: string;
+};
+
+export async function getMessageLog(query?: MessageLogQuery): Promise<MessageLogResponse> {
+  const params = new URLSearchParams();
+  if (query?.limit) params.set("limit", String(query.limit));
+  if (query?.before) params.set("before", query.before);
+  if (query?.from) params.set("from", query.from);
+  if (query?.to) params.set("to", query.to);
+  if (query?.status && query.status !== "all") params.set("status", query.status);
+  if (query?.channel && query.channel !== "all") params.set("channel", query.channel);
+  if (query?.q?.trim()) params.set("q", query.q.trim());
+  const qs = params.toString();
+  return fetchJson<MessageLogResponse>(
+    `${API_BASE_URL}/api/v1/tenant/notifications/log${qs ? `?${qs}` : ""}`,
     { headers: authHeaders() }
   );
 }

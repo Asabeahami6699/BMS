@@ -8,7 +8,7 @@ import {
   sendArkeselSms
 } from "./arkeselSmsProvider.js";
 import { sendTestCustomerSms } from "./customerSmsService.js";
-import { retryMessageLogItem } from "./messageLogService.js";
+import { listMessageLog, retryMessageLogItem } from "./messageLogService.js";
 import * as tenantSmsSettingsService from "./tenantSmsSettingsService.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -287,5 +287,63 @@ describe("Arkesel v1 fallback, circuit breaker, delivery verification & sendTest
     await expect(
       retryMessageLogItem("tenant-test-1", "sms:row-sent-1", ["sms_notifications"])
     ).rejects.toThrow(/Only failed messages can be retried/i);
+  });
+
+  it("listMessageLog supports cursor pagination (hasMore / nextBefore) and date/status filters", async () => {
+    const appliedFilters: Array<{ op: string; col: string; val: unknown }> = [];
+    const rows = Array.from({ length: 11 }, (_, idx) => ({
+      id: `sms-${idx + 1}`,
+      customer_id: null,
+      event_type: "deposit",
+      phone: `2332400000${String(idx).padStart(2, "0")}`,
+      message_body: `Message #${idx + 1}`,
+      status: "failed",
+      error_message: "Carrier delivery failed",
+      provider_message_id: null,
+      created_at: new Date(Date.UTC(2026, 10, 29 - idx, 10, 0, 0)).toISOString(),
+      sent_at: null
+    }));
+
+    const builder: Record<string, unknown> = {
+      select: () => builder,
+      eq: (col: string, val: unknown) => {
+        appliedFilters.push({ op: "eq", col, val });
+        return builder;
+      },
+      lt: (col: string, val: unknown) => {
+        appliedFilters.push({ op: "lt", col, val });
+        return builder;
+      },
+      gte: (col: string, val: unknown) => {
+        appliedFilters.push({ op: "gte", col, val });
+        return builder;
+      },
+      lte: (col: string, val: unknown) => {
+        appliedFilters.push({ op: "lte", col, val });
+        return builder;
+      },
+      order: () => builder,
+      limit: async (n: number) => ({ data: rows.slice(0, n), error: null })
+    };
+
+    vi.spyOn(supabaseClientModule, "getSupabaseAdminClient").mockReturnValue({
+      from: () => builder
+    } as unknown as ReturnType<typeof supabaseClientModule.getSupabaseAdminClient>);
+
+    const page = await listMessageLog("tenant-test-1", ["sms_notifications"], {
+      limit: 10,
+      from: "2026-11-01",
+      to: "2026-11-29",
+      status: "failed",
+      before: "2026-11-30T00:00:00.000Z"
+    });
+
+    expect(page.items).toHaveLength(10);
+    expect(page.hasMore).toBe(true);
+    expect(page.nextBefore).toBe(page.items[9].createdAt);
+    expect(appliedFilters).toContainEqual({ op: "eq", col: "status", val: "failed" });
+    expect(appliedFilters).toContainEqual({ op: "gte", col: "created_at", val: "2026-11-01T00:00:00.000Z" });
+    expect(appliedFilters).toContainEqual({ op: "lte", col: "created_at", val: "2026-11-29T23:59:59.999Z" });
+    expect(appliedFilters).toContainEqual({ op: "lt", col: "created_at", val: "2026-11-30T00:00:00.000Z" });
   });
 });

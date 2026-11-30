@@ -40,7 +40,25 @@ export type RetryAllFailedResult = {
   errors: Array<{ id: string; recipient: string; error: string }>;
 };
 
-const LIMIT = 40;
+export type MessageLogQuery = {
+  limit?: number;
+  before?: string;
+  from?: string;
+  to?: string;
+  status?: "all" | "pending" | "sent" | "failed" | "logged";
+  channel?: "all" | "sms" | "email";
+  q?: string;
+};
+
+export type MessageLogResponse = {
+  items: MessageLogItem[];
+  storageReady: boolean;
+  hasMore: boolean;
+  nextBefore?: string;
+};
+
+const DEFAULT_LIMIT = 50;
+const MAX_LIMIT = 200;
 const BULK_RETRY_LIMIT = 20;
 /** Only mark a missing v2 message as dropped once it is at least 45s old (avoid in-flight races). */
 const MIN_AGE_FOR_MISSING_MS = 45_000;
@@ -79,44 +97,132 @@ function parseCompositeId(itemId: string): { channel: "sms" | "email"; rowId: st
 
 type RawRow = Record<string, unknown>;
 
+type NormalizedLogQuery = {
+  limit: number;
+  beforeIso?: string;
+  fromIso?: string;
+  toIso?: string;
+  status?: "pending" | "sent" | "failed" | "logged";
+  channel: "all" | "sms" | "email";
+  q?: string;
+};
+
+function parseDateBound(raw: string | undefined, endOfDay: boolean): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return `${trimmed}T${endOfDay ? "23:59:59.999Z" : "00:00:00.000Z"}`;
+  }
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+}
+
+function normalizeQuery(query?: MessageLogQuery): NormalizedLogQuery {
+  const rawLimit = Number(query?.limit);
+  const limit = Number.isFinite(rawLimit)
+    ? Math.max(10, Math.min(MAX_LIMIT, Math.trunc(rawLimit)))
+    : DEFAULT_LIMIT;
+  const beforeMs = query?.before ? Date.parse(query.before) : NaN;
+  const beforeIso = Number.isFinite(beforeMs) ? new Date(beforeMs).toISOString() : undefined;
+  const fromIso = parseDateBound(query?.from, false);
+  const toIso = parseDateBound(query?.to, true);
+  const status =
+    query?.status && query.status !== "all" ? query.status : undefined;
+  const channel =
+    query?.channel === "sms" || query?.channel === "email" ? query.channel : "all";
+  const q = query?.q?.trim() ? query.q.trim().slice(0, 80) : undefined;
+  return { limit, beforeIso, fromIso, toIso, status, channel, q };
+}
+
+function sanitizePostgrestPattern(q: string): string {
+  // Escape characters that break PostgREST `.or(...)` syntax
+  return q.replace(/[,()]/g, " ").replace(/[%*]/g, "").trim();
+}
+
+async function matchingCustomerIdsForSearch(
+  tenantId: string,
+  searchTerm: string
+): Promise<string[]> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase || !searchTerm) return [];
+  const { data, error } = await supabase
+    .from("customers")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .ilike("full_name", `%${searchTerm}%`)
+    .limit(50);
+  if (error || !data) return [];
+  return (data as RawRow[])
+    .map((row) => (typeof row.id === "string" ? row.id : ""))
+    .filter(Boolean);
+}
+
 async function readOutbox(
   channel: "sms" | "email",
-  tenantId: string
+  tenantId: string,
+  query: NormalizedLogQuery,
+  matchedCustomerIds: string[]
 ): Promise<{ data: unknown[] | null; error: { message: string } | null }> {
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
     return { data: null, error: { message: "database client is not configured" } };
   }
-  if (channel === "sms") {
-    const result = await supabase
-      .from("sms_outbox")
-      .select(
-        "id, customer_id, event_type, phone, message_body, status, error_message, provider_message_id, created_at, sent_at"
-      )
-      .eq("tenant_id", tenantId)
-      .order("created_at", { ascending: false })
-      .limit(LIMIT);
-    return { data: result.data, error: result.error };
+
+  const fetchLimit = query.limit + 1;
+  const columns =
+    channel === "sms"
+      ? "id, customer_id, event_type, phone, message_body, status, error_message, provider_message_id, created_at, sent_at"
+      : "id, customer_id, event_type, to_email, subject, message_body, status, error_message, created_at, sent_at";
+
+  let builder = supabase
+    .from(channel === "sms" ? "sms_outbox" : "email_outbox")
+    .select(columns)
+    .eq("tenant_id", tenantId);
+
+  if (query.beforeIso) {
+    builder = builder.lt("created_at", query.beforeIso);
   }
-  const result = await supabase
-    .from("email_outbox")
-    .select(
-      "id, customer_id, event_type, to_email, subject, message_body, status, error_message, created_at, sent_at"
-    )
-    .eq("tenant_id", tenantId)
-    .order("created_at", { ascending: false })
-    .limit(LIMIT);
+  if (query.fromIso) {
+    builder = builder.gte("created_at", query.fromIso);
+  }
+  if (query.toIso) {
+    builder = builder.lte("created_at", query.toIso);
+  }
+  if (query.status) {
+    builder = builder.eq("status", query.status);
+  }
+  if (query.q) {
+    const safe = sanitizePostgrestPattern(query.q);
+    if (safe) {
+      const clauses =
+        channel === "sms"
+          ? [`phone.ilike.%${safe}%`, `message_body.ilike.%${safe}%`]
+          : [
+              `to_email.ilike.%${safe}%`,
+              `subject.ilike.%${safe}%`,
+              `message_body.ilike.%${safe}%`
+            ];
+      if (matchedCustomerIds.length > 0) {
+        clauses.push(`customer_id.in.(${matchedCustomerIds.join(",")})`);
+      }
+      builder = builder.or(clauses.join(","));
+    }
+  }
+
+  const result = await builder.order("created_at", { ascending: false }).limit(fetchLimit);
   return { data: result.data, error: result.error };
 }
 
 async function loadChannel(
   tenantId: string,
-  channel: "sms" | "email"
+  channel: "sms" | "email",
+  query: NormalizedLogQuery,
+  matchedCustomerIds: string[]
 ): Promise<{ rows: RawRow[]; ready: boolean }> {
   if (!getSupabaseAdminClient()) {
     return { rows: [], ready: false };
   }
-  const { data, error } = await readOutbox(channel, tenantId);
+  const { data, error } = await readOutbox(channel, tenantId, query, matchedCustomerIds);
   if (error) {
     if (isMissingRelation(error.message) || /not configured/i.test(error.message)) {
       return { rows: [], ready: false };
@@ -287,48 +393,75 @@ function toItem(
 
 export async function listMessageLog(
   tenantId: string,
-  addons: TenantAddon[] | undefined
-): Promise<{ items: MessageLogItem[]; storageReady: boolean }> {
-  const wantSms = hasTenantAddon(addons, "sms_notifications");
-  const wantEmail = hasTenantAddon(addons, "email_notifications");
+  addons: TenantAddon[] | undefined,
+  rawQuery?: MessageLogQuery
+): Promise<MessageLogResponse> {
+  const query = normalizeQuery(rawQuery);
+  const wantSms =
+    hasTenantAddon(addons, "sms_notifications") &&
+    (query.channel === "all" || query.channel === "sms");
+  const wantEmail =
+    hasTenantAddon(addons, "email_notifications") &&
+    (query.channel === "all" || query.channel === "email");
   if (!wantSms && !wantEmail) {
-    return { items: [], storageReady: true };
+    return { items: [], storageReady: true, hasMore: false };
   }
 
+  const matchedCustomerIds = query.q
+    ? await matchingCustomerIdsForSearch(tenantId, sanitizePostgrestPattern(query.q))
+    : [];
+
   const loaded = await Promise.all([
-    wantSms ? loadChannel(tenantId, "sms") : Promise.resolve({ rows: [], ready: true }),
-    wantEmail ? loadChannel(tenantId, "email") : Promise.resolve({ rows: [], ready: true })
+    wantSms
+      ? loadChannel(tenantId, "sms", query, matchedCustomerIds)
+      : Promise.resolve({ rows: [], ready: true }),
+    wantEmail
+      ? loadChannel(tenantId, "email", query, matchedCustomerIds)
+      : Promise.resolve({ rows: [], ready: true })
   ]);
   const sms = loaded[0];
   const email = loaded[1];
 
+  // Reconcile delivery status only on the rows we will actually return (avoid extra work on the +1 lookahead row)
+  const combinedPreview = [
+    ...sms.rows.map((row) => ({ channel: "sms" as const, row })),
+    ...email.rows.map((row) => ({ channel: "email" as const, row }))
+  ].sort(
+    (a, b) =>
+      Date.parse(String(b.row.created_at ?? "")) - Date.parse(String(a.row.created_at ?? ""))
+  );
+
+  const hasMore = combinedPreview.length > query.limit;
+  const pageEntries = combinedPreview.slice(0, query.limit);
+  const pageSmsRows = pageEntries.filter((e) => e.channel === "sms").map((e) => e.row);
+
   const [smsReports, names] = await Promise.all([
-    wantSms && sms.rows.length > 0
-      ? reconcileSmsDeliveryStatus(tenantId, sms.rows)
+    wantSms && pageSmsRows.length > 0
+      ? reconcileSmsDeliveryStatus(tenantId, pageSmsRows)
       : Promise.resolve(new Map<string, ArkeselDeliveryReportEntry>()),
     customerNames(
       tenantId,
       [
         ...new Set(
-          [...sms.rows, ...email.rows]
-            .map((row) => (typeof row.customer_id === "string" ? row.customer_id : ""))
+          pageEntries
+            .map((e) => (typeof e.row.customer_id === "string" ? e.row.customer_id : ""))
             .filter(Boolean)
         )
       ]
     )
   ]);
 
-  const items = [
-    ...sms.rows.map((row) => toItem("sms", row, names, smsReports)),
-    ...email.rows.map((row) => toItem("email", row, names, smsReports))
-  ]
-    .filter((item): item is MessageLogItem => item !== null)
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-    .slice(0, LIMIT);
+  const items = pageEntries
+    .map((entry) => toItem(entry.channel, entry.row, names, smsReports))
+    .filter((item): item is MessageLogItem => item !== null);
+
+  const nextBefore = hasMore && items.length > 0 ? items[items.length - 1].createdAt : undefined;
 
   return {
     items,
-    storageReady: (wantSms ? sms.ready : true) && (wantEmail ? email.ready : true)
+    storageReady: (wantSms ? sms.ready : true) && (wantEmail ? email.ready : true),
+    hasMore,
+    nextBefore
   };
 }
 

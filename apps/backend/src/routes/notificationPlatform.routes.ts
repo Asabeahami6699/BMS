@@ -4,8 +4,16 @@ import { getNotificationPlatformStatus } from "../services/customerNotificationS
 import {
   listMessageLog,
   retryAllFailedMessages,
-  retryMessageLogItem
+  retryMessageLogItem,
+  type MessageLogQuery
 } from "../services/messageLogService.js";
+
+function queryString(value: unknown): string | undefined {
+  if (typeof value === "string" && value.trim()) {
+    return value.trim();
+  }
+  return undefined;
+}
 
 export const notificationPlatformRouter = Router();
 
@@ -27,8 +35,26 @@ notificationPlatformRouter.get(
       res.status(401).json({ error: "Unauthorized" });
       return;
     }
+    const rawLimit = queryString(req.query.limit);
+    const rawStatus = queryString(req.query.status);
+    const rawChannel = queryString(req.query.channel);
+    const query: MessageLogQuery = {
+      limit: rawLimit ? Number(rawLimit) : undefined,
+      before: queryString(req.query.before),
+      from: queryString(req.query.from),
+      to: queryString(req.query.to),
+      status:
+        rawStatus === "failed" ||
+        rawStatus === "sent" ||
+        rawStatus === "pending" ||
+        rawStatus === "logged"
+          ? rawStatus
+          : "all",
+      channel: rawChannel === "sms" || rawChannel === "email" ? rawChannel : "all",
+      q: queryString(req.query.q)
+    };
     try {
-      const log = await listMessageLog(context.tenantId, context.subscribedAddons);
+      const log = await listMessageLog(context.tenantId, context.subscribedAddons, query);
       res.json(log);
     } catch (error) {
       res.status(400).json({

@@ -64,7 +64,9 @@ function formatWhen(iso: string): string {
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
+  const sameYear = date.getFullYear() === new Date().getFullYear();
   return date.toLocaleString(undefined, {
+    ...(sameYear ? {} : { year: "numeric" }),
     month: "short",
     day: "numeric",
     hour: "numeric",
@@ -98,8 +100,11 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
     smsReady,
     settings,
     logLoading,
+    logLoadingMore,
+    logHasMore,
     logItems,
     logReady,
+    logFilters,
     retryingMessageIds,
     retryingAllFailed,
     hydrateSection,
@@ -108,7 +113,10 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
     setNotificationsChannels,
     setSmsSettings,
     saveSmsSettings,
+    setMessageLogFilters,
+    resetMessageLogFilters,
     refreshMessageLog,
+    loadMoreMessageLog,
     retryMessageLogItem,
     retryAllFailedMessages
   } = useSettingsWorkspaceStore(
@@ -120,8 +128,11 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
       smsReady: s.smsReady,
       settings: s.smsSettings,
       logLoading: s.messageLogLoading,
+      logLoadingMore: s.messageLogLoadingMore,
+      logHasMore: s.messageLogHasMore,
       logItems: s.messageLogItems,
       logReady: s.messageLogReady,
+      logFilters: s.messageLogFilters,
       retryingMessageIds: s.retryingMessageIds,
       retryingAllFailed: s.retryingAllFailed,
       hydrateSection: s.hydrateSection,
@@ -130,7 +141,10 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
       setNotificationsChannels: s.setNotificationsChannels,
       setSmsSettings: s.setSmsSettings,
       saveSmsSettings: s.saveSmsSettings,
+      setMessageLogFilters: s.setMessageLogFilters,
+      resetMessageLogFilters: s.resetMessageLogFilters,
       refreshMessageLog: s.refreshMessageLog,
+      loadMoreMessageLog: s.loadMoreMessageLog,
       retryMessageLogItem: s.retryMessageLogItem,
       retryAllFailedMessages: s.retryAllFailedMessages
     }))
@@ -243,6 +257,13 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
   const smsLoading = hasSms && loading && lastFetchedAt == null;
   const smsSettings = settings ? withSmsChargeDefaults(settings) : null;
   const failedCount = logItems.filter((item) => item.status === "failed").length;
+  const hasActiveFilters = Boolean(
+    logFilters.from ||
+      logFilters.to ||
+      logFilters.status !== "all" ||
+      logFilters.channel !== "all" ||
+      logFilters.q.trim()
+  );
 
   return (
     <article className="card">
@@ -450,6 +471,82 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
             </div>
           </div>
 
+          <form
+            className="message-log__filters"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void refreshMessageLog();
+            }}
+          >
+            <input
+              type="search"
+              placeholder="Search phone, customer, or text…"
+              value={logFilters.q}
+              onChange={(e) => setMessageLogFilters({ q: e.target.value })}
+            />
+            <select
+              aria-label="Filter by status"
+              value={logFilters.status}
+              onChange={(e) => {
+                setMessageLogFilters({
+                  status: e.target.value as typeof logFilters.status
+                });
+                void refreshMessageLog();
+              }}
+            >
+              <option value="all">All statuses</option>
+              <option value="failed">Failed only</option>
+              <option value="sent">Sent / Delivered</option>
+              <option value="pending">Waiting</option>
+              {hasEmail ? <option value="logged">Not delivered (email)</option> : null}
+            </select>
+            {hasSms && hasEmail ? (
+              <select
+                aria-label="Filter by channel"
+                value={logFilters.channel}
+                onChange={(e) => {
+                  setMessageLogFilters({
+                    channel: e.target.value as typeof logFilters.channel
+                  });
+                  void refreshMessageLog();
+                }}
+              >
+                <option value="all">All channels</option>
+                <option value="sms">SMS only</option>
+                <option value="email">Email only</option>
+              </select>
+            ) : null}
+            <label className="message-log__date-field">
+              <span>From</span>
+              <input
+                type="date"
+                value={logFilters.from}
+                onChange={(e) => setMessageLogFilters({ from: e.target.value })}
+              />
+            </label>
+            <label className="message-log__date-field">
+              <span>To</span>
+              <input
+                type="date"
+                value={logFilters.to}
+                onChange={(e) => setMessageLogFilters({ to: e.target.value })}
+              />
+            </label>
+            <button type="submit" className="button secondary" disabled={logLoading}>
+              Filter
+            </button>
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                className="button secondary"
+                disabled={logLoading}
+                onClick={() => void resetMessageLogFilters()}
+              >
+                Clear
+              </button>
+            ) : null}
+          </form>
+
           {logLoading && logItems.length === 0 ? (
             <p className="muted">Loading message log…</p>
           ) : !logReady ? (
@@ -457,57 +554,80 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
               Message history is not ready yet. Apply the SMS and email outbox migrations in Supabase, then refresh.
             </p>
           ) : logItems.length === 0 ? (
-            <p className="muted">No customer messages have been recorded yet.</p>
+            <p className="muted">
+              {hasActiveFilters
+                ? "No messages matched your current filters."
+                : "No customer messages have been recorded yet."}
+            </p>
           ) : (
-            <div className="admin-table-scroll">
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>When</th>
-                    <th>Channel</th>
-                    <th>Event</th>
-                    <th>Customer</th>
-                    <th>Sent to</th>
-                    <th>Status</th>
-                    <th>Message</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {logItems.map((item) => {
-                    const canRetry =
-                      item.status === "failed" ||
-                      (item.channel === "email" && item.status === "logged");
-                    const isRetrying = retryingAllFailed || retryingMessageIds.includes(item.id);
-                    return (
-                      <tr key={item.id}>
-                        <td>{formatWhen(item.createdAt)}</td>
-                        <td>{item.channel === "sms" ? "SMS" : "Email"}</td>
-                        <td>{eventLabel(item.eventType)}</td>
-                        <td>{item.customerName || "—"}</td>
-                        <td>{item.recipient}</td>
-                        <td>
-                          <div className="message-log__status-row">
-                            <span className={statusClass(item.status)}>{statusLabel(item)}</span>
-                            {canRetry ? (
-                              <button
-                                type="button"
-                                className="button secondary message-log__retry-btn"
-                                disabled={isRetrying}
-                                onClick={() => void handleRetryItem(item)}
-                              >
-                                {isRetrying ? "Retrying…" : "Retry"}
-                              </button>
-                            ) : null}
-                          </div>
-                          {item.errorMessage ? <p className="message-log__error">{item.errorMessage}</p> : null}
-                        </td>
-                        <td className="message-log__preview">{item.preview || "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div className="admin-table-scroll">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>Channel</th>
+                      <th>Event</th>
+                      <th>Customer</th>
+                      <th>Sent to</th>
+                      <th>Status</th>
+                      <th>Message</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {logItems.map((item) => {
+                      const canRetry =
+                        item.status === "failed" ||
+                        (item.channel === "email" && item.status === "logged");
+                      const isRetrying = retryingAllFailed || retryingMessageIds.includes(item.id);
+                      return (
+                        <tr key={item.id}>
+                          <td>{formatWhen(item.createdAt)}</td>
+                          <td>{item.channel === "sms" ? "SMS" : "Email"}</td>
+                          <td>{eventLabel(item.eventType)}</td>
+                          <td>{item.customerName || "—"}</td>
+                          <td>{item.recipient}</td>
+                          <td>
+                            <div className="message-log__status-row">
+                              <span className={statusClass(item.status)}>{statusLabel(item)}</span>
+                              {canRetry ? (
+                                <button
+                                  type="button"
+                                  className="button secondary message-log__retry-btn"
+                                  disabled={isRetrying}
+                                  onClick={() => void handleRetryItem(item)}
+                                >
+                                  {isRetrying ? "Retrying…" : "Retry"}
+                                </button>
+                              ) : null}
+                            </div>
+                            {item.errorMessage ? <p className="message-log__error">{item.errorMessage}</p> : null}
+                          </td>
+                          <td className="message-log__preview">{item.preview || "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="message-log__footer">
+                <span className="muted">
+                  Showing {logItems.length} message{logItems.length === 1 ? "" : "s"}
+                  {logHasMore ? " — older messages available" : ""}
+                </span>
+                {logHasMore ? (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={logLoadingMore || logLoading}
+                    onClick={() => void loadMoreMessageLog()}
+                  >
+                    {logLoadingMore ? "Loading older…" : "Load older messages"}
+                  </button>
+                ) : null}
+              </div>
+            </>
           )}
         </section>
       ) : null}
