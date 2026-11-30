@@ -10,6 +10,7 @@ import {
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { branchDisplayLabel } from "./branchService.js";
 import { notifyTenantStaff } from "./notificationService.js";
+import { notifyOwnerCapitalVoidAlert, notifyOwnerDrawingAlert } from "./ownerAlertSmsService.js";
 import { fetchTenantUserNameMap } from "./userNameResolver.js";
 
 type RoleContext = {
@@ -396,6 +397,19 @@ export async function createBranchCapitalEntry(
     // Non-blocking
   }
 
+  if (entry.entryType === "drawing") {
+    void notifyOwnerDrawingAlert({
+      tenantId,
+      entryId: entry.id,
+      branchName: branchLabel,
+      businessDate: entry.businessDate,
+      amount: entry.amount,
+      actorName: recorderName,
+      source: entry.source,
+      reference: entry.reference
+    });
+  }
+
   return entry;
 }
 
@@ -453,6 +467,22 @@ export async function voidBranchCapitalEntry(
     };
     list[idx] = updated;
     memoryCapitalEntries.set(tenantId, list);
+    void (async () => {
+      const [branchLabel, nameMap] = await Promise.all([
+        branchDisplayLabel(tenantId, updated.branchId).catch(() => "Branch"),
+        fetchTenantUserNameMap(tenantId).catch(() => new Map<string, string>())
+      ]);
+      await notifyOwnerCapitalVoidAlert({
+        tenantId,
+        entryId: updated.id,
+        branchName: branchLabel,
+        businessDate: updated.businessDate,
+        entryType: updated.entryType,
+        amount: updated.amount,
+        actorName: nameMap.get(context.userId) ?? context.userId,
+        reason
+      });
+    })();
     return updated;
   }
 
@@ -519,5 +549,23 @@ export async function voidBranchCapitalEntry(
     throw new Error(`Failed to void capital entry: ${updErr?.message ?? "unknown"}`);
   }
 
-  return mapRow(updatedRow as Record<string, unknown>);
+  const mapped = mapRow(updatedRow as Record<string, unknown>);
+  void (async () => {
+    const [branchLabel, nameMap] = await Promise.all([
+      branchDisplayLabel(tenantId, mapped.branchId).catch(() => "Branch"),
+      fetchTenantUserNameMap(tenantId).catch(() => new Map<string, string>())
+    ]);
+    await notifyOwnerCapitalVoidAlert({
+      tenantId,
+      entryId: mapped.id,
+      branchName: branchLabel,
+      businessDate: mapped.businessDate,
+      entryType: mapped.entryType,
+      amount: mapped.amount,
+      actorName: nameMap.get(context.userId) ?? context.userId,
+      reason
+    });
+  })();
+
+  return mapped;
 }

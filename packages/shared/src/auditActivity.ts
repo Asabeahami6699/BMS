@@ -174,6 +174,24 @@ const ACTIVITY_RULES: ActivityRule[] = [
     pattern: /^\/field-agents\/me\/customers\/[^/]+\/balance-request$/i,
     action: "Requested customer balance visibility"
   },
+  {
+    methods: ["POST"],
+    pattern: /^\/field-agents\/mobilizer-audits$/i,
+    action: "Logged coordinator-mobilizer field audit"
+  },
+
+  { methods: ["POST"], pattern: /^\/reports\/branch-capital$/i, action: "Recorded business capital / owner drawing" },
+  {
+    methods: ["POST"],
+    pattern: /^\/reports\/branch-capital\/[^/]+\/void$/i,
+    action: "Voided business capital entry"
+  },
+  { methods: ["PUT"], pattern: /^\/reports\/susu-closing$/i, action: "Saved branch vault EOD closing balance" },
+  {
+    methods: ["PUT"],
+    pattern: /^\/tenant\/approval-workflows$/i,
+    action: "Updated approval & withdrawal verification workflow"
+  },
 
   { methods: ["POST"], pattern: /^\/chat\/threads$/i, action: "Started chat thread" },
   { methods: ["POST"], pattern: /^\/chat\/threads\/[^/]+\/messages$/i, action: "Sent chat message" },

@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { SITE_MANUAL_DEPARTMENTS, type SiteManualDepartment } from "@bms/shared";
+import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { useSiteManualStore } from "./stores/siteManualStore";
 
 export function SiteManualPage() {
+  const { user } = useAuth();
   const { showToast } = useToast();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [activeDept, setActiveDept] = useState<SiteManualDepartment | "all">("all");
+
+  const viewerKey = `${user?.tenantId ?? ""}:${user?.role ?? ""}`;
 
   const { articles, loading, error, hydrate, lastFetchedAt } = useSiteManualStore(
     useShallow((s) => ({
@@ -21,8 +25,19 @@ export function SiteManualPage() {
   );
 
   useEffect(() => {
-    hydrate();
-  }, [hydrate]);
+    hydrate({ viewerKey });
+  }, [hydrate, viewerKey]);
+
+  const availableDepartments = useMemo(() => {
+    const present = new Set(articles.map((a) => a.department));
+    return SITE_MANUAL_DEPARTMENTS.filter((d) => present.has(d.id));
+  }, [articles]);
+
+  useEffect(() => {
+    if (activeDept !== "all" && !availableDepartments.some((d) => d.id === activeDept)) {
+      setActiveDept("all");
+    }
+  }, [activeDept, availableDepartments]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setDebounced(query.trim()), 200);
@@ -83,8 +98,8 @@ export function SiteManualPage() {
     <article className="card site-manual">
       <h2>Site manual</h2>
       <p className="muted">
-        How-to guides for your subscribed products, grouped by department. Search by product name
-        or keyword (e.g. Susu, loan, disburse, SMS).
+        How-to guides tailored to your role and subscribed products, grouped by department. Search
+        by product name or keyword (e.g. Susu, teller, audit, loan).
       </p>
 
       <label className="field site-manual__search">
@@ -130,7 +145,7 @@ export function SiteManualPage() {
         >
           All
         </button>
-        {SITE_MANUAL_DEPARTMENTS.map((dept) => (
+        {availableDepartments.map((dept) => (
           <button
             key={dept.id}
             type="button"

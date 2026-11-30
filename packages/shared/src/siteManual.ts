@@ -1,3 +1,4 @@
+import type { Permission, Role } from "./auth.js";
 import type { TenantProductModule } from "./modules.js";
 
 export type SiteManualDepartment =
@@ -17,6 +18,13 @@ export type SiteManualArticle = {
   keywords: string[];
   modules?: TenantProductModule[];
   requiresBridge?: boolean;
+  /** Built-in roles permitted to see this guide. Omit for all authenticated staff. */
+  roles?: Role[];
+  /**
+   * Permissions that grant visibility for custom tenant job titles (e.g. HR, Loan Officer).
+   * Built-in roles strictly follow `roles` so coordinators/tellers/field agents never see admin guides.
+   */
+  anyPermissions?: Permission[];
   body: string[];
 };
 
@@ -767,10 +775,58 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
     ]
   },
   {
+    id: "susu-mobilizer-field-audits",
+    department: "susu",
+    title: "Coordinator–mobilizer joint field audit prompt & tracker (Weekly / Monthly)",
+    howTo: "How to run and log scheduled joint field audits with mobilizers",
+    keywords: [
+      "mobilizer",
+      "field audit",
+      "coordinator",
+      "prompt",
+      "weekly",
+      "monthly",
+      "passbook verification",
+      "overdue",
+      "discrepancy",
+      "skip",
+      "fraud prevention"
+    ],
+    modules: ["susu_management"],
+    body: [
+      "Coordinators see a live Mobilizer Field Audit alert card at the top of Susu Overview and Workspace Dashboard whenever any active mobilizer is overdue or due soon for a joint route audit.",
+      "Overdue and never-audited mobilizers always appear first so no mobilizer can be skipped or escape passbook verification.",
+      "Click Log field audit next to a mobilizer after accompanying them on route, enter the Audit date, Customers visited/verified, Passbooks checked, and notes, and tick Discrepancy found if any passbook does not match the system (which immediately notifies Admin and Auditor and flags a High-risk entry in Audit logs).",
+      "Click View all & log to review every active mobilizer’s last audit date, next due date, and recent field audit history. Company Admins choose Weekly (every 7 days, recommended) or Monthly (every 30 days) under Settings → Approval Workflows."
+    ]
+  },
+  {
+    id: "hr-staff-payroll",
+    department: "getting_started",
+    title: "Staff directory, payroll & team announcements",
+    howTo: "How HR and finance teams manage staff records and payroll",
+    keywords: [
+      "hr",
+      "human resources",
+      "staff",
+      "users",
+      "payroll",
+      "salary",
+      "commission",
+      "announcements",
+      "directory"
+    ],
+    body: [
+      "Use Staff / Users (where permitted) to maintain staff profiles, branch assignments, and active/inactive employment status. Every staff account creation, role change, status change, or deletion is recorded with before/after values in the immutable Audit log.",
+      "Use Payroll to review field agent commissions, staff pay profiles, and monthly payroll runs based on your assigned payroll permissions.",
+      "Use Workspace Announcements / Inbox to stay aligned with company notices and branch operations."
+    ]
+  },
+  {
     id: "settings-approval-workflows",
     department: "settings",
-    title: "Approval workflows, cross-branch withdrawals & counter verification rules",
-    howTo: "How to configure approval roles and branch counter rules",
+    title: "Approval workflows, cross-branch withdrawals, counter verification & mobilizer audit cadence",
+    howTo: "How to configure approval roles, counter rules, and field audit schedule",
     keywords: [
       "approval workflows",
       "approver roles",
@@ -781,24 +837,33 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "inter-branch",
       "customer verification",
       "simplified kyc",
-      "pay now"
+      "pay now",
+      "mobilizer audit",
+      "weekly",
+      "monthly"
     ],
     body: [
-      "Go to Settings → Approval Workflows to configure who approves new accounts and withdrawal requests, and to set frontline branch counter rules.",
+      "Go to Settings → Approval Workflows to configure who approves new accounts and withdrawal requests, set frontline branch counter rules, and schedule mobilizer field audits.",
       "New account approval & Withdrawal request approval: select which staff roles can approve or reject customer registrations and customer withdrawal requests. Company admin always stays enabled on both; field agents submit requests and are never approvers.",
       "Cross-branch walk-in withdrawals toggle: turn ON (default) to let customers withdraw walk-in cash at any branch (cash leaves the paying branch’s till while Susu commission credits the customer’s home branch), or turn OFF to restrict walk-in withdrawals to each customer’s registered home branch. Walk-in deposits remain allowed at any branch.",
       "Walk-in withdrawal customer verification mode: choose Optional for Full KYC (fastest), Cross-branch only (balanced — verifies inter-branch payouts), or Always mandatory (strictest — verifies every walk-in withdrawal).",
-      "Fixed compliance safeguards: Tier 1 Simplified KYC accounts always require photo & introducer verification on walk-in withdrawals regardless of the selected mode; Deposits and Daily Susu never require verification; already-approved Pay now field withdrawals are exempt."
+      "Coordinator–mobilizer field audit cadence: choose Weekly (every 7 days, recommended) or Monthly (every 30 days) to automatically prompt coordinators to accompany every mobilizer on route and verify passbooks.",
+      "Fixed compliance safeguards: Tier 1 Simplified KYC accounts always require photo & introducer verification on walk-in withdrawals regardless of the selected mode; Deposits and Daily Susu never require verification; already-approved Pay now field withdrawals are exempt. Every workflow change is permanently recorded in Audit logs."
     ]
   },
   {
     id: "settings-audit-export",
     department: "settings",
-    title: "Audit logs, quick category filters, and CSV export",
-    howTo: "How to filter and export audit logs",
+    title: "Immutable audit logs, High-risk security filter & CSV export",
+    howTo: "How to review high-risk security events and export audit logs",
     keywords: [
       "audit",
       "audit logs",
+      "high-risk",
+      "security",
+      "phone change",
+      "role change",
+      "hash chain",
       "csv",
       "export",
       "compliance",
@@ -809,10 +874,34 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "tenant health"
     ],
     body: [
-      "Go to Settings → Audit logs to review a full timestamped trail of staff actions across your workspace.",
-      "Use the quick filter chips (All events, Withdrawals, Reversals, Till & Cash, Profiles & Roles, Approvals) combined with text search to isolate specific events in seconds.",
-      "Click Export CSV to download the currently filtered audit rows for external or internal audit review.",
-      "Platform Super Admins can also update any company’s profile, logo, brand color, and contact details via Companies → Edit profile, monitor live per-company health badges (active staff, active customers, prior open tills, SMS status, and last activity) directly on the Companies screen, and open Platform → Backups & Snapshots to verify any company’s immutable audit hash chain, download checksummed per-tenant or all-tenant financial JSON snapshots, export customer balances CSV sheets, and manage automated nightly GPG AES-256 encrypted GitHub database backups."
+      "Go to Settings → Audit logs to review the tamper-evident, append-only SHA-256 hash-chained trail of staff actions across your workspace. Not even a Company Admin can edit or delete audit log entries.",
+      "Use the High-risk security filter chip to immediately isolate sensitive changes: customer phone number edits (with exact old → new phone), approval workflow changes, staff account creation/deletion, staff role & permission changes, owner drawings, capital entry voids, commission-to-capital transfers, and field audit discrepancies.",
+      "Combine quick filter chips (All events, High-risk security, Withdrawals, Reversals, Till & Cash, Profiles & Roles, Approvals) with text search, click any row to inspect exact field-by-field before/after snapshots, and click Export CSV to download the filtered rows.",
+      "Platform Super Admins can also update any company’s profile, logo, brand color, and Super-Admin-locked Owner security alert phone via Companies → Edit profile, monitor live per-company health badges on Companies, and open Platform → Backups & Snapshots to verify any company’s immutable audit hash chain and manage nightly encrypted backups."
+    ]
+  },
+  {
+    id: "settings-owner-security-alerts",
+    department: "settings",
+    title: "Owner security SMS alerts (Super-Admin-locked phone)",
+    howTo: "How instant owner financial SMS alerts protect company funds",
+    keywords: [
+      "owner alert",
+      "owner sms",
+      "owner drawing",
+      "eod vault",
+      "closing balance",
+      "commission transfer",
+      "capital void",
+      "anti-fraud",
+      "super admin",
+      "security"
+    ],
+    body: [
+      "During company onboarding (or anytime under Platform → Companies → Edit profile), the Platform Super Admin sets the business owner’s dedicated Owner security alert phone.",
+      "Because this phone number is locked to Platform Super Admin only, a tenant Admin or Coordinator cannot change, clear, or mute it from Company Profile or Notification Settings.",
+      "Instant SMS alerts are automatically dispatched to the owner’s phone whenever: (1) an Owner Drawing is recorded or a Business Capital entry is voided, (2) a branch End-of-Day Closing Balance / Vault total is saved (showing Expected Vault, Counted Vault, and Balanced / Surplus / Shortage), or (3) Institutional Commission Income is transferred to Business Capital or reversed.",
+      "Every alert is recorded in the SMS outbox with idempotency protection so business owners retain real-time visibility over vault cash and capital even if they delegate daily operations."
     ]
   },
   {
@@ -894,27 +983,267 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
   {
     id: "banking-teller",
     department: "banking",
-    title: "Teller and back-office cash flow",
-    howTo: "How to use teller desks",
-    keywords: ["teller", "back office", "float", "deposit"],
+    title: "Unified Teller counter, Agency deposits (Paystack lookup) & back-office cash flow",
+    howTo: "How to use Teller counter, Paystack agency lookup, and back-office execution",
+    keywords: [
+      "teller",
+      "teller counter",
+      "agency banking",
+      "back office",
+      "float",
+      "deposit",
+      "paystack",
+      "depositor name",
+      "bank account lookup",
+      "add account"
+    ],
     modules: ["banking"],
     body: [
-      "Use Banking role desks for teller till, deposits, and reconciliations.",
-      "For Susu branch counter, open the till with float (capacity) plus initial cash (physical notes). Extra float, extra cash, and expenses go through Till movement with admin/coordinator approval.",
-      "End-of-day balances physical expected cash, not day capital. Till variances appear under Overages/Shortages → Branch till.",
-      "Back office handles bank execution and balancing entries."
+      "For companies subscribed to both Susu and Agency Banking, Susu & Savings, Agency deposits, and Payouts & reconciliation are combined into one unified Teller counter workspace so tellers switch tabs without losing context. Susu/Savings accounts stay isolated from partner bank deposits.",
+      "Agency deposits Paystack depositor auto-fill: when Depositor is not Self and a 10-digit Ghana mobile number is entered in Depositor number, the system automatically looks up the registered holder name via Paystack MoMo Resolve and fills Depositor name (never overwriting manual edits).",
+      "Agency deposits Banks account lookup: search checks saved partner bank accounts first, then prior agency deposit transactions, then Paystack Ghana bank resolve (using the optional Partner bank selector). If an account has not been recorded yet, click + Add & use this account to place it straight onto the deposit slip and save it for future lookups.",
+      "For Susu branch counter, open the till with float (capacity) plus initial cash (physical notes). Extra float, extra cash, and expenses go through Till movement with admin/coordinator approval. End-of-day balances physical expected cash, and back office handles partner bank execution and balancing entries."
     ]
   }
 ];
+
+const BUILTIN_ROLES_SET = new Set<string>([
+  "super_admin",
+  "admin",
+  "field_agent",
+  "coordinator",
+  "auditor",
+  "accountant",
+  "teller",
+  "back_officer",
+  "customer_service"
+]);
+
+type ArticleRoleAccess = {
+  roles?: Role[];
+  anyPermissions?: Permission[];
+};
+
+/**
+ * Role-scoped visibility rules for every manual guide so coordinators, field agents,
+ * tellers, accountants, auditors, customer service, back office, and HR/custom roles
+ * only see guides relevant to their job (and never Admin-only configuration guides).
+ */
+const SITE_MANUAL_ROLE_ACCESS: Record<string, ArticleRoleAccess> = {
+  // Visible to all authenticated staff
+  "gs-login": {},
+
+  // Susu Operations
+  "susu-onboarding-accounts": {
+    roles: ["super_admin", "admin", "coordinator", "customer_service", "auditor"],
+    anyPermissions: ["customers.create", "customers.read"]
+  },
+  "susu-passbook": {
+    roles: ["super_admin", "admin", "coordinator", "teller", "customer_service", "accountant", "auditor"],
+    anyPermissions: ["transactions.read", "customers.read"]
+  },
+  "susu-callover-batches": {
+    roles: ["super_admin", "admin", "coordinator", "accountant", "auditor"],
+    anyPermissions: ["transactions.create.daily_susu", "branch_float.manage"]
+  },
+  "susu-reversal": {
+    roles: ["super_admin", "admin", "coordinator", "accountant", "auditor"],
+    anyPermissions: ["transactions.reverse.daily_susu"]
+  },
+  "susu-cycle-commission": {
+    roles: ["super_admin", "admin", "accountant", "auditor"],
+    anyPermissions: ["commission_policy.read", "commission_policy.update"]
+  },
+  "susu-income": {
+    roles: ["super_admin", "admin", "accountant", "auditor"],
+    anyPermissions: ["income.read", "income.read.daily"]
+  },
+  "susu-collect": {
+    roles: ["super_admin", "admin", "teller", "coordinator"],
+    anyPermissions: ["transactions.create.deposit"]
+  },
+  "susu-withdraw": {
+    roles: ["super_admin", "admin", "teller", "coordinator", "customer_service"],
+    anyPermissions: ["transactions.create.withdrawal"]
+  },
+  "susu-withdrawal-gate-momo": {
+    roles: ["super_admin", "admin", "coordinator", "customer_service", "teller", "auditor"],
+    anyPermissions: ["agency.withdrawals.approve", "agency.withdrawals.pay"]
+  },
+  "susu-till-open": {
+    roles: ["super_admin", "admin", "coordinator", "teller", "accountant"],
+    anyPermissions: ["branch_float.manage", "transactions.create.deposit"]
+  },
+  "susu-till-movement": {
+    roles: ["super_admin", "admin", "coordinator", "teller", "accountant"],
+    anyPermissions: ["branch_float.manage", "transactions.create.deposit"]
+  },
+  "susu-till-eod": {
+    roles: ["super_admin", "admin", "coordinator", "teller", "accountant", "auditor"],
+    anyPermissions: ["branch_float.manage", "treasury.reconcile"]
+  },
+  "susu-till-eod-split": {
+    roles: ["super_admin", "admin", "coordinator", "teller", "accountant", "auditor"],
+    anyPermissions: ["branch_float.manage", "treasury.reconcile"]
+  },
+  "susu-overages-shortages": {
+    roles: ["super_admin", "admin", "coordinator", "teller", "accountant", "auditor"],
+    anyPermissions: ["branch_float.manage", "reports.read"]
+  },
+  "susu-closing-balances": {
+    roles: ["super_admin", "admin", "accountant", "auditor"],
+    anyPermissions: ["treasury.reconcile"]
+  },
+  "susu-group-savings": {
+    roles: ["super_admin", "admin", "coordinator", "customer_service", "teller", "auditor"],
+    anyPermissions: ["customers.read"]
+  },
+  "susu-routes-team": {
+    roles: ["super_admin", "admin", "coordinator", "auditor"],
+    anyPermissions: ["branches.read"]
+  },
+  "susu-mobilizer-field-audits": {
+    roles: ["super_admin", "admin", "coordinator", "auditor"],
+    anyPermissions: ["audit.read"]
+  },
+  "susu-agent-commissions-payroll": {
+    roles: ["super_admin", "admin", "accountant", "auditor"],
+    anyPermissions: ["payroll.read", "payroll.run", "commission_policy.read"]
+  },
+  "agent-withdrawal-pay-now": {
+    roles: ["super_admin", "admin", "coordinator", "teller", "customer_service"],
+    anyPermissions: ["agency.withdrawals.pay", "transactions.create.withdrawal"]
+  },
+  "susu-risk-alerts": {
+    roles: ["super_admin", "admin", "coordinator", "accountant", "auditor"],
+    anyPermissions: ["audit.read", "reports.read"]
+  },
+
+  // HR / People & Payroll
+  "hr-staff-payroll": {
+    roles: ["super_admin", "admin", "accountant"],
+    anyPermissions: ["payroll.read", "payroll.run", "users.create", "users.update"]
+  },
+
+  // Loans & Susu-Loans Bridge
+  "loans-apply": {
+    roles: ["super_admin", "admin", "coordinator", "accountant", "customer_service", "auditor"],
+    anyPermissions: ["loans.read", "loans.applications.create", "loans.applications.approve"]
+  },
+  "loans-disburse-susu": {
+    roles: ["super_admin", "admin", "coordinator", "accountant", "auditor"],
+    anyPermissions: ["loans.disburse", "loans.read"]
+  },
+  "bridge-qualification": {
+    roles: ["super_admin", "admin", "coordinator", "customer_service", "accountant", "auditor"],
+    anyPermissions: ["loans.qualification.manage", "loans.read"]
+  },
+  "bridge-qualification-thresholds": {
+    roles: ["super_admin", "admin", "coordinator", "accountant", "auditor"],
+    anyPermissions: ["loans.qualification.manage", "loans.read"]
+  },
+  "bridge-lien": {
+    roles: ["super_admin", "admin", "coordinator", "teller", "accountant", "auditor"],
+    anyPermissions: ["loans.read"]
+  },
+  "bridge-autodebit": {
+    roles: ["super_admin", "admin", "accountant", "auditor"],
+    anyPermissions: ["loans.repayments.create", "loans.read"]
+  },
+
+  // Field Agent App
+  "agent-collect": {
+    roles: ["super_admin", "admin", "field_agent", "coordinator"],
+    anyPermissions: ["field_agent.withdrawals.request", "field_agent.balance.request"]
+  },
+
+  // Agency Banking
+  "banking-teller": {
+    roles: ["super_admin", "admin", "teller", "back_officer", "accountant", "auditor"],
+    anyPermissions: [
+      "agency.deposits.record",
+      "agency.bank.execute",
+      "agency.withdrawals.pay",
+      "banking.products.read"
+    ]
+  },
+
+  // Admin & Compliance Settings (hidden from Coordinator, Field Agent, Teller, Customer Service, Back Office, HR)
+  "settings-approval-workflows": {
+    roles: ["super_admin", "admin"]
+  },
+  "settings-audit-export": {
+    roles: ["super_admin", "admin", "auditor", "accountant"],
+    anyPermissions: ["audit.read"]
+  },
+  "settings-owner-security-alerts": {
+    roles: ["super_admin", "admin", "auditor"],
+    anyPermissions: ["audit.read"]
+  },
+  "settings-form-setup": {
+    roles: ["super_admin", "admin"]
+  },
+  "settings-sms": {
+    roles: ["super_admin", "admin"]
+  },
+  "settings-announcements": {
+    roles: ["super_admin", "admin"]
+  },
+  "settings-system-lock": {
+    roles: ["super_admin", "admin"]
+  }
+};
+
+export function isSiteManualArticleVisibleForRole(
+  article: SiteManualArticle,
+  role?: string | null,
+  permissions?: readonly string[]
+): boolean {
+  if (!role) {
+    return true;
+  }
+  const normalizedRole = role.trim().toLowerCase();
+  if (normalizedRole === "super_admin") {
+    return true;
+  }
+  const access = SITE_MANUAL_ROLE_ACCESS[article.id];
+  const allowedRoles = article.roles ?? access?.roles;
+  const allowedPermissions = article.anyPermissions ?? access?.anyPermissions;
+
+  if (!allowedRoles?.length && !allowedPermissions?.length) {
+    return true;
+  }
+
+  // Built-in roles follow strict role boundaries so coordinators, tellers, field agents,
+  // accountants, auditors, etc. never see admin-only or unrelated department guides.
+  if (BUILTIN_ROLES_SET.has(normalizedRole)) {
+    if (!allowedRoles?.length) {
+      return false;
+    }
+    return allowedRoles.includes(normalizedRole as Role);
+  }
+
+  // Custom tenant job titles (e.g. HR, Loan Officer, Operations Lead) match by granted permissions.
+  if (allowedPermissions?.length && permissions?.length) {
+    const permSet = new Set(permissions);
+    return allowedPermissions.some((p) => permSet.has(p));
+  }
+  return false;
+}
 
 export function filterSiteManualArticles(input: {
   modules?: TenantProductModule[];
   bridgeActive?: boolean;
   query?: string;
+  role?: string | null;
+  permissions?: readonly string[];
 }): SiteManualArticle[] {
   const q = input.query?.trim().toLowerCase() ?? "";
   const modules = new Set(input.modules ?? []);
   return SITE_MANUAL_ARTICLES.filter((article) => {
+    if (!isSiteManualArticleVisibleForRole(article, input.role, input.permissions)) {
+      return false;
+    }
     if (article.requiresBridge && !input.bridgeActive) {
       return false;
     }

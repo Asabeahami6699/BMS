@@ -27,6 +27,10 @@ export type WithdrawalVerificationMode = (typeof WITHDRAWAL_VERIFICATION_MODES)[
 
 const withdrawalVerificationModeSchema = z.enum(WITHDRAWAL_VERIFICATION_MODES);
 
+export const MOBILIZER_AUDIT_CADENCES = ["weekly", "monthly"] as const;
+export type MobilizerAuditCadence = (typeof MOBILIZER_AUDIT_CADENCES)[number];
+const mobilizerAuditCadenceSchema = z.enum(MOBILIZER_AUDIT_CADENCES);
+
 export type ApprovalWorkflow = {
   registrationApproverRoles: ApprovalAssignableRole[];
   withdrawalApproverRoles: ApprovalAssignableRole[];
@@ -38,6 +42,8 @@ export type ApprovalWorkflow = {
    * always require verification regardless of this setting.
    */
   withdrawalVerificationMode: WithdrawalVerificationMode;
+  /** How often coordinators are prompted to conduct a joint field audit with each mobilizer. */
+  mobilizerAuditCadence: MobilizerAuditCadence;
 };
 
 /** Matches today's behavior: coordinators open accounts; coordinators and customer service can approve withdrawals. */
@@ -45,7 +51,8 @@ export const DEFAULT_APPROVAL_WORKFLOW: ApprovalWorkflow = {
   registrationApproverRoles: ["admin", "coordinator"],
   withdrawalApproverRoles: ["admin", "coordinator", "customer_service"],
   allowCrossBranchWithdrawals: true,
-  withdrawalVerificationMode: "optional"
+  withdrawalVerificationMode: "optional",
+  mobilizerAuditCadence: "weekly"
 };
 
 function withAdmin(roles: readonly ApprovalAssignableRole[]): ApprovalAssignableRole[] {
@@ -65,13 +72,19 @@ function normalizeVerificationMode(value: unknown): WithdrawalVerificationMode {
   return parsed.success ? parsed.data : DEFAULT_APPROVAL_WORKFLOW.withdrawalVerificationMode;
 }
 
+function normalizeMobilizerAuditCadence(value: unknown): MobilizerAuditCadence {
+  const parsed = mobilizerAuditCadenceSchema.safeParse(value);
+  return parsed.success ? parsed.data : DEFAULT_APPROVAL_WORKFLOW.mobilizerAuditCadence;
+}
+
 export function parseApprovalWorkflow(value: unknown): ApprovalWorkflow {
   if (!value || typeof value !== "object") {
     return {
       registrationApproverRoles: [...DEFAULT_APPROVAL_WORKFLOW.registrationApproverRoles],
       withdrawalApproverRoles: [...DEFAULT_APPROVAL_WORKFLOW.withdrawalApproverRoles],
       allowCrossBranchWithdrawals: DEFAULT_APPROVAL_WORKFLOW.allowCrossBranchWithdrawals,
-      withdrawalVerificationMode: DEFAULT_APPROVAL_WORKFLOW.withdrawalVerificationMode
+      withdrawalVerificationMode: DEFAULT_APPROVAL_WORKFLOW.withdrawalVerificationMode,
+      mobilizerAuditCadence: DEFAULT_APPROVAL_WORKFLOW.mobilizerAuditCadence
     };
   }
   const record = value as Record<string, unknown>;
@@ -88,7 +101,8 @@ export function parseApprovalWorkflow(value: unknown): ApprovalWorkflow {
       typeof record.allowCrossBranchWithdrawals === "boolean"
         ? record.allowCrossBranchWithdrawals
         : DEFAULT_APPROVAL_WORKFLOW.allowCrossBranchWithdrawals,
-    withdrawalVerificationMode: normalizeVerificationMode(record.withdrawalVerificationMode)
+    withdrawalVerificationMode: normalizeVerificationMode(record.withdrawalVerificationMode),
+    mobilizerAuditCadence: normalizeMobilizerAuditCadence(record.mobilizerAuditCadence)
   };
 }
 
@@ -96,7 +110,8 @@ export const updateApprovalWorkflowSchema = z.object({
   registrationApproverRoles: z.array(assignableRoleSchema).min(1),
   withdrawalApproverRoles: z.array(assignableRoleSchema).min(1),
   allowCrossBranchWithdrawals: z.boolean().optional(),
-  withdrawalVerificationMode: withdrawalVerificationModeSchema.optional()
+  withdrawalVerificationMode: withdrawalVerificationModeSchema.optional(),
+  mobilizerAuditCadence: mobilizerAuditCadenceSchema.optional()
 });
 
 export type WithdrawalVerificationReason = "simplified_kyc" | "always" | "cross_branch";

@@ -118,7 +118,30 @@ platformRouter.put(
   requirePermission("platform.tenants.update"),
   async (req, res) => {
     try {
-      const profile = await updateCompanyProfile(String(req.params.tenantId), req.body);
+      const tenantId = String(req.params.tenantId);
+      const before = await getCompanyProfile(tenantId).catch(() => null);
+      const profile = await updateCompanyProfile(tenantId, req.body, {
+        allowOwnerAlertPhone: true
+      });
+      setRequestAuditContext(req, {
+        entityType: "tenant_profile",
+        entityId: tenantId,
+        action:
+          before?.ownerAlertPhone !== profile.ownerAlertPhone
+            ? `Updated company profile & owner alert phone (${profile.name})`
+            : `Updated company profile (${profile.name})`,
+        before: before
+          ? { name: before.name, phone: before.phone ?? null, ownerAlertPhone: before.ownerAlertPhone ?? null }
+          : null,
+        after: {
+          name: profile.name,
+          phone: profile.phone ?? null,
+          ownerAlertPhone: profile.ownerAlertPhone ?? null
+        },
+        metadata: {
+          ownerAlertPhoneChanged: before?.ownerAlertPhone !== profile.ownerAlertPhone
+        }
+      });
       res.json(profile);
     } catch (error) {
       res.status(400).json({

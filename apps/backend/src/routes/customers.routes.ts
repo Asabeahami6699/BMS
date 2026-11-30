@@ -916,10 +916,13 @@ customersRouter.patch(
       }
 
       const updated = await updateCustomerDetails(context.tenantId, customerId, req.body);
+      const phoneChanged = before.phone.trim() !== updated.phone.trim();
       setRequestAuditContext(req, {
         entityType: "customer",
         entityId: customerId,
-        action: `Updated customer details (${updated.fullName})`,
+        action: phoneChanged
+          ? `Changed customer phone number (${updated.fullName}: ${before.phone} → ${updated.phone})`
+          : `Updated customer details (${updated.fullName})`,
         before: {
           fullName: before.fullName,
           phone: before.phone,
@@ -949,6 +952,15 @@ customersRouter.patch(
           homeBranchId: updated.homeBranchId,
           assignedFieldAgentId: updated.assignedFieldAgentId ?? null,
           nextOfKin: updated.nextOfKin ?? null
+        },
+        metadata: {
+          highRisk: phoneChanged,
+          securityCategory: phoneChanged ? "customer_phone_change" : "customer_profile_update",
+          phoneChanged,
+          previousPhone: before.phone,
+          newPhone: updated.phone,
+          customerName: updated.fullName,
+          accountNumber: updated.accountNumber ?? null
         }
       });
       res.json(updated);

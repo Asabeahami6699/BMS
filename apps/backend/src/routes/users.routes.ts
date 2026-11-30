@@ -7,7 +7,7 @@ import {
 
 import { Router } from "express";
 import { assertBranchAccess, BranchAccessError, resolveRequestBranchFilter } from "../middleware/branchScope.js";
-import { writeAuditLog } from "../services/auditService.js";
+import { setRequestAuditContext, writeAuditLog } from "../services/auditService.js";
 
 import { z } from "zod";
 
@@ -231,32 +231,37 @@ usersRouter.post("/", requirePermission("users.create"), async (req, res) => {
 
 
     const record = await getTenantUser(context.tenantId, created.userId);
-
-    res.status(201).json(
-
+    const payload =
       record ?? {
-
         userId: created.userId,
-
         email: created.email ?? parsed.data.email,
-
         fullName: created.fullName,
-
         role: created.role,
-
         scopeType: created.scopeType,
-
         branchId: created.branchId,
-
         tenantId: created.tenantId,
-
         status: "active" as const,
-
         createdBy: context.userId
-
+      };
+    setRequestAuditContext(req, {
+      entityType: "staff_user",
+      entityId: payload.userId,
+      action: `Created staff account (${payload.fullName || payload.email} · ${payload.role})`,
+      before: null,
+      after: {
+        email: payload.email,
+        fullName: payload.fullName ?? null,
+        role: payload.role,
+        scopeType: payload.scopeType,
+        branchId: payload.branchId ?? null,
+        status: payload.status
+      },
+      metadata: {
+        highRisk: true,
+        securityCategory: "staff_account_create"
       }
-
-    );
+    });
+    res.status(201).json(payload);
 
   } catch (error) {
 
@@ -461,11 +466,51 @@ usersRouter.patch("/:userId", requirePermission("users.update"), async (req, res
 
 
   try {
-
+    const before = await getTenantUser(context.tenantId, userId).catch(() => null);
     const updated = await updateTenantUser(context.tenantId, userId, parsed.data, context.userId);
-
+    const roleChanged = Boolean(before && before.role !== updated.role);
+    const statusChanged = Boolean(before && before.status !== updated.status);
+    const scopeChanged = Boolean(
+      before && (before.scopeType !== updated.scopeType || before.branchId !== updated.branchId)
+    );
+    const targetLabel = updated.fullName || updated.email || userId;
+    setRequestAuditContext(req, {
+      entityType: "staff_user",
+      entityId: userId,
+      action: roleChanged
+        ? `Changed staff role (${targetLabel}: ${before!.role} → ${updated.role})`
+        : statusChanged
+          ? `Changed staff status (${targetLabel}: ${before!.status} → ${updated.status})`
+          : `Updated staff account (${targetLabel})`,
+      before: before
+        ? {
+            email: before.email,
+            fullName: before.fullName ?? null,
+            role: before.role,
+            scopeType: before.scopeType,
+            branchId: before.branchId ?? null,
+            status: before.status
+          }
+        : null,
+      after: {
+        email: updated.email,
+        fullName: updated.fullName ?? null,
+        role: updated.role,
+        scopeType: updated.scopeType,
+        branchId: updated.branchId ?? null,
+        status: updated.status
+      },
+      metadata: {
+        highRisk: roleChanged || statusChanged || scopeChanged,
+        securityCategory: roleChanged ? "staff_role_change" : "staff_account_update",
+        roleChanged,
+        statusChanged,
+        scopeChanged,
+        previousRole: before?.role ?? null,
+        newRole: updated.role
+      }
+    });
     res.json(updated);
-
   } catch (error) {
 
     res.status(400).json({ error: error instanceof Error ? error.message : "Failed to update user" });
@@ -615,11 +660,29 @@ usersRouter.delete("/:userId", requirePermission("users.delete"), async (req, re
 
 
   try {
-
+    const before = await getTenantUser(context.tenantId, userId).catch(() => null);
     await deleteTenantUser(context.tenantId, userId, context.userId);
-
+    setRequestAuditContext(req, {
+      entityType: "staff_user",
+      entityId: userId,
+      action: `Deleted staff account (${before?.fullName || before?.email || userId})`,
+      before: before
+        ? {
+            email: before.email,
+            fullName: before.fullName ?? null,
+            role: before.role,
+            scopeType: before.scopeType,
+            branchId: before.branchId ?? null,
+            status: before.status
+          }
+        : null,
+      after: null,
+      metadata: {
+        highRisk: true,
+        securityCategory: "staff_account_delete"
+      }
+    });
     res.status(204).send();
-
   } catch (error) {
 
     res.status(400).json({ error: error instanceof Error ? error.message : "Failed to delete user" });

@@ -928,6 +928,7 @@ export function InstitutionalIncomePage({ role, permissions, susuOnly, defaultBr
         open={transferModalOpen}
         title="Transfer commission income to Business Capital"
         subtitle="Internal equity allocation — debits available institutional income and credits Business Capital without adding physical vault cash."
+        panelClassName="modal-panel--wide"
         onClose={() => {
           if (!transferring) {
             setTransferModalOpen(false);
@@ -965,106 +966,144 @@ export function InstitutionalIncomePage({ role, permissions, susuOnly, defaultBr
           className="income-transfer-form"
           onSubmit={(e) => void handleTransferSubmit(e)}
         >
-          <label className="form-field">
-            <span>Branch income account</span>
-            <select
-              value={transferBranchId}
-              onChange={(e) => setTransferBranchId(e.target.value)}
-              disabled={transferring}
-              required
-            >
-              <option value="">Select branch…</option>
-              {transferBranchCandidates.map((b) => (
-                <option key={b.branchId} value={b.branchId}>
-                  {b.branchName} — Available {formatMoney(b.availableBalance)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {selectedTransferBranch ? (
-            <div className="income-transfer-balance-bar">
-              <div>
-                <span className="muted">Available balance</span>
-                <strong>{formatMoney(selectedTransferBranch.availableBalance)}</strong>
-              </div>
-              <button
-                type="button"
-                className="button secondary button--sm"
-                disabled={transferring || selectedTransferBranch.availableBalance <= 0}
-                onClick={() =>
-                  setTransferAmount(formatAccountingInput(selectedTransferBranch.availableBalance))
-                }
+          <section className="income-transfer-section">
+            <span className="income-transfer-section__eyebrow">1 · Source income account</span>
+            <label className="field">
+              <span>
+                Branch income account <span className="field-required-star">*</span>
+              </span>
+              <select
+                value={transferBranchId}
+                onChange={(e) => setTransferBranchId(e.target.value)}
+                disabled={transferring}
+                required
               >
-                Use full available
-              </button>
-            </div>
-          ) : null}
+                <option value="">Select branch…</option>
+                {transferBranchCandidates.map((b) => (
+                  <option key={b.branchId} value={b.branchId}>
+                    {b.branchName} — Available {formatMoney(b.availableBalance)}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <div className="income-transfer-form__row">
-            <label className="form-field">
-              <span>Amount to allocate (GHS)</span>
-              <AccountingAmountInput
-                value={transferAmount}
-                onChange={setTransferAmount}
-                placeholder="0.00"
-                disabled={transferring}
-                required
-              />
-              {transferExceedsAvailable && selectedTransferBranch ? (
-                <span className="error-text">
-                  Exceeds available balance ({formatMoney(selectedTransferBranch.availableBalance)}).
+            {selectedTransferBranch ? (
+              <div className="income-transfer-balance-bar">
+                <div className="income-transfer-balance-bar__meta">
+                  <span className="income-transfer-balance-bar__label">Available balance</span>
+                  <strong className="income-transfer-balance-bar__value">
+                    {formatMoney(selectedTransferBranch.availableBalance)}
+                  </strong>
+                </div>
+                <div className="income-transfer-balance-bar__actions">
+                  <button
+                    type="button"
+                    className="button secondary button--sm"
+                    disabled={transferring || selectedTransferBranch.availableBalance <= 0}
+                    onClick={() =>
+                      setTransferAmount(
+                        formatAccountingInput(
+                          Math.round((selectedTransferBranch.availableBalance / 2) * 100) / 100
+                        )
+                      )
+                    }
+                  >
+                    50%
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary button--sm"
+                    disabled={transferring || selectedTransferBranch.availableBalance <= 0}
+                    onClick={() =>
+                      setTransferAmount(formatAccountingInput(selectedTransferBranch.availableBalance))
+                    }
+                  >
+                    Use full available
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="income-transfer-section">
+            <span className="income-transfer-section__eyebrow">2 · Allocation details</span>
+            <div className="income-transfer-form__row">
+              <label className="field">
+                <span>
+                  Amount to allocate (GHS) <span className="field-required-star">*</span>
                 </span>
-              ) : null}
-            </label>
+                <AccountingAmountInput
+                  value={transferAmount}
+                  onChange={setTransferAmount}
+                  placeholder="0.00"
+                  disabled={transferring}
+                  required
+                />
+                {transferExceedsAvailable && selectedTransferBranch ? (
+                  <span className="error-text">
+                    Exceeds available balance ({formatMoney(selectedTransferBranch.availableBalance)}).
+                  </span>
+                ) : null}
+              </label>
 
-            <label className="form-field">
-              <span>Business date</span>
+              <label className="field">
+                <span>
+                  Business date <span className="field-required-star">*</span>
+                </span>
+                <input
+                  type="date"
+                  value={transferDate}
+                  onChange={(e) => setTransferDate(e.target.value)}
+                  disabled={transferring}
+                  required
+                />
+              </label>
+            </div>
+
+            <label className="field">
+              <span>Reference (optional — auto-generated if blank)</span>
               <input
-                type="date"
-                value={transferDate}
-                onChange={(e) => setTransferDate(e.target.value)}
+                type="text"
+                value={transferReference}
+                onChange={(e) => setTransferReference(e.target.value)}
+                placeholder="e.g. Q4-COMMISSION-ALLOC"
+                maxLength={120}
                 disabled={transferring}
-                required
               />
             </label>
-          </div>
 
-          <label className="form-field">
-            <span>Reference (optional — auto-generated if blank)</span>
-            <input
-              type="text"
-              value={transferReference}
-              onChange={(e) => setTransferReference(e.target.value)}
-              placeholder="e.g. Q4-COMMISSION-ALLOC"
-              maxLength={120}
-              disabled={transferring}
-            />
-          </label>
-
-          <label className="form-field">
-            <span>Notes (optional)</span>
-            <textarea
-              rows={2}
-              value={transferNotes}
-              onChange={(e) => setTransferNotes(e.target.value)}
-              placeholder="Reason or board/owner authorization notes"
-              maxLength={500}
-              disabled={transferring}
-            />
-          </label>
+            <label className="field">
+              <span>Notes (optional)</span>
+              <textarea
+                rows={2}
+                value={transferNotes}
+                onChange={(e) => setTransferNotes(e.target.value)}
+                placeholder="Reason or board/owner authorization notes"
+                maxLength={500}
+                disabled={transferring}
+              />
+            </label>
+          </section>
 
           {selectedTransferBranch ? (
-            <div className="income-transfer-preview" role="status">
-              <div>
+            <section className="income-transfer-preview" role="status" aria-label="Transfer impact summary">
+              <div className="income-transfer-preview__item">
+                <span>Allocating to capital</span>
+                <strong className="income-transfer-preview__val--accent">
+                  {Number.isFinite(parsedTransferAmount) && parsedTransferAmount > 0
+                    ? `+ ${formatMoney(parsedTransferAmount)}`
+                    : formatMoney(0)}
+                </strong>
+              </div>
+              <div className="income-transfer-preview__item">
                 <span>Available after transfer</span>
                 <strong>{formatMoney(remainingAfterTransfer)}</strong>
               </div>
-              <div>
+              <div className="income-transfer-preview__item">
                 <span>Vault cash impact</span>
-                <strong>{formatMoney(0)} (non-cash allocation)</strong>
+                <strong>{formatMoney(0)} · Non-cash</strong>
               </div>
-            </div>
+            </section>
           ) : null}
         </form>
       </Modal>
@@ -1108,14 +1147,16 @@ export function InstitutionalIncomePage({ role, permissions, susuOnly, defaultBr
           className="income-transfer-form"
           onSubmit={(e) => void handleReverseSubmit(e)}
         >
-          <p className="muted">
+          <p className="muted income-transfer-reverse-note">
             Reversing voids the linked Business Capital allocation entry and restores{" "}
             <strong>{reverseTarget ? formatMoney(reverseTarget.amount) : formatMoney(0)}</strong>{" "}
             back to the branch&apos;s available institutional income balance. Physical vault cash
             remains unchanged.
           </p>
-          <label className="form-field">
-            <span>Reason for reversal</span>
+          <label className="field">
+            <span>
+              Reason for reversal <span className="field-required-star">*</span>
+            </span>
             <textarea
               rows={3}
               value={reverseReason}

@@ -10,9 +10,10 @@ import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { listUsersByTenant } from "./authStore.js";
 import { notifyTenantStaff } from "./notificationService.js";
 import { DISCLOSURE_WITHDRAWAL_NOTE_TAG } from "./transactionService.js";
-import { userDisplayName } from "./userNameResolver.js";
+import { fetchTenantUserNameMap, userDisplayName } from "./userNameResolver.js";
 import { branchDisplayLabel } from "./branchService.js";
 import { loadDayBranchCapitalTotals } from "./branchCapitalService.js";
+import { notifyOwnerEodVaultSavedAlert } from "./ownerAlertSmsService.js";
 
 type RoleContext = {
   role: string;
@@ -1266,6 +1267,22 @@ export async function saveSusuClosingRecord(
       // Non-blocking
     }
   }
+
+  void (async () => {
+    const nameMap = await fetchTenantUserNameMap(tenantId).catch(() => new Map<string, string>());
+    const actorName = nameMap.get(context.userId) ?? context.userId;
+    await notifyOwnerEodVaultSavedAlert({
+      tenantId,
+      branchId: input.branchId,
+      branchName: branchLabel,
+      businessDate: input.businessDate,
+      savedAt: now,
+      expectedClosingVault: saved.expectedClosingVault,
+      closingVaultCounted: saved.closingVaultCounted,
+      vaultCountVariance: saved.vaultCountVariance,
+      actorName
+    });
+  })();
 
   return saved;
 }

@@ -41,7 +41,11 @@ approvalWorkflowRouter.put("/", requirePermission("users.update"), async (req, r
       entityId: tenantId,
       action: "Updated approval & withdrawal verification workflow",
       before: before ? { ...before } : null,
-      after: { ...updated }
+      after: { ...updated },
+      metadata: {
+        highRisk: true,
+        securityCategory: "approval_workflow"
+      }
     });
     res.json(updated);
   } catch (error) {

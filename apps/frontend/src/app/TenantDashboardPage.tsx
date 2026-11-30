@@ -17,6 +17,7 @@ import { selectCoordinatorKpis, useCoordinatorStore } from "./stores/coordinator
 import { selectWithdrawalKpis, useWithdrawalsStore } from "./stores/withdrawalsStore";
 import { useInvestmentsLiveSync } from "./hooks/useInvestmentsLiveSync";
 import { selectInvestmentKpis, useInvestmentStore } from "./stores/investmentStore";
+import { MobilizerAuditPrompt } from "../components/MobilizerAuditPrompt";
 import { formatInvestmentMoney } from "./investments/investmentUi";
 
 type Props = {
@@ -196,6 +197,10 @@ export function TenantDashboardPage({ role, modules, permissions, me, branches, 
           </p>
         </div>
       </header>
+
+      <MobilizerAuditPrompt
+        enabled={hasSusu && (role === "coordinator" || role === "admin" || role === "auditor")}
+      />
 
       <section className="kpi-grid overview-kpis" aria-label="Tenant summary">
         <article className="kpi-card kpi-card--primary">

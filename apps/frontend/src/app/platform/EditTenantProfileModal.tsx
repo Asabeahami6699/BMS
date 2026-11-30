@@ -31,6 +31,7 @@ export function EditTenantProfileModal({ open, tenant, onClose, onUpdated }: Pro
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [ownerAlertPhone, setOwnerAlertPhone] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [taxId, setTaxId] = useState("");
@@ -49,6 +50,7 @@ export function EditTenantProfileModal({ open, tenant, onClose, onUpdated }: Pro
     setLoading(true);
     setName(tenant.name);
     setPhone("");
+    setOwnerAlertPhone("");
     setEmail("");
     setAddress("");
     setTaxId("");
@@ -62,6 +64,7 @@ export function EditTenantProfileModal({ open, tenant, onClose, onUpdated }: Pro
         if (cancelled) return;
         setName(profile.name || tenant.name);
         setPhone(profile.phone ?? "");
+        setOwnerAlertPhone(profile.ownerAlertPhone ?? "");
         setEmail(profile.email ?? "");
         setAddress(profile.address ?? "");
         setTaxId(profile.taxId ?? "");
@@ -127,6 +130,7 @@ export function EditTenantProfileModal({ open, tenant, onClose, onUpdated }: Pro
       await updatePlatformTenantProfile(tenant.id, {
         name: trimmedName,
         phone: phone.trim() || null,
+        ownerAlertPhone: ownerAlertPhone.trim() || null,
         email: email.trim() || null,
         address: address.trim() || null,
         taxId: taxId.trim() || null,
@@ -245,6 +249,20 @@ export function EditTenantProfileModal({ open, tenant, onClose, onUpdated }: Pro
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+233 …"
             />
+          </label>
+
+          <label className="field">
+            <span>Owner security alert phone (Super Admin only)</span>
+            <input
+              type="tel"
+              value={ownerAlertPhone}
+              onChange={(e) => setOwnerAlertPhone(e.target.value)}
+              placeholder="e.g. 0241234567"
+            />
+            <small className="muted">
+              Instant owner SMS for Owner Drawings, Capital Voids, EOD Vault saves &amp; Commission
+              transfers. Cannot be edited or silenced by tenant admins.
+            </small>
           </label>
 
           <label className="field">

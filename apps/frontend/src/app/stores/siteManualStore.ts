@@ -13,6 +13,7 @@ import {
 } from "./storeSync";
 
 type SiteManualState = {
+  viewerKey: string | null;
   departments: typeof SITE_MANUAL_DEPARTMENTS;
   articles: SiteManualArticle[];
   modules: TenantProductModule[];
@@ -20,7 +21,7 @@ type SiteManualState = {
   loading: boolean;
   error: string | null;
   lastFetchedAt: number | null;
-  hydrate: (options?: { force?: boolean }) => void;
+  hydrate: (options?: { force?: boolean; viewerKey?: string }) => void;
   refresh: () => Promise<void>;
   refreshSilent: () => Promise<void>;
 };
@@ -32,12 +33,14 @@ const silentScheduler = createSilentRefreshScheduler();
 function catalogSnapshotKey(
   articles: SiteManualArticle[],
   modules: TenantProductModule[],
-  bridgeActive: boolean
+  bridgeActive: boolean,
+  viewerKey: string | null
 ): string {
-  return `${bridgeActive}|${modules.join(",")}|${articles.map((a) => a.id).join(",")}`;
+  return `${viewerKey ?? ""}|${bridgeActive}|${modules.join(",")}|${articles.map((a) => a.id).join(",")}`;
 }
 
 export const useSiteManualStore = create<SiteManualState>((set, get) => ({
+  viewerKey: null,
   departments: SITE_MANUAL_DEPARTMENTS,
   articles: [],
   modules: [],
@@ -47,11 +50,25 @@ export const useSiteManualStore = create<SiteManualState>((set, get) => ({
   lastFetchedAt: null,
 
   hydrate: (options) => {
-    const { loading, lastFetchedAt } = get();
+    const { loading, lastFetchedAt, viewerKey } = get();
+    const nextViewerKey = options?.viewerKey ?? viewerKey;
+    const viewerChanged = Boolean(options?.viewerKey && options.viewerKey !== viewerKey);
+    if (viewerChanged) {
+      lastSnapshotKey = "";
+      set({
+        viewerKey: nextViewerKey,
+        articles: [],
+        departments: [],
+        lastFetchedAt: null,
+        error: null
+      });
+    } else if (nextViewerKey && !viewerKey) {
+      set({ viewerKey: nextViewerKey });
+    }
     runHydrate({
-      force: options?.force,
-      loading,
-      lastFetchedAt,
+      force: options?.force || viewerChanged,
+      loading: viewerChanged ? false : loading,
+      lastFetchedAt: viewerChanged ? null : lastFetchedAt,
       refresh: () => get().refresh(),
       refreshSilent: () => get().refreshSilent(),
       scheduleSilent: (run) => silentScheduler.schedule(run)
@@ -69,16 +86,23 @@ export const useSiteManualStore = create<SiteManualState>((set, get) => ({
     set({ loading: true, error: null });
     fetchInFlight = (async () => {
       try {
-        // Always load the full tenant-scoped catalog once; search filters client-side.
+        // Always load the role + tenant-scoped catalog once; search filters client-side.
         const data = await getSiteManual();
-        const key = catalogSnapshotKey(data.articles, data.modules, data.bridgeActive);
+        const key = catalogSnapshotKey(
+          data.articles,
+          data.modules,
+          data.bridgeActive,
+          get().viewerKey
+        );
+        const visibleIds = new Set(data.articles.map((a) => a.department));
+        const filteredDepartments = SITE_MANUAL_DEPARTMENTS.filter((d) => visibleIds.has(d.id));
         if (key !== lastSnapshotKey) {
           lastSnapshotKey = key;
           set({
             articles: data.articles,
             modules: data.modules,
             bridgeActive: data.bridgeActive,
-            departments: SITE_MANUAL_DEPARTMENTS,
+            departments: filteredDepartments,
             lastFetchedAt: Date.now(),
             error: null
           });
@@ -108,13 +132,21 @@ export const useSiteManualStore = create<SiteManualState>((set, get) => ({
     fetchInFlight = (async () => {
       try {
         const data = await getSiteManual();
-        const key = catalogSnapshotKey(data.articles, data.modules, data.bridgeActive);
+        const key = catalogSnapshotKey(
+          data.articles,
+          data.modules,
+          data.bridgeActive,
+          get().viewerKey
+        );
+        const visibleIds = new Set(data.articles.map((a) => a.department));
+        const filteredDepartments = SITE_MANUAL_DEPARTMENTS.filter((d) => visibleIds.has(d.id));
         if (key !== lastSnapshotKey) {
           lastSnapshotKey = key;
           set({
             articles: data.articles,
             modules: data.modules,
             bridgeActive: data.bridgeActive,
+            departments: filteredDepartments,
             lastFetchedAt: Date.now(),
             error: null
           });

@@ -1,5 +1,4 @@
 import {
-  SITE_MANUAL_ARTICLES,
   SITE_MANUAL_DEPARTMENTS,
   canUseSusuLoanBridge,
   filterSiteManualArticles,
@@ -31,15 +30,21 @@ siteManualRouter.get(
     const productModules = modules as TenantProductModule[];
     const bridgeActive = canUseSusuLoanBridge(productModules, bridgeEnabled);
     const query = typeof req.query.q === "string" ? req.query.q : undefined;
+    const role = req.userContext?.role ?? null;
+    const permissions = req.userContext?.permissions ?? [];
     const articles = filterSiteManualArticles({
       modules: productModules,
       bridgeActive,
-      query
+      query,
+      role,
+      permissions
     });
+    const visibleDeptIds = new Set(articles.map((a) => a.department));
+    const departments = SITE_MANUAL_DEPARTMENTS.filter((d) => visibleDeptIds.has(d.id));
     res.json({
-      departments: SITE_MANUAL_DEPARTMENTS,
+      departments,
       articles,
-      total: SITE_MANUAL_ARTICLES.length,
+      total: articles.length,
       bridgeActive,
       modules: productModules
     });

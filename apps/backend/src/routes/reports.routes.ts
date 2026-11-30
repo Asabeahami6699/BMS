@@ -527,18 +527,39 @@ reportsRouter.post("/branch-capital", requirePermission("transactions.read"), as
   }
 
   try {
-    res.status(201).json(
-      await createBranchCapitalEntry(
-        context.tenantId,
-        {
-          role: context.role,
-          scopeType: context.scopeType as "head_office" | "branch",
-          branchId: context.branchId,
-          userId: context.userId
-        },
-        req.body
-      )
+    const created = await createBranchCapitalEntry(
+      context.tenantId,
+      {
+        role: context.role,
+        scopeType: context.scopeType as "head_office" | "branch",
+        branchId: context.branchId,
+        userId: context.userId
+      },
+      req.body
     );
+    setRequestAuditContext(req, {
+      entityType: "branch_capital",
+      entityId: created.id,
+      action:
+        created.entryType === "drawing"
+          ? `Recorded Owner Drawing (GHS ${created.amount.toFixed(2)})`
+          : `Added Business Capital (GHS ${created.amount.toFixed(2)})`,
+      before: null,
+      after: {
+        entryType: created.entryType,
+        amount: created.amount,
+        branchId: created.branchId,
+        businessDate: created.businessDate,
+        source: created.source ?? null,
+        reference: created.reference ?? null,
+        notes: created.notes ?? null
+      },
+      metadata: {
+        highRisk: created.entryType === "drawing",
+        securityCategory: created.entryType === "drawing" ? "owner_drawing" : "business_capital"
+      }
+    });
+    res.status(201).json(created);
   } catch (error) {
     res.status(400).json({
       error: error instanceof Error ? error.message : "Failed to record business capital entry"
@@ -557,19 +578,43 @@ reportsRouter.post(
     }
 
     try {
-      res.json(
-        await voidBranchCapitalEntry(
-          context.tenantId,
-          {
-            role: context.role,
-            scopeType: context.scopeType as "head_office" | "branch",
-            branchId: context.branchId,
-            userId: context.userId
-          },
-          String(req.params.entryId),
-          req.body
-        )
+      const voided = await voidBranchCapitalEntry(
+        context.tenantId,
+        {
+          role: context.role,
+          scopeType: context.scopeType as "head_office" | "branch",
+          branchId: context.branchId,
+          userId: context.userId
+        },
+        String(req.params.entryId),
+        req.body
       );
+      setRequestAuditContext(req, {
+        entityType: "branch_capital",
+        entityId: voided.id,
+        action: `Voided capital entry (${voided.entryType} · GHS ${voided.amount.toFixed(2)})`,
+        before: {
+          entryType: voided.entryType,
+          amount: voided.amount,
+          branchId: voided.branchId,
+          businessDate: voided.businessDate,
+          voidedAt: null
+        },
+        after: {
+          entryType: voided.entryType,
+          amount: voided.amount,
+          branchId: voided.branchId,
+          businessDate: voided.businessDate,
+          voidedAt: voided.voidedAt ?? null,
+          voidReason: voided.voidReason ?? null
+        },
+        metadata: {
+          highRisk: true,
+          securityCategory: "capital_void",
+          reason: voided.voidReason ?? null
+        }
+      });
+      res.json(voided);
     } catch (error) {
       res.status(400).json({
         error: error instanceof Error ? error.message : "Failed to void business capital entry"

@@ -6,6 +6,7 @@ export const smsEventTypeSchema = z.enum([
   "withdrawal",
   "daily_susu",
   "account_opened",
+  "owner_alert",
   "test"
 ]);
 export type SmsEventType = z.infer<typeof smsEventTypeSchema>;
@@ -146,4 +147,99 @@ export function maskAccountNumber(accountNumber?: string): string {
 
 export function formatSmsAmount(amount: number): string {
   return formatAccountAmount(amount);
+}
+
+/** Instant owner SMS when an Owner Drawing is recorded against branch vault capital. */
+export function buildOwnerDrawingAlertMessage(input: {
+  brand: string;
+  branchName: string;
+  businessDate: string;
+  amount: number;
+  actorName: string;
+  source?: string | null;
+  reference?: string | null;
+}): string {
+  const brand = input.brand.trim().slice(0, 36);
+  const amt = formatSmsAmount(input.amount);
+  const refPart = input.reference?.trim() ? ` Ref: ${input.reference.trim().slice(0, 40)}.` : "";
+  const srcPart = input.source?.trim() ? ` (${input.source.trim().slice(0, 40)})` : "";
+  return `${brand} OWNER DRAWING ALERT: GHS ${amt} withdrawn from ${input.branchName} vault on ${input.businessDate} by ${input.actorName}${srcPart}.${refPart}`;
+}
+
+/** Instant owner SMS when a Business Capital entry (injection or owner drawing) is voided. */
+export function buildOwnerCapitalVoidAlertMessage(input: {
+  brand: string;
+  branchName: string;
+  businessDate: string;
+  entryType: "injection" | "drawing" | "income_allocation";
+  amount: number;
+  actorName: string;
+  reason: string;
+}): string {
+  const brand = input.brand.trim().slice(0, 36);
+  const amt = formatSmsAmount(input.amount);
+  const kind =
+    input.entryType === "drawing"
+      ? "Owner drawing"
+      : input.entryType === "income_allocation"
+        ? "Commission allocation"
+        : "Capital added";
+  return `${brand} CAPITAL VOID ALERT: ${kind} of GHS ${amt} (${input.branchName}, ${input.businessDate}) was VOIDED by ${input.actorName}. Reason: ${input.reason.trim().slice(0, 80)}.`;
+}
+
+/** Instant owner SMS right after End-of-Day Closing Balance / Vault total is saved. */
+export function buildOwnerEodVaultSavedAlertMessage(input: {
+  brand: string;
+  branchName: string;
+  businessDate: string;
+  expectedClosingVault: number;
+  closingVaultCounted: number | null;
+  vaultCountVariance: number | null;
+  actorName: string;
+}): string {
+  const brand = input.brand.trim().slice(0, 36);
+  const expected = formatSmsAmount(input.expectedClosingVault);
+  if (input.closingVaultCounted == null) {
+    return `${brand} EOD VAULT SAVED (${input.branchName}, ${input.businessDate}): Expected Vault GHS ${expected}. Counted not entered. Saved by ${input.actorName}.`;
+  }
+  const counted = formatSmsAmount(input.closingVaultCounted);
+  const diff = input.vaultCountVariance ?? Math.round((input.closingVaultCounted - input.expectedClosingVault) * 100) / 100;
+  const diffLabel =
+    Math.abs(diff) < 0.005
+      ? "Balanced (GHS 0.00)"
+      : diff > 0
+        ? `Surplus +GHS ${formatSmsAmount(diff)}`
+        : `SHORTAGE -GHS ${formatSmsAmount(Math.abs(diff))}`;
+  return `${brand} EOD VAULT SAVED (${input.branchName}, ${input.businessDate}): Expected GHS ${expected} | Counted GHS ${counted} | ${diffLabel}. Saved by ${input.actorName}.`;
+}
+
+/** Instant owner SMS when Institutional Commission Income is transferred to Business Capital. */
+export function buildOwnerCommissionTransferAlertMessage(input: {
+  brand: string;
+  branchName: string;
+  businessDate: string;
+  amount: number;
+  remainingIncomeBalance: number;
+  actorName: string;
+  reference?: string | null;
+}): string {
+  const brand = input.brand.trim().slice(0, 36);
+  const amt = formatSmsAmount(input.amount);
+  const rem = formatSmsAmount(input.remainingIncomeBalance);
+  const refPart = input.reference?.trim() ? ` Ref: ${input.reference.trim().slice(0, 40)}.` : "";
+  return `${brand} COMMISSION TRANSFER: GHS ${amt} moved from Institutional Income to Business Capital (${input.branchName}, ${input.businessDate}) by ${input.actorName}. Remaining income: GHS ${rem}.${refPart}`;
+}
+
+/** Instant owner SMS when a Commission-to-Capital Transfer is reversed. */
+export function buildOwnerCommissionTransferReversedAlertMessage(input: {
+  brand: string;
+  branchName: string;
+  businessDate: string;
+  amount: number;
+  actorName: string;
+  reason: string;
+}): string {
+  const brand = input.brand.trim().slice(0, 36);
+  const amt = formatSmsAmount(input.amount);
+  return `${brand} COMMISSION TRANSFER REVERSED: GHS ${amt} (${input.branchName}, ${input.businessDate}) reversed back to Institutional Income by ${input.actorName}. Reason: ${input.reason.trim().slice(0, 80)}.`;
 }

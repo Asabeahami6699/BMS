@@ -21,6 +21,10 @@ import {
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { branchDisplayLabel, listBranches } from "./branchService.js";
 import {
+  notifyOwnerCommissionTransferAlert,
+  notifyOwnerCommissionTransferReversedAlert
+} from "./ownerAlertSmsService.js";
+import {
   recordMemoryIncomeAllocationCapitalEntry,
   voidMemoryCapitalEntryById
 } from "./branchCapitalService.js";
@@ -671,6 +675,17 @@ export async function transferInstitutionalIncomeToCapital(
     };
     memoryCapitalTransfers.set(context.tenantId, [transfer, ...existingList]);
 
+    void notifyOwnerCommissionTransferAlert({
+      tenantId: context.tenantId,
+      transferId: transfer.id,
+      branchName,
+      businessDate: transfer.businessDate,
+      amount: transfer.amount,
+      remainingIncomeBalance: newBalance,
+      actorName: authorizedByName,
+      reference: transfer.reference
+    });
+
     return {
       idempotent: false,
       transfer,
@@ -733,6 +748,16 @@ export async function transferInstitutionalIncomeToCapital(
     } catch {
       // Non-blocking
     }
+    void notifyOwnerCommissionTransferAlert({
+      tenantId: context.tenantId,
+      transferId: transfer.id,
+      branchName: branchLabel,
+      businessDate: transfer.businessDate,
+      amount: transfer.amount,
+      remainingIncomeBalance: newBalance,
+      actorName: authorizedByName,
+      reference: transfer.reference
+    });
   }
 
   return {
@@ -805,6 +830,16 @@ export async function reverseInstitutionalIncomeCapitalTransfer(
     const nextList = [...list];
     nextList[idx] = updated;
     memoryCapitalTransfers.set(context.tenantId, nextList);
+
+    void notifyOwnerCommissionTransferReversedAlert({
+      tenantId: context.tenantId,
+      transferId: updated.id,
+      branchName: updated.branchName || "Branch",
+      businessDate: updated.businessDate,
+      amount: updated.amount,
+      actorName,
+      reason
+    });
 
     return {
       transfer: updated,
@@ -885,6 +920,16 @@ export async function reverseInstitutionalIncomeCapitalTransfer(
   } catch {
     // Non-blocking
   }
+
+  void notifyOwnerCommissionTransferReversedAlert({
+    tenantId: context.tenantId,
+    transferId: transfer.id,
+    branchName: branchLabel,
+    businessDate: transfer.businessDate,
+    amount: transfer.amount,
+    actorName,
+    reason
+  });
 
   return {
     transfer,

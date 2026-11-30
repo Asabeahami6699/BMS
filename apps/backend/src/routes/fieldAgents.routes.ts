@@ -19,6 +19,11 @@ import {
 } from "../services/collectionBatchService.js";
 import { listMyCashVariances } from "../services/cashVarianceService.js";
 import { resolveRequestBranchFilter } from "../middleware/branchScope.js";
+import { setRequestAuditContext } from "../services/auditService.js";
+import {
+  getMobilizerFieldAuditSummary,
+  recordMobilizerFieldAudit
+} from "../services/mobilizerFieldAuditService.js";
 import { listZeroCollectionFieldAgentsToday } from "../services/susuRiskAlertsService.js";
 import {
   getFieldAgentDashboard,
@@ -431,6 +436,106 @@ fieldAgentsRouter.get(
     } catch (error) {
       res.status(400).json({
         error: error instanceof Error ? error.message : "Failed to verify MoMo number"
+      });
+    }
+  }
+);
+
+fieldAgentsRouter.get(
+  "/mobilizer-audits",
+  requirePermission("customers.read"),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context || context.tenantId === "platform") {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (
+      context.role !== "coordinator" &&
+      context.role !== "admin" &&
+      context.role !== "auditor" &&
+      context.role !== "super_admin"
+    ) {
+      res.status(403).json({ error: "Coordinator, admin, or auditor access required" });
+      return;
+    }
+
+    const branchId = resolveRequestBranchFilter(req);
+    try {
+      const summary = await getMobilizerFieldAuditSummary(
+        context.tenantId,
+        {
+          userId: context.userId,
+          role: context.role,
+          scopeType: context.scopeType as "head_office" | "branch",
+          branchId: context.branchId
+        },
+        branchId
+      );
+      res.json(summary);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : "Failed to load mobilizer field audits"
+      });
+    }
+  }
+);
+
+fieldAgentsRouter.post(
+  "/mobilizer-audits",
+  requirePermission("customers.read"),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context || context.tenantId === "platform") {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (
+      context.role !== "coordinator" &&
+      context.role !== "admin" &&
+      context.role !== "auditor" &&
+      context.role !== "super_admin"
+    ) {
+      res.status(403).json({ error: "Only coordinators, admins, or auditors can log field audits" });
+      return;
+    }
+
+    try {
+      const result = await recordMobilizerFieldAudit(
+        context.tenantId,
+        {
+          userId: context.userId,
+          role: context.role,
+          scopeType: context.scopeType as "head_office" | "branch",
+          branchId: context.branchId
+        },
+        req.body
+      );
+      setRequestAuditContext(req, {
+        entityType: "mobilizer_field_audit",
+        entityId: result.record.id,
+        action: result.record.discrepancyFound
+          ? `Logged mobilizer field audit with DISCREPANCY (${result.record.agentName})`
+          : `Logged mobilizer field audit (${result.record.agentName})`,
+        before: null,
+        after: {
+          agentUserId: result.record.agentUserId,
+          agentName: result.record.agentName,
+          auditDate: result.record.auditDate,
+          customersVerified: result.record.customersVerified,
+          passbooksChecked: result.record.passbooksChecked,
+          discrepancyFound: result.record.discrepancyFound,
+          notes: result.record.notes
+        },
+        metadata: {
+          highRisk: result.record.discrepancyFound,
+          securityCategory: "mobilizer_field_audit"
+        }
+      });
+      res.status(201).json(result);
+    } catch (error) {
+      res.status(400).json({
+        error: error instanceof Error ? error.message : "Failed to save mobilizer field audit"
       });
     }
   }

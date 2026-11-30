@@ -414,12 +414,15 @@ export type AuditLogRecord = {
   id: string;
   tenantId: string;
   actorUserId?: string;
+  actorName?: string;
+  actorEmail?: string;
   actorRole?: string;
   method: string;
   path: string;
   action: string;
   statusCode: number;
   branchId?: string;
+  branchName?: string;
   ipAddress?: string;
   createdAt: string;
   entityType?: string;
@@ -1316,6 +1319,7 @@ export type CompanyProfile = {
   tenantId: string;
   name: string;
   phone?: string;
+  ownerAlertPhone?: string;
   email?: string;
   address?: string;
   taxId?: string;
@@ -1379,6 +1383,7 @@ export async function updatePlatformTenantProfile(
   body: {
     name: string;
     phone?: string | null;
+    ownerAlertPhone?: string | null;
     email?: string | null;
     address?: string | null;
     taxId?: string | null;
@@ -3778,6 +3783,7 @@ export async function updateTenantSubdomain(
 export async function createPlatformTenant(payload: {
   id: string;
   name: string;
+  ownerAlertPhone?: string;
   subscriptionStatus: "active" | "inactive";
   subscribedModules: TenantProductModule[];
   subscribedAddons?: TenantAddon[];
@@ -5993,4 +5999,32 @@ export async function deleteSystemLockApi(id: string): Promise<{ ok: true }> {
       headers: authHeaders()
     }
   );
+}
+
+export async function getMobilizerFieldAuditSummaryApi(
+  branchId?: string
+): Promise<import("@bms/shared").MobilizerFieldAuditSummary> {
+  const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
+  return fetchJson<import("@bms/shared").MobilizerFieldAuditSummary>(
+    `${API_BASE_URL}/api/v1/field-agents/mobilizer-audits${qs}`,
+    {
+      headers: authHeaders()
+    }
+  );
+}
+
+export async function recordMobilizerFieldAuditApi(
+  input: import("@bms/shared").CreateMobilizerFieldAuditInput
+): Promise<{
+  record: import("@bms/shared").MobilizerFieldAuditRecord;
+  summary: import("@bms/shared").MobilizerFieldAuditSummary;
+}> {
+  return fetchJson<{
+    record: import("@bms/shared").MobilizerFieldAuditRecord;
+    summary: import("@bms/shared").MobilizerFieldAuditSummary;
+  }>(`${API_BASE_URL}/api/v1/field-agents/mobilizer-audits`, {
+    method: "POST",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(input)
+  });
 }

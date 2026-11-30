@@ -47,6 +47,7 @@ import { useUsersStore } from "./stores/usersStore";
 import { useSubscriptionBillingStore } from "./stores/subscriptionBillingStore";
 import { useSiteAnnouncementsStore } from "./stores/siteAnnouncementsStore";
 import { useSystemLockStore } from "./stores/systemLockStore";
+import { useMobilizerAuditStore } from "./stores/mobilizerAuditStore";
 
 function appPath(pathname: string): string {
   if (pathname.startsWith("/platform")) {
@@ -522,6 +523,7 @@ const WATCHED_STORES: StoreLike[] = [
   useBankProductsStore,
   useSusuClosingBalancesStore,
   useCalloverBatchesStore,
+  useMobilizerAuditStore,
   useOveragesShortagesStore,
   useTillFloatAdminStore,
   useTellerTillDaybookStore,

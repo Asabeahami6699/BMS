@@ -22,6 +22,8 @@ export const companyProfileSchema = z.object({
   tenantId: z.string().min(1),
   name: z.string().min(1).max(120),
   phone: z.string().max(30).optional(),
+  /** Super Admin only: business owner mobile number for instant financial security SMS alerts. */
+  ownerAlertPhone: z.string().max(30).optional(),
   email: z.string().email().max(120).optional(),
   address: z.string().max(300).optional(),
   taxId: z.string().max(40).optional(),
@@ -38,6 +40,8 @@ export type CompanyProfile = z.infer<typeof companyProfileSchema>;
 export const updateCompanyProfileSchema = z.object({
   name: z.string().trim().min(1, "Enter the company name").max(120),
   phone: z.preprocess(emptyToNull, z.string().max(30).nullable().optional()),
+  /** Accepted only on Super Admin platform endpoints; ignored on tenant profile updates. */
+  ownerAlertPhone: z.preprocess(emptyToNull, z.string().max(30).nullable().optional()),
   email: z.preprocess(emptyToNull, z.string().email("Enter a valid email").max(120).nullable().optional()),
   address: z.preprocess(emptyToNull, z.string().max(300).nullable().optional()),
   taxId: z.preprocess(emptyToNull, z.string().max(40).nullable().optional()),

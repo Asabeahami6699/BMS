@@ -25,6 +25,7 @@ export function RegisterCompanyModal({ open, onClose, onCreated }: Props) {
 
   const [tenantId, setTenantId] = useState("");
   const [tenantName, setTenantName] = useState("");
+  const [ownerAlertPhone, setOwnerAlertPhone] = useState("");
   const [subscriptionStatus, setSubscriptionStatus] = useState<"active" | "inactive">("active");
   const [subscribedModules, setSubscribedModules] = useState<TenantProductModule[]>(DEFAULT_MODULES);
   const [subscribedAddons, setSubscribedAddons] = useState<TenantAddon[]>([]);
@@ -32,6 +33,7 @@ export function RegisterCompanyModal({ open, onClose, onCreated }: Props) {
   function handleClose() {
     setStep("form");
     setCreated(null);
+    setOwnerAlertPhone("");
     setSubscribedModules(DEFAULT_MODULES);
     setSubscribedAddons([]);
     onClose();
@@ -44,6 +46,7 @@ export function RegisterCompanyModal({ open, onClose, onCreated }: Props) {
       const tenant = await createPlatformTenant({
         id: tenantId,
         name: tenantName,
+        ownerAlertPhone: ownerAlertPhone.trim() || undefined,
         subscriptionStatus,
         subscribedModules,
         subscribedAddons
@@ -99,6 +102,19 @@ export function RegisterCompanyModal({ open, onClose, onCreated }: Props) {
           <label className="field">
             <span>Company Name</span>
             <input value={tenantName} onChange={(e) => setTenantName(e.target.value)} required />
+          </label>
+          <label className="field">
+            <span>Owner security alert phone (Super Admin only)</span>
+            <input
+              type="tel"
+              value={ownerAlertPhone}
+              onChange={(e) => setOwnerAlertPhone(e.target.value)}
+              placeholder="e.g. 0241234567"
+            />
+            <p className="muted">
+              Receives instant SMS alerts for Owner Drawings, Capital Voids, EOD Vault totals, and
+              Commission-to-Capital transfers. Locked to Super Admin — tenant admins cannot edit or mute it.
+            </p>
           </label>
           <label className="field">
             <span>Subscription</span>

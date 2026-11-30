@@ -641,13 +641,23 @@ export async function createPlatformTenant(raw: unknown): Promise<StoredTenant> 
   };
 
   if (supabase) {
-    const inserted = await supabase.from("tenants").insert({
+    const baseInsert: Record<string, unknown> = {
       id: tenant.id,
       name: tenant.name,
       subscription_status: tenant.subscriptionStatus,
       subdomain: tenant.subdomain
-    });
+    };
+    if (parsed.data.ownerAlertPhone) {
+      baseInsert.owner_alert_phone = parsed.data.ownerAlertPhone;
+    }
+    const inserted = await supabase.from("tenants").insert(baseInsert);
     let error = inserted.error;
+    if (error && /owner_alert_phone/i.test(error.message)) {
+      const { owner_alert_phone: _ignored, ...withoutOwnerPhone } = baseInsert;
+      void _ignored;
+      const retry = await supabase.from("tenants").insert(withoutOwnerPhone);
+      error = retry.error;
+    }
     if (error && /subdomain/i.test(error.message)) {
       const retry = await supabase.from("tenants").insert({
         id: tenant.id,
@@ -664,6 +674,10 @@ export async function createPlatformTenant(raw: unknown): Promise<StoredTenant> 
   }
 
   const saved = upsertTenantInStore(tenant);
+  if (parsed.data.ownerAlertPhone) {
+    const { cacheOwnerAlertPhone } = await import("./tenantProfileService.js");
+    cacheOwnerAlertPhone(saved.id, saved.name, parsed.data.ownerAlertPhone);
+  }
   await saveTenantModules(saved.id, parsed.data.subscribedModules as TenantProductModule[]);
   await saveTenantAddons(saved.id, (parsed.data.subscribedAddons ?? []) as TenantAddon[]);
   return toTenantRecord(getTenantFromStore(saved.id)!);

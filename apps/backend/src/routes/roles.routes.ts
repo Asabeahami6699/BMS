@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { requirePermission } from "../middleware/requirePermission.js";
+import { setRequestAuditContext } from "../services/auditService.js";
 import {
   listBuiltinRolePermissions,
   resetBuiltinRolePermissions,
@@ -270,6 +271,14 @@ rolesRouter.post("/assign", requirePermission("roles.assign"), (req, res) => {
         res.status(500).json({ error: `Failed to assign role: ${error.message}` });
         return;
       }
+      setRequestAuditContext(req, {
+        entityType: "role_assignment",
+        entityId: `${parsed.data.userId}:${parsed.data.roleKey}`,
+        action: `Assigned add-on role "${parsed.data.roleKey}" to staff user`,
+        before: null,
+        after: { userId: parsed.data.userId, roleKey: parsed.data.roleKey },
+        metadata: { highRisk: true, securityCategory: "staff_role_change" }
+      });
       res.status(201).json(assignment);
     })();
     return;
@@ -418,12 +427,22 @@ rolesRouter.put("/builtin/:role", requirePermission("roles.create"), async (req,
   }
 
   try {
+    const beforeList = await listBuiltinRolePermissions(context.tenantId).catch(() => []);
+    const beforeRole = beforeList.find((r) => r.role === roleParsed.data) ?? null;
     const view = await saveBuiltinRolePermissions(
       context.tenantId,
       roleParsed.data,
       parsed.data,
       context.userId
     );
+    setRequestAuditContext(req, {
+      entityType: "role_permissions",
+      entityId: roleParsed.data,
+      action: `Updated role permissions (${roleParsed.data})`,
+      before: beforeRole ? { role: beforeRole.role, permissions: beforeRole.effectiveDuties } : null,
+      after: { role: view.role, permissions: view.effectiveDuties },
+      metadata: { highRisk: true, securityCategory: "role_permissions" }
+    });
     res.json(view);
   } catch (error) {
     res.status(400).json({
@@ -495,7 +514,18 @@ rolesRouter.delete("/builtin/:role", requirePermission("roles.create"), async (r
   }
 
   try {
-    res.json(await resetBuiltinRolePermissions(context.tenantId, roleParsed.data));
+    const beforeList = await listBuiltinRolePermissions(context.tenantId).catch(() => []);
+    const beforeRole = beforeList.find((r) => r.role === roleParsed.data) ?? null;
+    const reset = await resetBuiltinRolePermissions(context.tenantId, roleParsed.data);
+    setRequestAuditContext(req, {
+      entityType: "role_permissions",
+      entityId: roleParsed.data,
+      action: `Reset role permissions to defaults (${roleParsed.data})`,
+      before: beforeRole ? { role: beforeRole.role, permissions: beforeRole.effectiveDuties } : null,
+      after: { role: reset.role, permissions: reset.effectiveDuties },
+      metadata: { highRisk: true, securityCategory: "role_permissions" }
+    });
+    res.json(reset);
   } catch (error) {
     res.status(400).json({
       error: error instanceof Error ? error.message : "Failed to reset role permissions"
@@ -534,6 +564,14 @@ rolesRouter.put("/job-title/:roleKey", requirePermission("roles.create"), async 
       req.body,
       context.subscribedModules
     );
+    setRequestAuditContext(req, {
+      entityType: "role_permissions",
+      entityId: roleKey,
+      action: `Updated custom job title permissions (${roleKey})`,
+      before: null,
+      after: { roleKey, displayName: view.displayName, permissions: view.effectiveDuties },
+      metadata: { highRisk: true, securityCategory: "role_permissions" }
+    });
     res.json(view);
   } catch (error) {
     res.status(400).json({

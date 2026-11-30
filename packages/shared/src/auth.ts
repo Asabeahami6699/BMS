@@ -211,6 +211,11 @@ export const updateBranchSchema = z.object({
 export const createTenantSchema = z.object({
   id: tenantSubdomainSchema,
   name: z.string().min(1),
+  ownerAlertPhone: z
+    .preprocess(
+      (v) => (typeof v === "string" && v.trim().length === 0 ? undefined : typeof v === "string" ? v.trim() : v),
+      z.string().max(30).optional()
+    ),
   subscriptionStatus: z.enum(["active", "inactive"]).default("active"),
   subscribedModules: subscribedModulesField,
   subscribedAddons: subscribedAddonsField

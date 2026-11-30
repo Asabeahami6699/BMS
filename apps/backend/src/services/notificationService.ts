@@ -26,6 +26,7 @@ export type AgentNotificationKind =
   | "vault_opening_adjusted"
   | "vault_close_variance"
   | "business_capital_recorded"
+  | "mobilizer_audit_discrepancy"
   | "deposit_pending_bank"
   | "deposit_pending_accountant"
   | "deposit_completed"

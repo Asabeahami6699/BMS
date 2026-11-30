@@ -4,6 +4,7 @@ import {
   APPROVAL_ASSIGNABLE_ROLES,
   BUILTIN_ROLE_LABELS,
   type ApprovalAssignableRole,
+  type MobilizerAuditCadence,
   type WithdrawalVerificationMode
 } from "@bms/shared";
 import { useAuth } from "../../auth/AuthContext";
@@ -46,6 +47,28 @@ const VERIFICATION_OPTIONS: {
     badge: "Strictest",
     description:
       "Every walk-in cash withdrawal requires the teller to verify customer photo & ID before paying cash."
+  }
+];
+
+const MOBILIZER_AUDIT_OPTIONS: {
+  value: MobilizerAuditCadence;
+  title: string;
+  badge: string;
+  description: string;
+}[] = [
+  {
+    value: "weekly",
+    title: "Weekly (every 7 days)",
+    badge: "Recommended",
+    description:
+      "Prompts coordinators on their dashboard every 7 days to go to the field with each mobilizer and verify passbooks so nobody gets skipped."
+  },
+  {
+    value: "monthly",
+    title: "Monthly (every 30 days)",
+    badge: "Monthly cycle",
+    description:
+      "Prompts coordinators every 30 days to conduct a scheduled joint route audit with every active mobilizer."
   }
 ];
 
@@ -172,6 +195,11 @@ export function SettingsApprovalWorkflowsPage() {
           void useBranchCounterStore.getState().refreshSilent();
         }
       });
+      void import("../stores/mobilizerAuditStore").then(({ useMobilizerAuditStore }) => {
+        if (useMobilizerAuditStore.getState().lastFetchedAt != null) {
+          void useMobilizerAuditStore.getState().refreshSilent();
+        }
+      });
       showToast("Approval workflows saved", "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to save approval workflows", "error");
@@ -180,6 +208,8 @@ export function SettingsApprovalWorkflowsPage() {
 
   const verificationMode: WithdrawalVerificationMode =
     workflow.withdrawalVerificationMode ?? "optional";
+  const mobilizerAuditCadence: MobilizerAuditCadence =
+    workflow.mobilizerAuditCadence ?? "weekly";
   const crossBranchAllowed = workflow.allowCrossBranchWithdrawals !== false;
   const activeModeMeta =
     VERIFICATION_OPTIONS.find((opt) => opt.value === verificationMode) ?? VERIFICATION_OPTIONS[0]!;
@@ -229,6 +259,10 @@ export function SettingsApprovalWorkflowsPage() {
             <div className="aw-summary-item">
               <span>Walk-in verification</span>
               <strong>{activeModeMeta.title}</strong>
+            </div>
+            <div className="aw-summary-item">
+              <span>Mobilizer field audits</span>
+              <strong>{mobilizerAuditCadence === "monthly" ? "Monthly (30d)" : "Weekly (7d)"}</strong>
             </div>
           </div>
 
@@ -350,6 +384,50 @@ export function SettingsApprovalWorkflowsPage() {
                   <span>Exempt — already approved in the withdrawal queue</span>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <section className="aw-panel">
+            <header className="aw-panel__head">
+              <div>
+                <p className="aw-panel__eyebrow">Field anti-fraud oversight</p>
+                <h3 className="aw-panel__title">Coordinator–mobilizer field audit prompt</h3>
+                <p className="aw-panel__hint muted">
+                  Automatically alert coordinators on their workspace when any mobilizer is due or
+                  overdue for a joint field audit so no mobilizer gets skipped or escapes passbook verification.
+                </p>
+              </div>
+            </header>
+            <div
+              className="aw-mode-grid"
+              role="radiogroup"
+              aria-label="Mobilizer field audit cadence"
+            >
+              {MOBILIZER_AUDIT_OPTIONS.map((option) => {
+                const selected = mobilizerAuditCadence === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`aw-mode-card${selected ? " is-selected" : ""}`}
+                    onClick={() =>
+                      setApprovalWorkflow({
+                        ...workflow,
+                        mobilizerAuditCadence: option.value
+                      })
+                    }
+                  >
+                    <span className="aw-mode-card__top">
+                      <span className="aw-mode-card__radio" aria-hidden />
+                      <strong>{option.title}</strong>
+                      <span className="aw-mode-card__badge">{option.badge}</span>
+                    </span>
+                    <span className="aw-mode-card__desc muted">{option.description}</span>
+                  </button>
+                );
+              })}
             </div>
           </section>
 

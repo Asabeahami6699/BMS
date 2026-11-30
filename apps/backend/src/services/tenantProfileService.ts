@@ -12,7 +12,8 @@ import { invalidateTenantHostCache } from "./tenantHostService.js";
 const PROFILE_COLUMNS_BASE = "id, name, phone, email, address, tax_id, logo_url, brand_color";
 const PROFILE_COLUMNS = `${PROFILE_COLUMNS_BASE}, font_size_step`;
 const PROFILE_COLUMNS_WITH_FEE = `${PROFILE_COLUMNS}, savings_opening_fee_ghs`;
-const PROFILE_COLUMNS_FULL = `${PROFILE_COLUMNS_WITH_FEE}, susu_loan_bridge_enabled`;
+const PROFILE_COLUMNS_WITH_BRIDGE = `${PROFILE_COLUMNS_WITH_FEE}, susu_loan_bridge_enabled`;
+const PROFILE_COLUMNS_FULL = `${PROFILE_COLUMNS_WITH_BRIDGE}, owner_alert_phone`;
 
 const memoryProfiles = new Map<string, CompanyProfile>();
 
@@ -52,6 +53,7 @@ function mapRow(tenantId: string, row: Record<string, unknown>, fallbackName?: s
     tenantId,
     name: optionalText(row.name) ?? fallbackName ?? tenantId,
     phone: optionalText(row.phone),
+    ownerAlertPhone: optionalText(row.owner_alert_phone),
     email: email && email.includes("@") ? email : undefined,
     address: optionalText(row.address),
     taxId: optionalText(row.tax_id),
@@ -89,6 +91,11 @@ export async function getCompanyProfile(tenantId: string): Promise<CompanyProfil
   const selected = await supabase.from("tenants").select(PROFILE_COLUMNS_FULL).eq("id", tenantId).maybeSingle();
   let data = selected.data as Record<string, unknown> | null;
   let error = selected.error;
+  if (error && /owner_alert_phone/i.test(error.message)) {
+    const retry = await supabase.from("tenants").select(PROFILE_COLUMNS_WITH_BRIDGE).eq("id", tenantId).maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
   if (error && /susu_loan_bridge_enabled/i.test(error.message)) {
     const retry = await supabase.from("tenants").select(PROFILE_COLUMNS_WITH_FEE).eq("id", tenantId).maybeSingle();
     data = retry.data;
@@ -118,7 +125,8 @@ export async function getCompanyProfile(tenantId: string): Promise<CompanyProfil
 
 export async function updateCompanyProfile(
   tenantId: string,
-  input: UpdateCompanyProfileInput
+  input: UpdateCompanyProfileInput,
+  options?: { allowOwnerAlertPhone?: boolean }
 ): Promise<CompanyProfile> {
   const parsedResult = updateCompanyProfileSchema.safeParse(input);
   if (!parsedResult.success) {
@@ -127,10 +135,16 @@ export async function updateCompanyProfile(
   const parsed = parsedResult.data;
   assertCompanyLogo(parsed.logoUrl);
   const current = await getCompanyProfile(tenantId);
+  const nextOwnerAlertPhone = options?.allowOwnerAlertPhone
+    ? parsed.ownerAlertPhone === null
+      ? undefined
+      : (parsed.ownerAlertPhone ?? current.ownerAlertPhone)
+    : current.ownerAlertPhone;
   const next = companyProfileSchema.parse({
     tenantId,
     name: parsed.name.trim(),
     phone: parsed.phone === null ? undefined : (parsed.phone ?? current.phone),
+    ownerAlertPhone: nextOwnerAlertPhone,
     email: parsed.email === null ? undefined : (parsed.email ?? current.email),
     address: parsed.address === null ? undefined : (parsed.address ?? current.address),
     taxId: parsed.taxId === null ? undefined : (parsed.taxId ?? current.taxId),
@@ -143,7 +157,7 @@ export async function updateCompanyProfile(
 
   const supabase = getSupabaseAdminClient();
   if (supabase) {
-    const profileUpdate = {
+    const profileUpdate: Record<string, unknown> = {
       name: next.name,
       phone: next.phone ?? null,
       email: next.email ?? null,
@@ -155,8 +169,23 @@ export async function updateCompanyProfile(
       savings_opening_fee_ghs: next.savingsOpeningFeeGhs,
       susu_loan_bridge_enabled: next.susuLoanBridgeEnabled
     };
+    if (options?.allowOwnerAlertPhone) {
+      profileUpdate.owner_alert_phone = next.ownerAlertPhone ?? null;
+    }
     let payload: Record<string, unknown> = { ...profileUpdate };
     let { error } = await supabase.from("tenants").update(payload).eq("id", tenantId);
+    if (error && /owner_alert_phone/i.test(error.message)) {
+      if (options?.allowOwnerAlertPhone && next.ownerAlertPhone) {
+        throw new Error(
+          "Owner alert phone storage is not ready. Apply migration 114_owner_alerts_and_mobilizer_audits.sql in Supabase, then save again."
+        );
+      }
+      const { owner_alert_phone: _ownerPhone, ...withoutOwnerPhone } = payload;
+      void _ownerPhone;
+      payload = withoutOwnerPhone;
+      const retry = await supabase.from("tenants").update(payload).eq("id", tenantId);
+      error = retry.error;
+    }
     if (error && /susu_loan_bridge_enabled/i.test(error.message)) {
       if (next.susuLoanBridgeEnabled) {
         throw new Error(
@@ -226,6 +255,53 @@ export function cacheSavingsOpeningFee(tenantId: string, amount: number): void {
 export async function getSavingsOpeningFeeGhs(tenantId: string): Promise<number> {
   const profile = await getCompanyProfile(tenantId);
   return savingsOpeningFeeFrom(profile.savingsOpeningFeeGhs);
+}
+
+/**
+ * Resolves the Super-Admin-locked owner alert phone for instant financial SMS notifications.
+ * Falls back to `tenants.phone` only if `owner_alert_phone` has not been set yet.
+ */
+export async function getTenantOwnerAlertTarget(tenantId: string): Promise<{
+  tenantName: string;
+  phone: string | null;
+  source: "owner_alert_phone" | "company_phone" | "none";
+}> {
+  const profile = await getCompanyProfile(tenantId);
+  if (profile.ownerAlertPhone?.trim()) {
+    return {
+      tenantName: profile.name,
+      phone: profile.ownerAlertPhone.trim(),
+      source: "owner_alert_phone"
+    };
+  }
+  if (profile.phone?.trim()) {
+    return {
+      tenantName: profile.name,
+      phone: profile.phone.trim(),
+      source: "company_phone"
+    };
+  }
+  return {
+    tenantName: profile.name,
+    phone: null,
+    source: "none"
+  };
+}
+
+/** Keeps the in-memory profile in step when platform onboarding sets an owner alert phone. */
+export function cacheOwnerAlertPhone(tenantId: string, name: string, ownerAlertPhone?: string): void {
+  const existing = memoryProfiles.get(tenantId);
+  const base =
+    existing ??
+    companyProfileSchema.parse({
+      tenantId,
+      name
+    });
+  memoryProfiles.set(tenantId, {
+    ...base,
+    name,
+    ownerAlertPhone: ownerAlertPhone?.trim() || undefined
+  });
 }
 
 /** Fast read of the Susu↔Loans bridge opt-in (default false). */

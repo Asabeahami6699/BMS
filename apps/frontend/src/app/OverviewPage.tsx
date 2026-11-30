@@ -17,6 +17,7 @@ import {
   usePerformanceStore
 } from "./stores/performanceStore";
 import { selectWithdrawalKpis, useWithdrawalsStore } from "./stores/withdrawalsStore";
+import { MobilizerAuditPrompt } from "../components/MobilizerAuditPrompt";
 import { useToast } from "../components/Toast";
 
 type Props = {
@@ -277,6 +278,11 @@ export function OverviewPage({
           {coordError}
         </p>
       ) : null}
+
+      <MobilizerAuditPrompt
+        enabled={hasSusu && (role === "coordinator" || role === "admin" || role === "auditor")}
+        branchId={branchFilter}
+      />
 
       <section className="kpi-grid overview-kpis" aria-label="Key metrics">
         {canApprove ? (

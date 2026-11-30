@@ -9,7 +9,29 @@ import { useBranchesStore } from "./stores/branchesStore";
 import { useAuditLogsStore } from "./stores/auditLogsStore";
 import { formatBranchLabel } from "./branchDisplay";
 
-type AuditRow = AuditLogRecord & { branchLabel: string };
+type AuditRow = AuditLogRecord & {
+  branchLabel: string;
+  actorDisplay: string;
+  ipDisplay: string;
+};
+
+function formatIpAddress(ip?: string): string {
+  if (!ip || !ip.trim()) return "—";
+  const cleaned = ip.trim().replace(/^::ffff:/i, "");
+  if (cleaned === "::1" || cleaned === "127.0.0.1" || cleaned === "0:0:0:0:0:0:0:1") {
+    return "127.0.0.1 (localhost)";
+  }
+  return cleaned;
+}
+
+function formatActorDisplay(row: AuditLogRecord): string {
+  const name = row.actorName?.trim();
+  const email = row.actorEmail?.trim();
+  if (name && email && name.toLowerCase() !== email.toLowerCase()) {
+    return `${name} (${email})`;
+  }
+  return name || email || row.actorUserId || "—";
+}
 
 function formatWhen(iso: string): string {
   try {
@@ -103,6 +125,7 @@ function buildSnapshotDiffRows(row: AuditRow): DiffRow[] {
 
 type AuditCategory =
   | "all"
+  | "security"
   | "withdrawals"
   | "reversals"
   | "till"
@@ -111,6 +134,7 @@ type AuditCategory =
 
 const AUDIT_CATEGORY_CHIPS: Array<{ id: AuditCategory; label: string }> = [
   { id: "all", label: "All events" },
+  { id: "security", label: "High-risk security" },
   { id: "withdrawals", label: "Withdrawals" },
   { id: "reversals", label: "Reversals" },
   { id: "till", label: "Till & Cash" },
@@ -118,8 +142,27 @@ const AUDIT_CATEGORY_CHIPS: Array<{ id: AuditCategory; label: string }> = [
   { id: "approvals", label: "Approvals" }
 ];
 
+function isHighRiskSecurityRow(row: AuditRow): boolean {
+  if (row.metadata && row.metadata.highRisk === true) {
+    return true;
+  }
+  const hay = `${row.action} ${row.path} ${row.entityType ?? ""}`.toLowerCase();
+  if (/owner drawing|capital entry|voided capital|commission.*capital|approval.*workflow|changed customer phone|changed staff role|role_permissions|role_assignment|deleted staff/.test(hay)) {
+    return true;
+  }
+  if (
+    row.entityType === "customer" &&
+    Array.isArray(row.changedFields) &&
+    row.changedFields.includes("phone")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function matchesAuditCategory(row: AuditRow, cat: AuditCategory): boolean {
   if (cat === "all") return true;
+  if (cat === "security") return isHighRiskSecurityRow(row);
   const hay = `${row.action} ${row.path} ${row.entityType ?? ""}`.toLowerCase();
   if (cat === "withdrawals") return /withdraw|payout|momo/.test(hay);
   if (cat === "reversals") return /revers/.test(hay);
@@ -150,9 +193,12 @@ function downloadAuditLogsCsv(rows: AuditRow[]): void {
     "Method",
     "Path",
     "Status",
+    "Actor Name",
+    "Actor Username / Email",
     "Actor Role",
     "Actor ID",
     "Branch",
+    "IP Address",
     "Entry SHA-256"
   ];
   const lines = [
@@ -170,9 +216,12 @@ function downloadAuditLogsCsv(rows: AuditRow[]): void {
         r.method,
         r.path,
         formatStatus(r.statusCode),
-        r.actorRole,
-        r.actorUserId,
+        r.actorName ?? "",
+        r.actorEmail ?? "",
+        r.actorRole ?? "",
+        r.actorUserId ?? "",
         r.branchLabel,
+        r.ipDisplay,
         r.entryHash ?? ""
       ]
         .map(escapeCsvCell)
@@ -240,7 +289,9 @@ export function AuditLogsPage() {
     () =>
       rows.map((row) => ({
         ...row,
-        branchLabel: formatBranchLabel(row.branchId, branches)
+        branchLabel: row.branchName || formatBranchLabel(row.branchId, branches),
+        actorDisplay: formatActorDisplay(row),
+        ipDisplay: formatIpAddress(row.ipAddress)
       })),
     [rows, branches]
   );
@@ -252,9 +303,13 @@ export function AuditLogsPage() {
 
   const filtered = filterRowsBySearch(categoryFiltered, search, [
     "action",
+    "actorDisplay",
+    "actorName",
+    "actorEmail",
     "actorRole",
     "actorUserId",
     "branchLabel",
+    "ipDisplay",
     "method",
     "path",
     "entityType",
@@ -410,12 +465,12 @@ export function AuditLogsPage() {
               label: "Actor",
               render: (row) => (
                 <div>
-                  <span>{row.actorRole ?? "—"}</span>
-                  {row.actorUserId ? (
-                    <small className="muted" style={{ display: "block" }}>
-                      {row.actorUserId}
-                    </small>
-                  ) : null}
+                  <strong>{row.actorName || row.actorEmail || row.actorUserId || "—"}</strong>
+                  <small className="muted" style={{ display: "block" }}>
+                    {[row.actorEmail && row.actorEmail !== row.actorName ? row.actorEmail : null, row.actorRole]
+                      .filter(Boolean)
+                      .join(" · ") || "—"}
+                  </small>
                 </div>
               )
             },
@@ -427,6 +482,11 @@ export function AuditLogsPage() {
                   <strong>{row.action}</strong>
                   {row.entityType || (row.changedFields && row.changedFields.length > 0) ? (
                     <div className="audit-activity-cell__badges">
+                      {isHighRiskSecurityRow(row) ? (
+                        <span className="audit-meta-pill audit-meta-pill--security">
+                          High-risk
+                        </span>
+                      ) : null}
                       {row.entityType ? (
                         <span className="audit-meta-pill">
                           {formatEntityLabel(row.entityType)}
@@ -513,7 +573,17 @@ export function AuditLogsPage() {
               </div>
               <div>
                 <dt>Actor user</dt>
-                <dd className="audit-log-detail__mono">{selected.actorUserId ?? "—"}</dd>
+                <dd>
+                  <strong>{selected.actorName || selected.actorEmail || selected.actorUserId || "—"}</strong>
+                  {selected.actorEmail && selected.actorEmail !== selected.actorName ? (
+                    <div className="muted">{selected.actorEmail}</div>
+                  ) : null}
+                  {selected.actorUserId ? (
+                    <div className="audit-log-detail__mono muted" style={{ fontSize: "0.78rem" }}>
+                      ID: {selected.actorUserId}
+                    </div>
+                  ) : null}
+                </dd>
               </div>
               <div>
                 <dt>Branch</dt>
@@ -527,7 +597,7 @@ export function AuditLogsPage() {
               </div>
               <div>
                 <dt>IP address</dt>
-                <dd className="audit-log-detail__mono">{selected.ipAddress ?? "—"}</dd>
+                <dd className="audit-log-detail__mono">{selected.ipDisplay}</dd>
               </div>
               <div>
                 <dt>Log ID</dt>
