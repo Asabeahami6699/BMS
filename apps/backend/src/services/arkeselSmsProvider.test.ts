@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as envModule from "../config/env.js";
+import * as supabaseClientModule from "../config/supabaseClient.js";
 import {
   ArkeselSmsError,
   fetchArkeselDeliveryReports,
@@ -7,6 +8,7 @@ import {
   sendArkeselSms
 } from "./arkeselSmsProvider.js";
 import { sendTestCustomerSms } from "./customerSmsService.js";
+import { retryMessageLogItem } from "./messageLogService.js";
 import * as tenantSmsSettingsService from "./tenantSmsSettingsService.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -185,5 +187,105 @@ describe("Arkesel v1 fallback, circuit breaker, delivery verification & sendTest
         subscribedAddons: ["sms_notifications"]
       })
     ).rejects.toThrow(/Insufficient SMS balance/i);
+  });
+
+  it("retryMessageLogItem resends a failed SMS and updates sms_outbox to sent", async () => {
+    vi.spyOn(tenantSmsSettingsService, "getTenantSmsSettings").mockResolvedValue({
+      tenantId: "tenant-test-1",
+      enabled: true,
+      notifyDeposit: true,
+      notifyWithdrawal: true,
+      notifyDailySusu: true,
+      smsChargesEnabled: false,
+      smsChargeAmountGhs: 0,
+      senderId: "Evans Susu"
+    });
+
+    const updates: Array<Record<string, unknown>> = [];
+    const mockSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  id: "row-failed-1",
+                  phone: "233248031924",
+                  message_body: "EVANS SUSU ENT: Patricia Taabodong, your account has been created.",
+                  status: "failed"
+                },
+                error: null
+              })
+            })
+          })
+        }),
+        update: (payload: Record<string, unknown>) => {
+          updates.push(payload);
+          return {
+            eq: () => ({
+              eq: async () => ({ error: null })
+            })
+          };
+        }
+      })
+    };
+    vi.spyOn(supabaseClientModule, "getSupabaseAdminClient").mockReturnValue(
+      mockSupabase as unknown as ReturnType<typeof supabaseClientModule.getSupabaseAdminClient>
+    );
+
+    vi.spyOn(envModule, "getArkeselSmsConfig").mockReturnValue({
+      apiKey: "test-arkesel-key",
+      senderId: "Evans Susu",
+      baseUrl: "https://sms.arkesel.com",
+      apiMode: "v1"
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      expect(url).toContain("/sms/api?");
+      expect(url).toContain("to=233248031924");
+      return jsonResponse({ code: "ok", message: "Successfully Sent" });
+    });
+
+    const res = await retryMessageLogItem("tenant-test-1", "sms:row-failed-1", [
+      "sms_notifications"
+    ]);
+
+    expect(res.status).toBe("sent");
+    expect(res.transport).toBe("v1");
+    expect(res.recipient).toBe("233248031924");
+    expect(updates).toHaveLength(1);
+    expect(updates[0].status).toBe("sent");
+    expect(updates[0].error_message).toBeNull();
+    expect(typeof updates[0].sent_at).toBe("string");
+  });
+
+  it("retryMessageLogItem rejects retrying a message that is already sent", async () => {
+    const mockSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  id: "row-sent-1",
+                  phone: "233248031924",
+                  message_body: "Already sent",
+                  status: "sent"
+                },
+                error: null
+              })
+            })
+          })
+        })
+      })
+    };
+    vi.spyOn(supabaseClientModule, "getSupabaseAdminClient").mockReturnValue(
+      mockSupabase as unknown as ReturnType<typeof supabaseClientModule.getSupabaseAdminClient>
+    );
+
+    await expect(
+      retryMessageLogItem("tenant-test-1", "sms:row-sent-1", ["sms_notifications"])
+    ).rejects.toThrow(/Only failed messages can be retried/i);
   });
 });

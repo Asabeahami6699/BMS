@@ -100,13 +100,17 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
     logLoading,
     logItems,
     logReady,
+    retryingMessageIds,
+    retryingAllFailed,
     hydrateSection,
     startLiveSync,
     stopLiveSync,
     setNotificationsChannels,
     setSmsSettings,
     saveSmsSettings,
-    refreshMessageLog
+    refreshMessageLog,
+    retryMessageLogItem,
+    retryAllFailedMessages
   } = useSettingsWorkspaceStore(
     useShallow((s) => ({
       loading: s.section.notifications.loading,
@@ -118,13 +122,17 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
       logLoading: s.messageLogLoading,
       logItems: s.messageLogItems,
       logReady: s.messageLogReady,
+      retryingMessageIds: s.retryingMessageIds,
+      retryingAllFailed: s.retryingAllFailed,
       hydrateSection: s.hydrateSection,
       startLiveSync: s.startLiveSync,
       stopLiveSync: s.stopLiveSync,
       setNotificationsChannels: s.setNotificationsChannels,
       setSmsSettings: s.setSmsSettings,
       saveSmsSettings: s.saveSmsSettings,
-      refreshMessageLog: s.refreshMessageLog
+      refreshMessageLog: s.refreshMessageLog,
+      retryMessageLogItem: s.retryMessageLogItem,
+      retryAllFailedMessages: s.retryAllFailedMessages
     }))
   );
 
@@ -204,8 +212,37 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
     }
   }
 
+  async function handleRetryItem(item: MessageLogItem) {
+    try {
+      const result = await retryMessageLogItem(item.id);
+      const via = result.transport === "v1" ? " (via Arkesel v1 fallback)" : "";
+      showToast(`Resent ${item.channel.toUpperCase()} to ${result.recipient}${via}`, "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Retry failed", "error");
+    }
+  }
+
+  async function handleRetryAllFailed() {
+    try {
+      const summary = await retryAllFailedMessages();
+      if (summary.attempted === 0) {
+        showToast("No failed messages to retry", "info");
+      } else if (summary.failed === 0) {
+        showToast(`Resent ${summary.succeeded} failed message${summary.succeeded === 1 ? "" : "s"}`, "success");
+      } else {
+        showToast(
+          `Retried ${summary.attempted}: ${summary.succeeded} sent, ${summary.failed} still failed`,
+          summary.succeeded > 0 ? "info" : "error"
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to retry messages", "error");
+    }
+  }
+
   const smsLoading = hasSms && loading && lastFetchedAt == null;
   const smsSettings = settings ? withSmsChargeDefaults(settings) : null;
+  const failedCount = logItems.filter((item) => item.status === "failed").length;
 
   return (
     <article className="card">
@@ -391,14 +428,26 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                 rejected by the carrier are automatically marked Failed with the reason.
               </p>
             </div>
-            <button
-              type="button"
-              className="button secondary"
-              disabled={logLoading}
-              onClick={() => void refreshMessageLog()}
-            >
-              {logLoading ? "Refreshing…" : "Refresh"}
-            </button>
+            <div className="message-log__actions">
+              {failedCount > 0 ? (
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={retryingAllFailed || logLoading}
+                  onClick={() => void handleRetryAllFailed()}
+                >
+                  {retryingAllFailed ? "Retrying failed…" : `Retry failed (${failedCount})`}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="button secondary"
+                disabled={logLoading || retryingAllFailed}
+                onClick={() => void refreshMessageLog()}
+              >
+                {logLoading ? "Refreshing…" : "Refresh"}
+              </button>
+            </div>
           </div>
 
           {logLoading && logItems.length === 0 ? (
@@ -424,20 +473,38 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {logItems.map((item) => (
-                    <tr key={item.id}>
-                      <td>{formatWhen(item.createdAt)}</td>
-                      <td>{item.channel === "sms" ? "SMS" : "Email"}</td>
-                      <td>{eventLabel(item.eventType)}</td>
-                      <td>{item.customerName || "—"}</td>
-                      <td>{item.recipient}</td>
-                      <td>
-                        <span className={statusClass(item.status)}>{statusLabel(item)}</span>
-                        {item.errorMessage ? <p className="message-log__error">{item.errorMessage}</p> : null}
-                      </td>
-                      <td className="message-log__preview">{item.preview || "—"}</td>
-                    </tr>
-                  ))}
+                  {logItems.map((item) => {
+                    const canRetry =
+                      item.status === "failed" ||
+                      (item.channel === "email" && item.status === "logged");
+                    const isRetrying = retryingAllFailed || retryingMessageIds.includes(item.id);
+                    return (
+                      <tr key={item.id}>
+                        <td>{formatWhen(item.createdAt)}</td>
+                        <td>{item.channel === "sms" ? "SMS" : "Email"}</td>
+                        <td>{eventLabel(item.eventType)}</td>
+                        <td>{item.customerName || "—"}</td>
+                        <td>{item.recipient}</td>
+                        <td>
+                          <div className="message-log__status-row">
+                            <span className={statusClass(item.status)}>{statusLabel(item)}</span>
+                            {canRetry ? (
+                              <button
+                                type="button"
+                                className="button secondary message-log__retry-btn"
+                                disabled={isRetrying}
+                                onClick={() => void handleRetryItem(item)}
+                              >
+                                {isRetrying ? "Retrying…" : "Retry"}
+                              </button>
+                            ) : null}
+                          </div>
+                          {item.errorMessage ? <p className="message-log__error">{item.errorMessage}</p> : null}
+                        </td>
+                        <td className="message-log__preview">{item.preview || "—"}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

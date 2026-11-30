@@ -1,9 +1,15 @@
 import { hasTenantAddon, type TenantAddon } from "@bms/shared";
+import { hasArkeselSmsConfig } from "../config/env.js";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import {
   fetchArkeselDeliveryReports,
-  type ArkeselDeliveryReportEntry
+  sendArkeselSms,
+  type ArkeselDeliveryReportEntry,
+  type ArkeselTransport
 } from "./arkeselSmsProvider.js";
+import { sendPlatformEmail } from "./emailProvider.js";
+import { getTenantEmailSettings } from "./tenantEmailSettingsService.js";
+import { getTenantSmsSettings } from "./tenantSmsSettingsService.js";
 
 export type MessageLogItem = {
   id: string;
@@ -18,7 +24,24 @@ export type MessageLogItem = {
   createdAt: string;
 };
 
+export type RetryMessageResult = {
+  id: string;
+  channel: "sms" | "email";
+  recipient: string;
+  status: "sent" | "logged";
+  transport?: ArkeselTransport;
+  messageId?: string;
+};
+
+export type RetryAllFailedResult = {
+  attempted: number;
+  succeeded: number;
+  failed: number;
+  errors: Array<{ id: string; recipient: string; error: string }>;
+};
+
 const LIMIT = 40;
+const BULK_RETRY_LIMIT = 20;
 /** Only mark a missing v2 message as dropped once it is at least 45s old (avoid in-flight races). */
 const MIN_AGE_FOR_MISSING_MS = 45_000;
 
@@ -41,6 +64,19 @@ function asStatus(value: unknown): MessageLogItem["status"] {
   return "pending";
 }
 
+function parseCompositeId(itemId: string): { channel: "sms" | "email"; rowId: string } | null {
+  const trimmed = itemId.trim();
+  if (trimmed.startsWith("sms:")) {
+    const rowId = trimmed.slice(4).trim();
+    return rowId ? { channel: "sms", rowId } : null;
+  }
+  if (trimmed.startsWith("email:")) {
+    const rowId = trimmed.slice(6).trim();
+    return rowId ? { channel: "email", rowId } : null;
+  }
+  return null;
+}
+
 type RawRow = Record<string, unknown>;
 
 async function readOutbox(
@@ -55,7 +91,7 @@ async function readOutbox(
     const result = await supabase
       .from("sms_outbox")
       .select(
-        "id, customer_id, event_type, phone, message_body, status, error_message, provider_message_id, created_at"
+        "id, customer_id, event_type, phone, message_body, status, error_message, provider_message_id, created_at, sent_at"
       )
       .eq("tenant_id", tenantId)
       .order("created_at", { ascending: false })
@@ -65,7 +101,7 @@ async function readOutbox(
   const result = await supabase
     .from("email_outbox")
     .select(
-      "id, customer_id, event_type, to_email, subject, message_body, status, error_message, created_at"
+      "id, customer_id, event_type, to_email, subject, message_body, status, error_message, created_at, sent_at"
     )
     .eq("tenant_id", tenantId)
     .order("created_at", { ascending: false })
@@ -154,8 +190,15 @@ async function reconcileSmsDeliveryStatus(
     const report = reports.get(providerId);
     if (!report) continue;
 
-    const createdMs = typeof row.created_at === "string" ? Date.parse(row.created_at) : NaN;
-    const ageMs = Number.isFinite(createdMs) ? now - createdMs : MIN_AGE_FOR_MISSING_MS;
+    // Prefer sent_at (which updates on retry) over created_at so freshly retried messages aren't prematurely marked missing.
+    const refIso =
+      typeof row.sent_at === "string" && row.sent_at
+        ? row.sent_at
+        : typeof row.created_at === "string"
+          ? row.created_at
+          : "";
+    const sentMs = refIso ? Date.parse(refIso) : NaN;
+    const ageMs = Number.isFinite(sentMs) ? now - sentMs : MIN_AGE_FOR_MISSING_MS;
 
     const shouldMarkFailed =
       report.state === "failed" ||
@@ -286,5 +329,257 @@ export async function listMessageLog(
   return {
     items,
     storageReady: (wantSms ? sms.ready : true) && (wantEmail ? email.ready : true)
+  };
+}
+
+/**
+ * Resends a single failed SMS or email outbox record and updates the outbox row in place.
+ */
+export async function retryMessageLogItem(
+  tenantId: string,
+  itemId: string,
+  addons: TenantAddon[] | undefined
+): Promise<RetryMessageResult> {
+  const parsed = parseCompositeId(itemId);
+  if (!parsed) {
+    throw new Error("Invalid message ID");
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    throw new Error("Message storage is not configured on this server");
+  }
+
+  if (parsed.channel === "sms") {
+    if (!hasTenantAddon(addons, "sms_notifications")) {
+      throw new Error("SMS notifications add-on is not active on this subscription");
+    }
+    if (!hasArkeselSmsConfig()) {
+      throw new Error("Arkesel SMS is not configured on the server");
+    }
+
+    const { data, error } = await supabase
+      .from("sms_outbox")
+      .select("id, phone, message_body, status")
+      .eq("tenant_id", tenantId)
+      .eq("id", parsed.rowId)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Could not load SMS record: ${error.message}`);
+    }
+    if (!data) {
+      throw new Error("Message not found");
+    }
+    if (data.status !== "failed") {
+      throw new Error("Only failed messages can be retried");
+    }
+
+    const phone = String(data.phone ?? "").trim();
+    const body = String(data.message_body ?? "").trim();
+    if (!phone || !body) {
+      throw new Error("SMS record is missing recipient phone or message body");
+    }
+
+    const settings = await getTenantSmsSettings(tenantId);
+    try {
+      const result = await sendArkeselSms({
+        to: phone,
+        content: body,
+        from: settings.senderId
+      });
+
+      const { error: updateError } = await supabase
+        .from("sms_outbox")
+        .update({
+          status: "sent",
+          provider_message_id: result.messageId ?? null,
+          error_message: null,
+          sent_at: new Date().toISOString()
+        })
+        .eq("tenant_id", tenantId)
+        .eq("id", parsed.rowId);
+
+      if (updateError) {
+        console.warn("[sms] retry succeeded but outbox update failed:", updateError.message);
+      }
+
+      return {
+        id: `sms:${parsed.rowId}`,
+        channel: "sms",
+        recipient: phone,
+        status: "sent",
+        transport: result.transport,
+        messageId: result.messageId
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "SMS retry failed";
+      await supabase
+        .from("sms_outbox")
+        .update({
+          status: "failed",
+          error_message: message
+        })
+        .eq("tenant_id", tenantId)
+        .eq("id", parsed.rowId);
+      throw new Error(message);
+    }
+  }
+
+  // Email retry
+  if (!hasTenantAddon(addons, "email_notifications")) {
+    throw new Error("Email notifications add-on is not active on this subscription");
+  }
+
+  const { data, error } = await supabase
+    .from("email_outbox")
+    .select("id, to_email, subject, message_body, status")
+    .eq("tenant_id", tenantId)
+    .eq("id", parsed.rowId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Could not load email record: ${error.message}`);
+  }
+  if (!data) {
+    throw new Error("Message not found");
+  }
+  if (data.status !== "failed" && data.status !== "logged") {
+    throw new Error("Only failed or undelivered messages can be retried");
+  }
+
+  const toEmail = String(data.to_email ?? "").trim();
+  const subject = String(data.subject ?? "").trim();
+  const body = String(data.message_body ?? "").trim();
+  if (!toEmail || !body) {
+    throw new Error("Email record is missing recipient address or message body");
+  }
+
+  const settings = await getTenantEmailSettings(tenantId);
+  try {
+    const result = await sendPlatformEmail({
+      to: toEmail,
+      subject: subject || "Account Notification",
+      text: body,
+      fromName: settings.fromName,
+      replyTo: settings.replyToEmail
+    });
+
+    const nextStatus: "sent" | "logged" = result.mode === "console" ? "logged" : "sent";
+    const { error: updateError } = await supabase
+      .from("email_outbox")
+      .update({
+        status: nextStatus,
+        error_message: null,
+        sent_at: new Date().toISOString()
+      })
+      .eq("tenant_id", tenantId)
+      .eq("id", parsed.rowId);
+
+    if (updateError) {
+      console.warn("[email] retry succeeded but outbox update failed:", updateError.message);
+    }
+
+    return {
+      id: `email:${parsed.rowId}`,
+      channel: "email",
+      recipient: toEmail,
+      status: nextStatus
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Email retry failed";
+    await supabase
+      .from("email_outbox")
+      .update({
+        status: "failed",
+        error_message: message
+      })
+      .eq("tenant_id", tenantId)
+      .eq("id", parsed.rowId);
+    throw new Error(message);
+  }
+}
+
+/**
+ * Retries up to 20 most recent failed messages for the tenant across enabled channels.
+ */
+export async function retryAllFailedMessages(
+  tenantId: string,
+  addons: TenantAddon[] | undefined
+): Promise<RetryAllFailedResult> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    throw new Error("Message storage is not configured on this server");
+  }
+
+  const wantSms = hasTenantAddon(addons, "sms_notifications");
+  const wantEmail = hasTenantAddon(addons, "email_notifications");
+  const targets: Array<{ id: string; recipient: string; createdAt: string }> = [];
+
+  if (wantSms) {
+    const { data } = await supabase
+      .from("sms_outbox")
+      .select("id, phone, created_at")
+      .eq("tenant_id", tenantId)
+      .eq("status", "failed")
+      .order("created_at", { ascending: false })
+      .limit(BULK_RETRY_LIMIT);
+    for (const row of (data ?? []) as RawRow[]) {
+      if (typeof row.id === "string") {
+        targets.push({
+          id: `sms:${row.id}`,
+          recipient: String(row.phone ?? "").trim() || "—",
+          createdAt: String(row.created_at ?? "")
+        });
+      }
+    }
+  }
+
+  if (wantEmail) {
+    const { data } = await supabase
+      .from("email_outbox")
+      .select("id, to_email, created_at")
+      .eq("tenant_id", tenantId)
+      .eq("status", "failed")
+      .order("created_at", { ascending: false })
+      .limit(BULK_RETRY_LIMIT);
+    for (const row of (data ?? []) as RawRow[]) {
+      if (typeof row.id === "string") {
+        targets.push({
+          id: `email:${row.id}`,
+          recipient: String(row.to_email ?? "").trim() || "—",
+          createdAt: String(row.created_at ?? "")
+        });
+      }
+    }
+  }
+
+  const batch = targets
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, BULK_RETRY_LIMIT);
+
+  let succeeded = 0;
+  let failed = 0;
+  const errors: Array<{ id: string; recipient: string; error: string }> = [];
+
+  for (const target of batch) {
+    try {
+      await retryMessageLogItem(tenantId, target.id, addons);
+      succeeded += 1;
+    } catch (err) {
+      failed += 1;
+      errors.push({
+        id: target.id,
+        recipient: target.recipient,
+        error: err instanceof Error ? err.message : "Retry failed"
+      });
+    }
+  }
+
+  return {
+    attempted: batch.length,
+    succeeded,
+    failed,
+    errors
   };
 }

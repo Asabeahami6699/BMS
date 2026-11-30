@@ -1621,6 +1621,42 @@ export async function getMessageLog(): Promise<{ items: MessageLogItem[]; storag
   );
 }
 
+export type RetryMessageResult = {
+  id: string;
+  channel: "sms" | "email";
+  recipient: string;
+  status: "sent" | "logged";
+  transport?: "v1" | "v2";
+  messageId?: string;
+};
+
+export type RetryAllFailedResult = {
+  attempted: number;
+  succeeded: number;
+  failed: number;
+  errors: Array<{ id: string; recipient: string; error: string }>;
+};
+
+export async function retryMessageLogItem(id: string): Promise<RetryMessageResult> {
+  return fetchJson<RetryMessageResult>(
+    `${API_BASE_URL}/api/v1/tenant/notifications/log/${encodeURIComponent(id)}/retry`,
+    {
+      method: "POST",
+      headers: authHeaders()
+    }
+  );
+}
+
+export async function retryAllFailedMessages(): Promise<RetryAllFailedResult> {
+  return fetchJson<RetryAllFailedResult>(
+    `${API_BASE_URL}/api/v1/tenant/notifications/log/retry-failed`,
+    {
+      method: "POST",
+      headers: authHeaders()
+    }
+  );
+}
+
 export async function sendTenantTestSms(body: {
   phone: string;
   message?: string;

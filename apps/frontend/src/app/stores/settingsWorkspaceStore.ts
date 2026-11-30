@@ -5,7 +5,13 @@ import {
   type ApprovalWorkflow,
   type RegistrationFormSetup
 } from "@bms/shared";
-import type { CompanyProfile, MessageLogItem, TenantSmsSettings } from "../api";
+import type {
+  CompanyProfile,
+  MessageLogItem,
+  RetryAllFailedResult,
+  RetryMessageResult,
+  TenantSmsSettings
+} from "../api";
 import {
   getApprovalWorkflow,
   getCompanyProfile,
@@ -14,6 +20,8 @@ import {
   getSmsPlatformStatus,
   getTenantId,
   getTenantSmsSettings,
+  retryAllFailedMessages as retryAllFailedMessagesApi,
+  retryMessageLogItem as retryMessageLogItemApi,
   updateApprovalWorkflow,
   updateCompanyProfile,
   updateRegistrationFormSetup,
@@ -57,6 +65,8 @@ type SettingsWorkspaceState = {
   messageLogItems: MessageLogItem[];
   messageLogReady: boolean;
   messageLogLoading: boolean;
+  retryingMessageIds: string[];
+  retryingAllFailed: boolean;
   notificationsChannels: NotificationsChannels | null;
 
   section: Record<SettingsWorkspaceSection, SectionStatus>;
@@ -72,6 +82,8 @@ type SettingsWorkspaceState = {
   refreshSectionSilent: (section: SettingsWorkspaceSection) => Promise<void>;
   setNotificationsChannels: (channels: NotificationsChannels) => void;
   refreshMessageLog: () => Promise<void>;
+  retryMessageLogItem: (id: string) => Promise<RetryMessageResult>;
+  retryAllFailedMessages: () => Promise<RetryAllFailedResult>;
 
   setApprovalWorkflow: (workflow: ApprovalWorkflow) => void;
   saveApprovalWorkflow: (workflow: ApprovalWorkflow) => Promise<ApprovalWorkflow>;
@@ -143,7 +155,7 @@ const LIVE_TABLES: Partial<Record<SettingsWorkspaceSection, string[]>> = {
   approvalWorkflow: ["tenant_approval_workflow"],
   companyProfile: ["tenants"],
   formSetup: ["tenant_registration_form_setup"],
-  notifications: ["tenant_sms_settings", "message_outbox"]
+  notifications: ["tenant_sms_settings", "sms_outbox", "email_outbox"]
 };
 
 export const useSettingsWorkspaceStore = create<SettingsWorkspaceState>((set, get) => ({
@@ -158,6 +170,8 @@ export const useSettingsWorkspaceStore = create<SettingsWorkspaceState>((set, ge
   messageLogItems: [],
   messageLogReady: true,
   messageLogLoading: false,
+  retryingMessageIds: [],
+  retryingAllFailed: false,
   notificationsChannels: null,
 
   section: {
@@ -410,6 +424,37 @@ export const useSettingsWorkspaceStore = create<SettingsWorkspaceState>((set, ge
       });
     } catch {
       set({ messageLogLoading: false });
+    }
+  },
+
+  retryMessageLogItem: async (id) => {
+    set((state) => ({
+      retryingMessageIds: state.retryingMessageIds.includes(id)
+        ? state.retryingMessageIds
+        : [...state.retryingMessageIds, id]
+    }));
+    try {
+      const result = await retryMessageLogItemApi(id);
+      await get().refreshMessageLog();
+      return result;
+    } catch (error) {
+      await get().refreshMessageLog();
+      throw error;
+    } finally {
+      set((state) => ({
+        retryingMessageIds: state.retryingMessageIds.filter((item) => item !== id)
+      }));
+    }
+  },
+
+  retryAllFailedMessages: async () => {
+    set({ retryingAllFailed: true });
+    try {
+      const summary = await retryAllFailedMessagesApi();
+      await get().refreshMessageLog();
+      return summary;
+    } finally {
+      set({ retryingAllFailed: false });
     }
   },
 
