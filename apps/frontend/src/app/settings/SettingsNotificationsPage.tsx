@@ -19,6 +19,7 @@ const EVENT_LABELS: Record<string, string> = {
   withdrawal: "Withdrawal debited",
   daily_susu: "Daily susu",
   account_opened: "Account opened",
+  owner_alert: "Owner security alert",
   test: "Test"
 };
 
@@ -26,14 +27,23 @@ function eventLabel(eventType: string): string {
   return EVENT_LABELS[eventType] ?? eventType;
 }
 
-function statusLabel(status: MessageLogItem["status"]): string {
-  if (status === "sent") {
+function statusLabel(item: MessageLogItem): string {
+  if (item.status === "sent") {
+    if (item.deliveryStatus === "delivered") {
+      return "Delivered";
+    }
+    if (item.deliveryStatus === "sent_v1") {
+      return "Sent (v1)";
+    }
+    if (item.deliveryStatus === "submitted") {
+      return "Submitted";
+    }
     return "Sent";
   }
-  if (status === "failed") {
+  if (item.status === "failed") {
     return "Failed";
   }
-  if (status === "logged") {
+  if (item.status === "logged") {
     return "Not delivered";
   }
   return "Waiting";
@@ -183,10 +193,12 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
     setTesting(true);
     try {
       const result = await sendTenantTestSms({ phone: testPhone.trim() });
-      showToast(`Test SMS sent to ${result.phone}`, "success");
+      const via = result.transport === "v1" ? " (via Arkesel v1 fallback)" : "";
+      showToast(`Test SMS sent to ${result.phone}${via}`, "success");
       await refreshMessageLog();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Test SMS failed", "error");
+      await refreshMessageLog();
     } finally {
       setTesting(false);
     }
@@ -375,8 +387,8 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
             <div>
               <h3>Message log</h3>
               <p className="muted">
-                Recent customer SMS and email. Sent means the provider accepted the message. It does not confirm the
-                phone received it. Failed shows why it did not go out.
+                Recent customer SMS and email. Delivery status is verified live against Arkesel — messages dropped or
+                rejected by the carrier are automatically marked Failed with the reason.
               </p>
             </div>
             <button
@@ -420,7 +432,7 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                       <td>{item.customerName || "—"}</td>
                       <td>{item.recipient}</td>
                       <td>
-                        <span className={statusClass(item.status)}>{statusLabel(item.status)}</span>
+                        <span className={statusClass(item.status)}>{statusLabel(item)}</span>
                         {item.errorMessage ? <p className="message-log__error">{item.errorMessage}</p> : null}
                       </td>
                       <td className="message-log__preview">{item.preview || "—"}</td>

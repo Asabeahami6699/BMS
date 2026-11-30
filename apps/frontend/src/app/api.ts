@@ -1608,6 +1608,7 @@ export type MessageLogItem = {
   recipient: string;
   customerName?: string;
   status: "pending" | "sent" | "failed" | "logged";
+  deliveryStatus?: "delivered" | "submitted" | "sent_v1";
   errorMessage?: string;
   preview: string;
   createdAt: string;
@@ -1623,15 +1624,24 @@ export async function getMessageLog(): Promise<{ items: MessageLogItem[]; storag
 export async function sendTenantTestSms(body: {
   phone: string;
   message?: string;
-}): Promise<{ sent: boolean; phone: string; message: string }> {
-  return fetchJson<{ sent: boolean; phone: string; message: string }>(
-    `${API_BASE_URL}/api/v1/tenant/sms-settings/test`,
-    {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify(body)
-    }
-  );
+}): Promise<{
+  sent: boolean;
+  phone: string;
+  message: string;
+  transport?: "v1" | "v2";
+  messageId?: string;
+}> {
+  return fetchJson<{
+    sent: boolean;
+    phone: string;
+    message: string;
+    transport?: "v1" | "v2";
+    messageId?: string;
+  }>(`${API_BASE_URL}/api/v1/tenant/sms-settings/test`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(body)
+  });
 }
 
 export async function getAccountNumberPolicy(): Promise<AccountNumberPolicy> {

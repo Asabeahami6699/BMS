@@ -1,0 +1,189 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as envModule from "../config/env.js";
+import {
+  ArkeselSmsError,
+  fetchArkeselDeliveryReports,
+  resetArkeselCircuitBreakerForTests,
+  sendArkeselSms
+} from "./arkeselSmsProvider.js";
+import { sendTestCustomerSms } from "./customerSmsService.js";
+import * as tenantSmsSettingsService from "./tenantSmsSettingsService.js";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" }
+  });
+}
+
+describe("Arkesel v1 fallback, circuit breaker, delivery verification & sendTestCustomerSms", () => {
+  beforeEach(() => {
+    resetArkeselCircuitBreakerForTests();
+    vi.spyOn(envModule, "hasArkeselSmsConfig").mockReturnValue(true);
+    vi.spyOn(envModule, "getArkeselSmsConfig").mockReturnValue({
+      apiKey: "test-arkesel-key",
+      senderId: "Evans Susu",
+      baseUrl: "https://sms.arkesel.com",
+      apiMode: "auto"
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetArkeselCircuitBreakerForTests();
+  });
+
+  it("falls back to Arkesel v1 when v2 silently drops a message (404 No record found) and activates circuit breaker", async () => {
+    const calls: string[] = [];
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+
+      if (url.endsWith("/api/v2/sms/send")) {
+        return jsonResponse({
+          status: "success",
+          data: [{ recipient: "233545276368", id: "dropped-uuid-1" }]
+        });
+      }
+      if (url.includes("/api/v2/sms/dropped-uuid-1")) {
+        return jsonResponse({ status: "error", message: "No record found." }, 404);
+      }
+      if (url.includes("/sms/api?")) {
+        expect(url).toContain("action=send-sms");
+        expect(url).toContain("to=233545276368");
+        expect(url).toContain("from=Evans+Susu");
+        return jsonResponse({ code: "ok", message: "Successfully Sent" });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const first = await sendArkeselSms({
+      to: "+233545276368",
+      content: "Test alert",
+      from: "Evans Susu",
+      verifyDelayMs: 0
+    });
+
+    expect(first.transport).toBe("v1");
+    expect(first.messageId?.startsWith("v1:")).toBe(true);
+    expect(first.fallbackReason).toContain("dropped-uuid-1");
+    expect(calls).toHaveLength(3);
+
+    // Next call within 10 min must bypass v2 completely and go straight to v1
+    const second = await sendArkeselSms({
+      to: "0545276368",
+      content: "Second alert",
+      from: "Evans Susu",
+      verifyDelayMs: 0
+    });
+    expect(second.transport).toBe("v1");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(calls[3]).toContain("/sms/api?");
+  });
+
+  it("stays on v2 when Arkesel v2 confirms message existence", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v2/sms/send")) {
+        return jsonResponse({
+          status: "success",
+          data: [{ recipient: "233545276368", id: "good-uuid-1" }]
+        });
+      }
+      if (url.includes("/api/v2/sms/good-uuid-1")) {
+        return jsonResponse({
+          status: "success",
+          data: { ID: "good-uuid-1", status: "DELIVERED" }
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const result = await sendArkeselSms({
+      to: "+233545276368",
+      content: "Delivered via v2",
+      from: "Evans Susu",
+      verifyDelayMs: 0
+    });
+
+    expect(result.transport).toBe("v2");
+    expect(result.verified).toBe(true);
+    expect(result.messageId).toBe("good-uuid-1");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not fall back to v1 on permanent sender/balance errors", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({ status: "error", message: "You are not allowed to use this sender ID" }, 403)
+    );
+
+    await expect(
+      sendArkeselSms({
+        to: "+233545276368",
+        content: "Bad sender",
+        from: "BadSender",
+        verifyDelayMs: 0
+      })
+    ).rejects.toThrow(ArkeselSmsError);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("classifies delivered, failed, submitted, and dropped (missing) SMS via fetchArkeselDeliveryReports", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { msg_ids?: string[] };
+      // Ensure synthetic v1 IDs are never sent to v2 message-reports
+      expect(body.msg_ids).not.toContain("v1:synthetic-1");
+      return jsonResponse({
+        status: "success",
+        data: {
+          "id-delivered": { status: "success", message_status: "DELIVERED" },
+          "id-failed": { status: "success", message_status: "NOT_DELIVERED" },
+          "id-submitted": { status: "success", message_status: "SUBMITTED" },
+          "id-dropped": { status: "error", response: "message does not exist" }
+        }
+      });
+    });
+
+    const reports = await fetchArkeselDeliveryReports([
+      "id-delivered",
+      "id-failed",
+      "id-submitted",
+      "id-dropped",
+      "v1:synthetic-1"
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(reports.get("id-delivered")?.state).toBe("delivered");
+    expect(reports.get("id-failed")?.state).toBe("failed");
+    expect(reports.get("id-failed")?.detail).toContain("NOT_DELIVERED");
+    expect(reports.get("id-submitted")?.state).toBe("submitted");
+    expect(reports.get("id-dropped")?.state).toBe("missing");
+    expect(reports.get("id-dropped")?.detail).toContain("Dropped by Arkesel");
+  });
+
+  it("sendTestCustomerSms throws instead of returning sent: true when Arkesel fails", async () => {
+    vi.spyOn(tenantSmsSettingsService, "getTenantSmsSettings").mockResolvedValue({
+      tenantId: "tenant-test-1",
+      enabled: true,
+      notifyDeposit: true,
+      notifyWithdrawal: true,
+      notifyDailySusu: true,
+      smsChargesEnabled: false,
+      smsChargeAmountGhs: 0,
+      senderId: "Evans Susu"
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({ status: "error", message: "Insufficient SMS balance" }, 402)
+    );
+
+    await expect(
+      sendTestCustomerSms({
+        tenantId: "tenant-test-1",
+        phone: "0545276368",
+        subscribedAddons: ["sms_notifications"]
+      })
+    ).rejects.toThrow(/Insufficient SMS balance/i);
+  });
+});

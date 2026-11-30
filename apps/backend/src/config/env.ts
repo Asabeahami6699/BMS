@@ -35,6 +35,13 @@ const envSchema = z.object({
   ARKESEL_API_KEY: z.string().min(1).optional(),
   ARKESEL_SENDER_ID: z.string().min(1).max(11).optional(),
   ARKESEL_SMS_BASE_URL: z.string().url().default("https://sms.arkesel.com"),
+  /**
+   * Arkesel transport mode:
+   * - "auto" (default): uses v2 with immediate drop detection & automatic v1 fallback circuit-breaker
+   * - "v1": sends directly via GET /sms/api?action=send-sms
+   * - "v2": sends via POST /api/v2/sms/send only
+   */
+  ARKESEL_API_MODE: z.enum(["auto", "v1", "v2"]).default("auto"),
   /** Live Ghana Paystack secret key (sk_live_...) for MoMo / bank account name resolution. */
   PAYSTACK_SECRET_KEY: z.string().min(1).optional(),
   /** MoMo number companies pay subscription fees to (platform owner). */
@@ -73,6 +80,7 @@ const fallbackEnv: Env = {
   OLLAMA_BASE_URL: "http://127.0.0.1:11434",
   OLLAMA_MODEL: "llama3.2:3b",
   ARKESEL_SMS_BASE_URL: "https://sms.arkesel.com",
+  ARKESEL_API_MODE: "auto",
   PLATFORM_MOMO_NETWORK: "MTN",
   SMTP_PORT: 587,
   SMTP_SECURE: false,
@@ -151,7 +159,8 @@ export function getArkeselSmsConfig() {
   return {
     apiKey: env.ARKESEL_API_KEY ?? "",
     senderId: env.ARKESEL_SENDER_ID ?? "",
-    baseUrl: (env.ARKESEL_SMS_BASE_URL ?? "https://sms.arkesel.com").replace(/\/$/, "")
+    baseUrl: (env.ARKESEL_SMS_BASE_URL ?? "https://sms.arkesel.com").replace(/\/$/, ""),
+    apiMode: env.ARKESEL_API_MODE ?? "auto"
   };
 }
 

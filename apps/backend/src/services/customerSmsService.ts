@@ -97,6 +97,10 @@ async function recordOutbox(input: {
   }
 }
 
+type DeliverSmsOutcome =
+  | { ok: true; messageId?: string; transport?: "v1" | "v2"; fallbackReason?: string }
+  | { ok: false; error: string };
+
 async function deliverSms(input: {
   tenantId: string;
   customerId?: string;
@@ -106,18 +110,19 @@ async function deliverSms(input: {
   idempotencyKey: string;
   transactionId?: string;
   senderId?: string;
-}): Promise<void> {
+}): Promise<DeliverSmsOutcome> {
   if (await outboxExists(input.tenantId, input.idempotencyKey)) {
-    return;
+    return { ok: true };
   }
 
   if (!hasArkeselSmsConfig()) {
+    const errorMessage = "Arkesel SMS not configured on platform";
     await recordOutbox({
       ...input,
       status: "failed",
-      errorMessage: "Arkesel SMS not configured on platform"
+      errorMessage
     });
-    return;
+    return { ok: false, error: errorMessage };
   }
 
   try {
@@ -131,6 +136,12 @@ async function deliverSms(input: {
       status: "sent",
       providerMessageId: result.messageId
     });
+    return {
+      ok: true,
+      messageId: result.messageId,
+      transport: result.transport,
+      fallbackReason: result.fallbackReason
+    };
   } catch (error) {
     const message = error instanceof Error ? error.message : "SMS send failed";
     console.warn("[sms] send failed:", message);
@@ -139,6 +150,7 @@ async function deliverSms(input: {
       status: "failed",
       errorMessage: message
     });
+    return { ok: false, error: message };
   }
 }
 
@@ -452,7 +464,13 @@ export async function sendTestCustomerSms(input: {
   phone: string;
   message?: string;
   subscribedAddons?: TenantAddon[];
-}): Promise<{ sent: boolean; phone: string; message: string }> {
+}): Promise<{
+  sent: boolean;
+  phone: string;
+  message: string;
+  transport?: "v1" | "v2";
+  messageId?: string;
+}> {
   const addons = input.subscribedAddons ?? (await loadTenantAddons(input.tenantId)) ?? [];
   if (!hasTenantAddon(addons, "sms_notifications")) {
     throw new Error("SMS notifications add-on is not active on this subscription");
@@ -479,7 +497,7 @@ export async function sendTestCustomerSms(input: {
     `${brand}: This is a test SMS from your aabanker notification settings.`;
 
   const idempotencyKey = `test:${randomUUID()}`;
-  await deliverSms({
+  const outcome = await deliverSms({
     tenantId: input.tenantId,
     eventType: "test",
     phone: normalized,
@@ -488,7 +506,17 @@ export async function sendTestCustomerSms(input: {
     senderId: settings.senderId
   });
 
-  return { sent: true, phone: normalized, message };
+  if (!outcome.ok) {
+    throw new Error(outcome.error || "Test SMS could not be delivered by Arkesel");
+  }
+
+  return {
+    sent: true,
+    phone: normalized,
+    message,
+    transport: outcome.transport,
+    messageId: outcome.messageId
+  };
 }
 
 export async function getSmsPlatformStatus(): Promise<{ configured: boolean }> {
