@@ -23,10 +23,34 @@ type Props = {
   role: AppRole;
 };
 
+type CheckFilter = "all" | "unchecked" | "checked";
+
 const REQUIRES_FLOAT = new Set<AppRole>(["teller", "coordinator"]);
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
 function formatMoney(n: number): string {
   return `GHS ${formatAccountAmount(n)}`;
+}
+
+function formatDisplayDate(iso: string): string {
+  if (!iso) return "";
+  try {
+    const [y, m, d] = iso.split("-").map(Number);
+    if (!y || !m || !d) return iso;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.toLocaleDateString(undefined, {
+      weekday: "short",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC"
+    });
+  } catch {
+    return iso;
+  }
 }
 
 function formatTime(iso: string): string {
@@ -38,6 +62,16 @@ function formatTime(iso: string): string {
   } catch {
     return "";
   }
+}
+
+function getInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 function computeSessionExpectedCash(session: BranchFloatSession): number {
@@ -151,6 +185,7 @@ export function TellerCalloverPage({ role }: Props) {
   );
 
   const [search, setSearch] = useState("");
+  const [checkFilter, setCheckFilter] = useState<CheckFilter>("all");
   const [staffFilter, setStaffFilter] = useState("all");
   const [actualClosing, setActualClosing] = useState("");
   const [varianceNote, setVarianceNote] = useState("");
@@ -252,22 +287,6 @@ export function TellerCalloverPage({ role }: Props) {
       }
     }
 
-    const q = search.trim().toLowerCase();
-    const matchesSearch = (line: BranchCounterStatementLine) => {
-      if (!q) {
-        return true;
-      }
-      return (
-        line.customerName.toLowerCase().includes(q) ||
-        (line.customerAccountNumber ?? "").toLowerCase().includes(q) ||
-        (line.notes ?? "").toLowerCase().includes(q) ||
-        line.recordedByName.toLowerCase().includes(q)
-      );
-    };
-
-    const visibleDeposits = deposits.filter(matchesSearch);
-    const visibleWithdrawals = withdrawals.filter(matchesSearch);
-
     const depositIds = deposits.map((d) => d.id);
     const withdrawalIds = withdrawals.map((w) => w.id);
     const serverChecked = isPersonalTillMode
@@ -290,15 +309,41 @@ export function TellerCalloverPage({ role }: Props) {
       for (const id of withdrawalIds) checkedIds.add(id);
     }
 
+    const q = search.trim().toLowerCase();
+    const matchesRow = (line: BranchCounterStatementLine) => {
+      const isChecked = checkedIds.has(line.id);
+      if (checkFilter === "checked" && !isChecked) return false;
+      if (checkFilter === "unchecked" && isChecked) return false;
+      if (!q) return true;
+      return (
+        line.customerName.toLowerCase().includes(q) ||
+        (line.customerAccountNumber ?? "").toLowerCase().includes(q) ||
+        (line.notes ?? "").toLowerCase().includes(q) ||
+        line.recordedByName.toLowerCase().includes(q)
+      );
+    };
+
+    const visibleDeposits = deposits.filter(matchesRow);
+    const visibleWithdrawals = withdrawals.filter(matchesRow);
+
     const checkedDepositsCount = depositIds.filter((id) => checkedIds.has(id)).length;
     const checkedWithdrawalsCount = withdrawalIds.filter((id) => checkedIds.has(id)).length;
     const totalCount = depositIds.length + withdrawalIds.length;
     const checkedCount = checkedDepositsCount + checkedWithdrawalsCount;
+    const uncheckedCount = Math.max(0, totalCount - checkedCount);
     const allItemsChecked = totalCount === 0 || checkedCount === totalCount;
+    const progressPct = totalCount === 0 ? 100 : Math.round((checkedCount / totalCount) * 100);
+    const depositPct =
+      deposits.length === 0 ? 100 : Math.round((checkedDepositsCount / deposits.length) * 100);
+    const withdrawalPct =
+      withdrawals.length === 0
+        ? 100
+        : Math.round((checkedWithdrawalsCount / withdrawals.length) * 100);
 
     const depositTotal = Math.round(deposits.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
     const withdrawalTotal =
       Math.round(withdrawals.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
+    const netFlow = Math.round((depositTotal - withdrawalTotal) * 100) / 100;
 
     return {
       deposits,
@@ -307,16 +352,22 @@ export function TellerCalloverPage({ role }: Props) {
       visibleWithdrawals,
       depositIds,
       withdrawalIds,
+      allIds: [...depositIds, ...withdrawalIds],
       checkedIds,
       checkedDepositsCount,
       checkedWithdrawalsCount,
       totalCount,
       checkedCount,
+      uncheckedCount,
       allItemsChecked,
+      progressPct,
+      depositPct,
+      withdrawalPct,
       confirmed,
       readyToClose: allItemsChecked && confirmed,
       depositTotal,
-      withdrawalTotal
+      withdrawalTotal,
+      netFlow
     };
   }, [
     activeStatement,
@@ -325,6 +376,7 @@ export function TellerCalloverPage({ role }: Props) {
     calloverLocked,
     staffFilter,
     search,
+    checkFilter,
     tellerCalloverCheckedBySession,
     tellerCalloverConfirmedBySession,
     sessionKey
@@ -360,6 +412,10 @@ export function TellerCalloverPage({ role }: Props) {
     }
     return { type: "shortage" as const, amount: Math.abs(variance), signed: variance };
   }, [actualClosing, expectedCash]);
+
+  const isViewingToday = statementDate === todayIso();
+  const hasActiveFilters = Boolean(search.trim()) || checkFilter !== "all";
+  const visibleMatchCount = callover.visibleDeposits.length + callover.visibleWithdrawals.length;
 
   async function handleCloseTill(e: FormEvent) {
     e.preventDefault();
@@ -402,7 +458,6 @@ export function TellerCalloverPage({ role }: Props) {
         calloverCheckedTxIds: checkedTxIds,
         calloverConfirmed: true
       });
-      // Keep the completed call-over marked permanently after closing the till.
       markTellerCalloverCompleted(activePersonalSession.id, checkedTxIds);
 
       if (isPriorUnclosedTill) {
@@ -449,37 +504,312 @@ export function TellerCalloverPage({ role }: Props) {
     }
   }
 
-  return (
-    <div className="susu-closing-page teller-callover-page">
-      <div className="page-head">
-        <div>
-          <p className="susu-closing-editor__eyebrow">Branch counter end-of-day</p>
-          <h1>Teller call-over</h1>
-          <p className="muted">
-            Check every deposit slip and withdrawal voucher for{" "}
-            <strong>{branchLabel}</strong> ({activeDate}) before closing your till.
-          </p>
-        </div>
-        <div className="teller-callover-page__head-actions">
-          <Link to="/app/susu/collections" className="button secondary">
-            Branch counter
-          </Link>
-          <button
-            type="button"
-            className="button secondary"
-            disabled={loading || refreshing}
-            onClick={() => void refresh()}
-          >
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
-      </div>
+  const modeBadge = isPersonalTillMode
+    ? activePersonalSession?.status === "settled"
+      ? { label: "Till settled", tone: "ok" as const }
+      : activePersonalSession?.status === "closed"
+        ? { label: "Till closed · Pending settlement", tone: "info" as const }
+        : isPriorUnclosedTill
+          ? { label: `Open till · ${activePersonalSession!.businessDate}`, tone: "warn" as const }
+          : { label: "Personal till · Open", tone: "live" as const }
+    : { label: "Supervisor review mode", tone: "info" as const };
 
+  const step1Done = calloverLocked || (callover.totalCount > 0 ? callover.allItemsChecked : true);
+  const step2Done =
+    activePersonalSession?.status === "closed" || activePersonalSession?.status === "settled";
+  const step3Done = activePersonalSession?.status === "settled";
+
+  const ringRadius = 18;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - callover.progressPct / 100);
+
+  return (
+    <div className="tco-page">
+      {/* Hero Header */}
+      <header className="card tco-hero">
+        <div className="tco-hero__top">
+          <div className="tco-hero__title-group">
+            <div className="tco-hero__eyebrow-row">
+              <span className="tco-eyebrow">Branch counter end-of-day</span>
+              <span className={`tco-status-badge tco-status-badge--${modeBadge.tone}`}>
+                <span className="tco-status-badge__dot" aria-hidden="true" />
+                {modeBadge.label}
+              </span>
+            </div>
+            <h1 className="tco-hero__title">Teller call-over</h1>
+            <p className="tco-hero__subtitle muted">
+              Reconcile physical deposit slips and withdrawal vouchers against posted counter
+              activity before drawer close and vault handoff.
+            </p>
+            <div className="tco-hero__meta-pills">
+              <span className="tco-meta-pill">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M3.5 17h13M5 17V5.5L10 3l5 2.5V17M8.5 9h3M8.5 12h3"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <strong>{branchLabel}</strong>
+              </span>
+              <span className="tco-meta-pill">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <rect
+                    x="3.5"
+                    y="4.5"
+                    width="13"
+                    height="12"
+                    rx="2"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                  />
+                  <path
+                    d="M6.5 2.75V5.5M13.5 2.75V5.5M3.5 8.25h13"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span>{formatDisplayDate(activeDate)}</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="tco-hero__right">
+            <div className="tco-hero__actions">
+              <Link to="/app/susu/collections" className="button secondary tco-btn-icon">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M12.5 5 7.5 10l5 5"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                Branch counter
+              </Link>
+              <button
+                type="button"
+                className="button secondary tco-btn-icon"
+                disabled={loading || refreshing}
+                onClick={() => void refresh()}
+              >
+                <svg
+                  className={refreshing ? "tco-spin" : undefined}
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M16 10a6 6 0 1 1-1.76-4.24M16 4v3.5h-3.5"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                {refreshing ? "Refreshing…" : "Refresh"}
+              </button>
+            </div>
+
+            <div className="tco-progress-pill" aria-label="Call-over verification progress">
+              <svg className="tco-ring" viewBox="0 0 44 44" aria-hidden="true">
+                <circle className="tco-ring__track" cx="22" cy="22" r={ringRadius} />
+                <circle
+                  className={`tco-ring__fill${
+                    callover.allItemsChecked ? " tco-ring__fill--complete" : ""
+                  }`}
+                  cx="22"
+                  cy="22"
+                  r={ringRadius}
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                />
+              </svg>
+              <div className="tco-progress-pill__copy">
+                <strong>
+                  {callover.totalCount === 0
+                    ? "Clear"
+                    : `${callover.checkedCount}/${callover.totalCount}`}
+                </strong>
+                <span>
+                  {calloverLocked
+                    ? "Verified & locked"
+                    : callover.totalCount === 0
+                      ? "No slips today"
+                      : `${callover.progressPct}% verified`}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Integrated Filter Control Bar (Review Mode) */}
+        {!isPersonalTillMode ? (
+          <div className="tco-controls" role="region" aria-label="Call-over filters">
+            {branches.length > 1 ? (
+              <label className="tco-control-field">
+                <span>Branch</span>
+                <select
+                  value={statementBranchId}
+                  onChange={(e) => {
+                    setStatementBranchId(e.target.value);
+                    setStaffFilter("all");
+                  }}
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.code})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+
+            <label className="tco-control-field">
+              <span>Business date</span>
+              <div className="tco-date-wrap">
+                <input
+                  type="date"
+                  value={statementDate}
+                  onChange={(e) => {
+                    setStatementDate(e.target.value);
+                    setStaffFilter("all");
+                  }}
+                />
+                {!isViewingToday ? (
+                  <button
+                    type="button"
+                    className="tco-today-btn"
+                    onClick={() => {
+                      setStatementDate(todayIso());
+                      setStaffFilter("all");
+                    }}
+                  >
+                    Today
+                  </button>
+                ) : null}
+              </div>
+            </label>
+
+            <label className="tco-control-field">
+              <span>Teller / staff</span>
+              <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)}>
+                <option value="all">
+                  All branch counter staff ({callover.totalCount} item
+                  {callover.totalCount === 1 ? "" : "s"})
+                </option>
+                {staffOptions.map((s) => (
+                  <option key={s.userId} value={s.userId}>
+                    {s.name} ({s.count})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : null}
+
+        {/* Visual EOD Stepper */}
+        <ol className="tco-stepper" aria-label="End-of-day workflow steps">
+          <li
+            className={`tco-step ${
+              step1Done && callover.totalCount > 0
+                ? "tco-step--done"
+                : "tco-step--active"
+            }`}
+          >
+            <span className="tco-step__num" aria-hidden="true">
+              {step1Done && callover.totalCount > 0 ? "✓" : "1"}
+            </span>
+            <div className="tco-step__body">
+              <strong>Slip &amp; voucher call-over</strong>
+              <span>
+                {callover.totalCount === 0
+                  ? "No counter entries to tick"
+                  : `${callover.checkedCount} of ${callover.totalCount} verified`}
+              </span>
+            </div>
+          </li>
+
+          <li
+            className={`tco-step ${
+              isPersonalTillMode
+                ? step2Done
+                  ? "tco-step--done"
+                  : callover.allItemsChecked
+                    ? "tco-step--active"
+                    : ""
+                : ""
+            }`}
+          >
+            <span className="tco-step__num" aria-hidden="true">
+              {step2Done ? "✓" : "2"}
+            </span>
+            <div className="tco-step__body">
+              {isPersonalTillMode ? (
+                <>
+                  <strong>Drawer count &amp; close</strong>
+                  <span>
+                    {step2Done
+                      ? "Drawer counted & submitted"
+                      : tillOpen
+                        ? `Expected ${formatMoney(expectedCash)}`
+                        : "Open till required"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <strong>
+                    <Link to="/app/susu/till-float" className="tco-step__link">
+                      Till float settlement →
+                    </Link>
+                  </strong>
+                  <span>Close &amp; approve cashier tills</span>
+                </>
+              )}
+            </div>
+          </li>
+
+          <li className={`tco-step ${step3Done ? "tco-step--done" : ""}`}>
+            <span className="tco-step__num" aria-hidden="true">
+              {step3Done ? "✓" : "3"}
+            </span>
+            <div className="tco-step__body">
+              <strong>
+                <Link to="/app/susu/closing-balances" className="tco-step__link">
+                  Branch vault close →
+                </Link>
+              </strong>
+              <span>
+                {step3Done
+                  ? "Settled back to branch vault"
+                  : "Save end-of-day vault cash count"}
+              </span>
+            </div>
+          </li>
+        </ol>
+      </header>
+
+      {/* Prior Unclosed Till Alert Banner */}
       {isPriorUnclosedTill && activePersonalSession ? (
-        <section className="card eod-guard-banner" role="alert">
-          <div className="eod-guard-banner__body">
+        <section className="tco-alert-banner" role="alert">
+          <div className="tco-alert-banner__icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none">
+              <path
+                d="M10 3.2 17.5 16.2H2.5L10 3.2ZM10 8v3.6M10 14h.01"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+          <div className="tco-alert-banner__copy">
             <strong>Unclosed till from {activePersonalSession.businessDate}</strong>
-            <p className="muted">
+            <p>
               Complete your call-over for <strong>{activePersonalSession.businessDate}</strong> below
               and close that till before opening today&apos;s till.
             </p>
@@ -487,84 +817,131 @@ export function TellerCalloverPage({ role }: Props) {
         </section>
       ) : null}
 
-      {!isPersonalTillMode ? (
-        <section className="card susu-closing-filters">
-          {branches.length > 1 ? (
-            <label className="field">
-              <span>Branch</span>
-              <select
-                value={statementBranchId}
-                onChange={(e) => {
-                  setStatementBranchId(e.target.value);
-                  setStaffFilter("all");
-                }}
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} ({b.code})
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-          <label className="field">
-            <span>Business date</span>
-            <input
-              type="date"
-              value={statementDate}
-              onChange={(e) => {
-                setStatementDate(e.target.value);
-                setStaffFilter("all");
-              }}
-            />
-          </label>
-          <label className="field">
-            <span>Teller / staff</span>
-            <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)}>
-              <option value="all">All branch counter staff</option>
-              {staffOptions.map((s) => (
-                <option key={s.userId} value={s.userId}>
-                  {s.name} ({s.count})
-                </option>
-              ))}
-            </select>
-          </label>
-        </section>
-      ) : null}
-
+      {/* KPI Summary Strip */}
       {isPersonalTillMode ? (
-        <section className="kpi-grid susu-closing-kpis" aria-label="Teller drawer summary">
-          <article className="kpi-card">
-            <span className="kpi-label">Opening + extra cash</span>
-            <p className="kpi-value">{formatMoney(initialCash + extraCash)}</p>
-            <p className="kpi-meta muted">
+        <section
+          className="tco-kpi-grid tco-kpi-grid--five"
+          aria-label="Teller drawer summary"
+        >
+          <article className="card tco-kpi">
+            <div className="tco-kpi__top">
+              <span className="tco-kpi__label">Opening + extra float</span>
+              <span className="tco-kpi__icon tco-kpi__icon--neutral" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none">
+                  <rect
+                    x="2.75"
+                    y="5"
+                    width="14.5"
+                    height="10"
+                    rx="2"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                  />
+                  <circle cx="10" cy="10" r="2.2" stroke="currentColor" strokeWidth="1.6" />
+                </svg>
+              </span>
+            </div>
+            <p className="tco-kpi__value">{formatMoney(initialCash + extraCash)}</p>
+            <p className="tco-kpi__meta">
               Initial {formatMoney(initialCash)} · Extra {formatMoney(extraCash)}
             </p>
           </article>
-          <article className="kpi-card kpi-card--success">
-            <span className="kpi-label">Deposits ({activeDate})</span>
-            <p className="kpi-value">+ {formatMoney(callover.depositTotal)}</p>
-            <p className="kpi-meta muted">
-              {callover.checkedDepositsCount}/{callover.deposits.length} checked
-            </p>
+
+          <article className="card tco-kpi tco-kpi--in">
+            <div className="tco-kpi__top">
+              <span className="tco-kpi__label">Deposits</span>
+              <span className="tco-kpi__icon tco-kpi__icon--in" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none">
+                  <path
+                    d="M14.5 5.5 5.5 14.5M5.5 8.5v6h6"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </div>
+            <p className="tco-kpi__value tco-val--in">+ {formatMoney(callover.depositTotal)}</p>
+            <div className="tco-kpi__bar-row">
+              <span className="tco-kpi__meta">
+                {callover.checkedDepositsCount}/{callover.deposits.length} checked
+              </span>
+              <div className="tco-mini-bar" aria-hidden="true">
+                <span
+                  className="tco-mini-bar__fill tco-mini-bar__fill--in"
+                  style={{ width: `${callover.depositPct}%` }}
+                />
+              </div>
+            </div>
           </article>
-          <article className="kpi-card kpi-card--warning">
-            <span className="kpi-label">Withdrawals ({activeDate})</span>
-            <p className="kpi-value">− {formatMoney(callover.withdrawalTotal)}</p>
-            <p className="kpi-meta muted">
-              {callover.checkedWithdrawalsCount}/{callover.withdrawals.length} checked
-            </p>
+
+          <article className="card tco-kpi tco-kpi--out">
+            <div className="tco-kpi__top">
+              <span className="tco-kpi__label">Withdrawals</span>
+              <span className="tco-kpi__icon tco-kpi__icon--out" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none">
+                  <path
+                    d="M5.5 14.5 14.5 5.5M8.5 5.5h6v6"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </div>
+            <p className="tco-kpi__value tco-val--out">− {formatMoney(callover.withdrawalTotal)}</p>
+            <div className="tco-kpi__bar-row">
+              <span className="tco-kpi__meta">
+                {callover.checkedWithdrawalsCount}/{callover.withdrawals.length} checked
+              </span>
+              <div className="tco-mini-bar" aria-hidden="true">
+                <span
+                  className="tco-mini-bar__fill tco-mini-bar__fill--out"
+                  style={{ width: `${callover.withdrawalPct}%` }}
+                />
+              </div>
+            </div>
           </article>
-          <article className="kpi-card">
-            <span className="kpi-label">Till expenses</span>
-            <p className="kpi-value">− {formatMoney(totalExpenses)}</p>
-            <p className="kpi-meta muted">Approved drawer expenses</p>
+
+          <article className="card tco-kpi">
+            <div className="tco-kpi__top">
+              <span className="tco-kpi__label">Till expenses</span>
+              <span className="tco-kpi__icon tco-kpi__icon--neutral" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none">
+                  <path
+                    d="M5 3.5h10v13l-2.5-1.5L10 16.5 7.5 15 5 16.5v-13ZM7.5 7.5h5M7.5 10.5h3.5"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </div>
+            <p className="tco-kpi__value">− {formatMoney(totalExpenses)}</p>
+            <p className="tco-kpi__meta">Approved drawer expenses</p>
           </article>
-          <article className="kpi-card kpi-card--success">
-            <span className="kpi-label">Expected drawer cash</span>
-            <p className="kpi-value">{formatMoney(expectedCash)}</p>
-            <p className="kpi-meta muted">
-              Till status:{" "}
+
+          <article className="card tco-kpi tco-kpi--highlight">
+            <div className="tco-kpi__top">
+              <span className="tco-kpi__label">Expected drawer cash</span>
+              <span className="tco-kpi__icon tco-kpi__icon--primary" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none">
+                  <path
+                    d="M3.5 6.5h13v8.5a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 15V6.5ZM3.5 6.5l1.5-3h10l1.5 3M8 10.5h4"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </div>
+            <p className="tco-kpi__value">{formatMoney(expectedCash)}</p>
+            <p className="tco-kpi__meta">
+              Status:{" "}
               <strong>
                 {isPriorUnclosedTill
                   ? `Open (${activePersonalSession!.businessDate})`
@@ -574,130 +951,287 @@ export function TellerCalloverPage({ role }: Props) {
           </article>
         </section>
       ) : (
-        <section className="kpi-grid susu-closing-kpis" aria-label="Counter call-over summary">
-          <article className="kpi-card kpi-card--success">
-            <span className="kpi-label">Deposits</span>
-            <p className="kpi-value">+ {formatMoney(callover.depositTotal)}</p>
-            <p className="kpi-meta muted">
-              {callover.checkedDepositsCount}/{callover.deposits.length} checked
-            </p>
+        <section
+          className="tco-kpi-grid tco-kpi-grid--three"
+          aria-label="Counter call-over summary"
+        >
+          <article className="card tco-kpi tco-kpi--in">
+            <div className="tco-kpi__top">
+              <span className="tco-kpi__label">Counter deposits</span>
+              <span className="tco-kpi__icon tco-kpi__icon--in" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none">
+                  <path
+                    d="M14.5 5.5 5.5 14.5M5.5 8.5v6h6"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </div>
+            <p className="tco-kpi__value tco-val--in">+ {formatMoney(callover.depositTotal)}</p>
+            <div className="tco-kpi__bar-row">
+              <span className="tco-kpi__meta">
+                {callover.checkedDepositsCount}/{callover.deposits.length} slip
+                {callover.deposits.length === 1 ? "" : "s"} checked
+              </span>
+              <div className="tco-mini-bar" aria-hidden="true">
+                <span
+                  className="tco-mini-bar__fill tco-mini-bar__fill--in"
+                  style={{ width: `${callover.depositPct}%` }}
+                />
+              </div>
+            </div>
           </article>
-          <article className="kpi-card kpi-card--warning">
-            <span className="kpi-label">Withdrawals</span>
-            <p className="kpi-value">− {formatMoney(callover.withdrawalTotal)}</p>
-            <p className="kpi-meta muted">
-              {callover.checkedWithdrawalsCount}/{callover.withdrawals.length} checked
-            </p>
+
+          <article className="card tco-kpi tco-kpi--out">
+            <div className="tco-kpi__top">
+              <span className="tco-kpi__label">Counter withdrawals</span>
+              <span className="tco-kpi__icon tco-kpi__icon--out" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none">
+                  <path
+                    d="M5.5 14.5 14.5 5.5M8.5 5.5h6v6"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </div>
+            <p className="tco-kpi__value tco-val--out">− {formatMoney(callover.withdrawalTotal)}</p>
+            <div className="tco-kpi__bar-row">
+              <span className="tco-kpi__meta">
+                {callover.checkedWithdrawalsCount}/{callover.withdrawals.length} voucher
+                {callover.withdrawals.length === 1 ? "" : "s"} checked
+              </span>
+              <div className="tco-mini-bar" aria-hidden="true">
+                <span
+                  className="tco-mini-bar__fill tco-mini-bar__fill--out"
+                  style={{ width: `${callover.withdrawalPct}%` }}
+                />
+              </div>
+            </div>
           </article>
-          <article className="kpi-card">
-            <span className="kpi-label">Net counter flow</span>
-            <p className="kpi-value">
-              {formatMoney(callover.depositTotal - callover.withdrawalTotal)}
+
+          <article className="card tco-kpi tco-kpi--highlight">
+            <div className="tco-kpi__top">
+              <span className="tco-kpi__label">Net counter flow</span>
+              <span className="tco-kpi__icon tco-kpi__icon--primary" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none">
+                  <path
+                    d="M4 13.5 8 9.5l3 3 5-6M13 6.5h3v3"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </div>
+            <p className="tco-kpi__value">
+              {callover.netFlow > 0 ? "+ " : callover.netFlow < 0 ? "− " : ""}
+              {formatMoney(Math.abs(callover.netFlow))}
             </p>
-            <p className="kpi-meta muted">
-              {callover.checkedCount}/{callover.totalCount} total items checked
-            </p>
+            <div className="tco-kpi__bar-row">
+              <span className="tco-kpi__meta">
+                {callover.checkedCount}/{callover.totalCount} total items verified
+              </span>
+              <div className="tco-mini-bar" aria-hidden="true">
+                <span
+                  className="tco-mini-bar__fill tco-mini-bar__fill--primary"
+                  style={{ width: `${callover.progressPct}%` }}
+                />
+              </div>
+            </div>
           </article>
         </section>
       )}
 
-      <section className="card teller-callover-page__board">
-        <div className="teller-callover__head">
-          <div>
-            <p className="susu-closing-editor__eyebrow">Step 1 · Slip &amp; voucher verification</p>
-            <h3>Deposits &amp; withdrawals checklist</h3>
-            <p className="muted teller-callover__lead">
+      {/* Step 1: Slip & Voucher Verification Workspace */}
+      <section className="card tco-board">
+        <div className="tco-board__head">
+          <div className="tco-board__title-wrap">
+            <span className="tco-eyebrow">Step 1 · Slip &amp; voucher verification</span>
+            <h2>Deposits &amp; withdrawals checklist</h2>
+            <p className="muted">
               {calloverLocked
                 ? "Call-over is completed and locked for this closed till session."
-                : "Tick off each customer deposit slip and withdrawal voucher below as you verify your physical records."}
+                : "Tick each customer deposit slip and withdrawal voucher below as you match physical records."}
             </p>
           </div>
-          <div className="teller-callover-page__toolbar">
-            <div className="teller-callover-search" role="search">
-              <svg
-                className="teller-callover-search__icon"
-                viewBox="0 0 20 20"
-                fill="none"
-                aria-hidden="true"
+
+          <div className="tco-board__actions">
+            {callover.totalCount > 0 && !calloverLocked ? (
+              <button
+                type="button"
+                className="button secondary tco-btn-sm"
+                onClick={() =>
+                  setTellerCalloverMany(
+                    sessionKey,
+                    callover.allIds,
+                    callover.checkedCount < callover.totalCount
+                  )
+                }
               >
-                <circle
-                  cx="9"
-                  cy="9"
-                  r="5.75"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                />
-                <path
-                  d="M13.5 13.5L17 17"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <input
-                type="search"
-                className="teller-callover-search__input"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search customer name or account…"
-                aria-label="Filter transactions by customer or account"
-              />
-              {search.trim() ? (
-                <button
-                  type="button"
-                  className="teller-callover-search__clear"
-                  onClick={() => setSearch("")}
-                  aria-label="Clear search"
-                  title="Clear search"
-                >
-                  ×
-                </button>
-              ) : null}
-            </div>
-            {search.trim() ? (
-              <span className="teller-callover-search__matches muted">
-                {callover.visibleDeposits.length + callover.visibleWithdrawals.length} match
-                {callover.visibleDeposits.length + callover.visibleWithdrawals.length === 1
-                  ? ""
-                  : "es"}
-              </span>
+                {callover.allItemsChecked ? "Reset all checks" : "Check all items"}
+              </button>
             ) : null}
             <span
-              className={`susu-closing-editor__pill ${
-                calloverLocked || callover.allItemsChecked
-                  ? "susu-closing-editor__pill--ok"
-                  : "susu-closing-editor__pill--delta"
+              className={`tco-pill ${
+                calloverLocked || callover.allItemsChecked ? "tco-pill--ok" : "tco-pill--pending"
               }`}
             >
               {calloverLocked
                 ? callover.totalCount === 0
-                  ? "Call-over verified & locked"
-                  : `Call-over locked · ${callover.checkedCount}/${callover.totalCount} checked`
+                  ? "Verified & locked"
+                  : `Locked · ${callover.checkedCount}/${callover.totalCount}`
                 : callover.totalCount === 0
                   ? "No entries today"
-                  : `${callover.checkedCount}/${callover.totalCount} checked`}
+                  : callover.allItemsChecked
+                    ? `All ${callover.totalCount} verified`
+                    : `${callover.uncheckedCount} remaining`}
             </span>
           </div>
         </div>
 
+        {/* Linear Progress Track */}
+        <div className="tco-linear-progress" aria-hidden="true">
+          <div
+            className={`tco-linear-progress__bar${
+              callover.allItemsChecked ? " tco-linear-progress__bar--done" : ""
+            }`}
+            style={{ width: `${callover.progressPct}%` }}
+          />
+        </div>
+
+        {/* Search + Filter Segmented Control */}
+        <div className="tco-toolbar">
+          <div className="teller-callover-search tco-search" role="search">
+            <svg
+              className="teller-callover-search__icon"
+              viewBox="0 0 20 20"
+              fill="none"
+              aria-hidden="true"
+            >
+              <circle cx="9" cy="9" r="5.75" stroke="currentColor" strokeWidth="1.8" />
+              <path
+                d="M13.5 13.5L17 17"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
+            <input
+              type="search"
+              className="teller-callover-search__input"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search customer name, account number, or teller…"
+              aria-label="Filter transactions by customer, account, or teller"
+            />
+            {search.trim() ? (
+              <button
+                type="button"
+                className="teller-callover-search__clear"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                title="Clear search"
+              >
+                ×
+              </button>
+            ) : null}
+          </div>
+
+          <div className="tco-filter-chips" role="tablist" aria-label="Filter by verification status">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={checkFilter === "all"}
+              className={`tco-chip${checkFilter === "all" ? " tco-chip--active" : ""}`}
+              onClick={() => setCheckFilter("all")}
+            >
+              All <span>{callover.totalCount}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={checkFilter === "unchecked"}
+              className={`tco-chip${checkFilter === "unchecked" ? " tco-chip--active" : ""}`}
+              onClick={() => setCheckFilter("unchecked")}
+            >
+              Unchecked <span>{callover.uncheckedCount}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={checkFilter === "checked"}
+              className={`tco-chip${checkFilter === "checked" ? " tco-chip--active" : ""}`}
+              onClick={() => setCheckFilter("checked")}
+            >
+              Checked <span>{callover.checkedCount}</span>
+            </button>
+          </div>
+
+          {hasActiveFilters ? (
+            <div className="tco-toolbar__matches">
+              <span className="muted">
+                {visibleMatchCount} match{visibleMatchCount === 1 ? "" : "es"}
+              </span>
+              <button
+                type="button"
+                className="tco-link-btn"
+                onClick={() => {
+                  setSearch("");
+                  setCheckFilter("all");
+                }}
+              >
+                Clear
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        {/* Dual-Column Ledger */}
         {statementLoading && !activeStatement ? (
-          <p className="muted">Loading counter transactions…</p>
+          <div className="tco-loading-state" role="status">
+            <span className="tco-spinner" aria-hidden="true" />
+            <span>Loading counter transactions…</span>
+          </div>
         ) : (
-          <div className="teller-callover__grid teller-callover__grid--page">
-            <div className="teller-callover__col">
-              <div className="teller-callover__col-head">
-                <div>
-                  <h4>
-                    Deposits ({callover.checkedDepositsCount}/{callover.deposits.length})
-                  </h4>
-                  <span className="muted teller-callover__col-total">
-                    Total: + {formatMoney(callover.depositTotal)}
+          <div className="tco-ledger-grid">
+            {/* Deposits Column */}
+            <div className="tco-ledger-col tco-ledger-col--in">
+              <div className="tco-ledger-col__head">
+                <div className="tco-ledger-col__heading">
+                  <span className="tco-col-badge tco-col-badge--in" aria-hidden="true">
+                    <svg viewBox="0 0 20 20" fill="none">
+                      <path
+                        d="M14.5 5.5 5.5 14.5M5.5 8.5v6h6"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
                   </span>
+                  <div>
+                    <h3>
+                      Deposits
+                      <span className="tco-count-badge">
+                        {callover.checkedDepositsCount}/{callover.deposits.length}
+                      </span>
+                    </h3>
+                    <span className="tco-ledger-col__total tco-val--in">
+                      + {formatMoney(callover.depositTotal)}
+                    </span>
+                  </div>
                 </div>
                 {callover.deposits.length > 0 && !calloverLocked ? (
                   <button
                     type="button"
-                    className="button secondary teller-callover__toggle-all"
+                    className="tco-ghost-btn"
                     onClick={() =>
                       setTellerCalloverMany(
                         sessionKey,
@@ -714,41 +1248,87 @@ export function TellerCalloverPage({ role }: Props) {
               </div>
 
               {callover.visibleDeposits.length === 0 ? (
-                <p className="muted teller-callover__empty">
-                  {callover.deposits.length === 0
-                    ? "No counter deposits recorded for this day."
-                    : "No deposits match your search."}
-                </p>
+                <div className="tco-empty">
+                  <span className="tco-empty__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                      <rect
+                        x="4"
+                        y="5"
+                        width="16"
+                        height="14"
+                        rx="2.5"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                      />
+                      <path
+                        d="M8 10h8M8 14h5"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </span>
+                  <strong>
+                    {callover.deposits.length === 0
+                      ? "No deposits recorded"
+                      : "No deposits match this filter"}
+                  </strong>
+                  <p className="muted">
+                    {callover.deposits.length === 0
+                      ? `No counter deposit slips posted for ${activeDate}.`
+                      : "Try clearing the search query or switching status filter."}
+                  </p>
+                </div>
               ) : (
-                <ul className="teller-callover__list teller-callover__list--tall">
+                <ul className="tco-list">
                   {callover.visibleDeposits.map((line) => {
                     const checked = callover.checkedIds.has(line.id);
                     return (
                       <li
                         key={line.id}
-                        className={`teller-callover__row${checked ? " teller-callover__row--checked" : ""}`}
+                        className={`tco-row${checked ? " tco-row--checked" : ""}`}
                       >
-                        <label className="teller-callover__row-label">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={calloverLocked}
-                            onChange={() => {
-                              if (!calloverLocked) {
-                                toggleTellerCalloverTx(sessionKey, line.id);
-                              }
-                            }}
-                          />
-                          <span className="teller-callover__row-main">
-                            <strong>{line.customerName}</strong>
-                            <span className="muted teller-callover__row-meta">
-                              {line.customerAccountNumber ? `${line.customerAccountNumber} · ` : ""}
-                              {formatTime(line.createdAt)} ·{" "}
-                              {line.type === "daily_susu" ? "Daily Susu" : "Deposit"}
-                              {!isPersonalTillMode ? ` · ${line.recordedByName}` : ""}
+                        <label className="tco-row__label">
+                          <span className="tco-checkbox-wrap">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={calloverLocked}
+                              onChange={() => {
+                                if (!calloverLocked) {
+                                  toggleTellerCalloverTx(sessionKey, line.id);
+                                }
+                              }}
+                            />
+                            <span className="tco-checkbox-box" aria-hidden="true">
+                              <svg viewBox="0 0 14 14" fill="none">
+                                <path
+                                  d="M2.8 7.3 5.7 10.2 11.2 4.2"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
                             </span>
                           </span>
-                          <span className="teller-callover__row-amt teller-callover__val--in">
+                          <span className="tco-avatar tco-avatar--in" aria-hidden="true">
+                            {getInitials(line.customerName)}
+                          </span>
+                          <span className="tco-row__main">
+                            <span className="tco-row__name">{line.customerName}</span>
+                            <span className="tco-row__meta">
+                              {line.customerAccountNumber ? (
+                                <span className="tco-mono-tag">{line.customerAccountNumber}</span>
+                              ) : null}
+                              <span className="tco-type-tag tco-type-tag--in">
+                                {line.type === "daily_susu" ? "Daily Susu" : "Deposit"}
+                              </span>
+                              <span>{formatTime(line.createdAt)}</span>
+                              {!isPersonalTillMode ? <span>· {line.recordedByName}</span> : null}
+                            </span>
+                          </span>
+                          <span className="tco-row__amount tco-val--in">
                             + {formatMoney(line.amount)}
                           </span>
                         </label>
@@ -759,20 +1339,37 @@ export function TellerCalloverPage({ role }: Props) {
               )}
             </div>
 
-            <div className="teller-callover__col">
-              <div className="teller-callover__col-head">
-                <div>
-                  <h4>
-                    Withdrawals ({callover.checkedWithdrawalsCount}/{callover.withdrawals.length})
-                  </h4>
-                  <span className="muted teller-callover__col-total">
-                    Total: − {formatMoney(callover.withdrawalTotal)}
+            {/* Withdrawals Column */}
+            <div className="tco-ledger-col tco-ledger-col--out">
+              <div className="tco-ledger-col__head">
+                <div className="tco-ledger-col__heading">
+                  <span className="tco-col-badge tco-col-badge--out" aria-hidden="true">
+                    <svg viewBox="0 0 20 20" fill="none">
+                      <path
+                        d="M5.5 14.5 14.5 5.5M8.5 5.5h6v6"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
                   </span>
+                  <div>
+                    <h3>
+                      Withdrawals
+                      <span className="tco-count-badge">
+                        {callover.checkedWithdrawalsCount}/{callover.withdrawals.length}
+                      </span>
+                    </h3>
+                    <span className="tco-ledger-col__total tco-val--out">
+                      − {formatMoney(callover.withdrawalTotal)}
+                    </span>
+                  </div>
                 </div>
                 {callover.withdrawals.length > 0 && !calloverLocked ? (
                   <button
                     type="button"
-                    className="button secondary teller-callover__toggle-all"
+                    className="tco-ghost-btn"
                     onClick={() =>
                       setTellerCalloverMany(
                         sessionKey,
@@ -789,42 +1386,88 @@ export function TellerCalloverPage({ role }: Props) {
               </div>
 
               {callover.visibleWithdrawals.length === 0 ? (
-                <p className="muted teller-callover__empty">
-                  {callover.withdrawals.length === 0
-                    ? "No counter withdrawals or cash payouts recorded for this day."
-                    : "No withdrawals match your search."}
-                </p>
+                <div className="tco-empty">
+                  <span className="tco-empty__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                      <rect
+                        x="4"
+                        y="5"
+                        width="16"
+                        height="14"
+                        rx="2.5"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                      />
+                      <path
+                        d="M8 12h8"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </span>
+                  <strong>
+                    {callover.withdrawals.length === 0
+                      ? "No withdrawals recorded"
+                      : "No withdrawals match this filter"}
+                  </strong>
+                  <p className="muted">
+                    {callover.withdrawals.length === 0
+                      ? `No counter withdrawals or cash payouts posted for ${activeDate}.`
+                      : "Try clearing the search query or switching status filter."}
+                  </p>
+                </div>
               ) : (
-                <ul className="teller-callover__list teller-callover__list--tall">
+                <ul className="tco-list">
                   {callover.visibleWithdrawals.map((line) => {
                     const checked = callover.checkedIds.has(line.id);
                     const isField = isFieldPayoutLine(line);
                     return (
                       <li
                         key={line.id}
-                        className={`teller-callover__row${checked ? " teller-callover__row--checked" : ""}`}
+                        className={`tco-row${checked ? " tco-row--checked" : ""}`}
                       >
-                        <label className="teller-callover__row-label">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={calloverLocked}
-                            onChange={() => {
-                              if (!calloverLocked) {
-                                toggleTellerCalloverTx(sessionKey, line.id);
-                              }
-                            }}
-                          />
-                          <span className="teller-callover__row-main">
-                            <strong>{line.customerName}</strong>
-                            <span className="muted teller-callover__row-meta">
-                              {line.customerAccountNumber ? `${line.customerAccountNumber} · ` : ""}
-                              {formatTime(line.createdAt)} ·{" "}
-                              {isField ? "Field payout" : "Walk-in"}
-                              {!isPersonalTillMode ? ` · ${line.recordedByName}` : ""}
+                        <label className="tco-row__label">
+                          <span className="tco-checkbox-wrap">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={calloverLocked}
+                              onChange={() => {
+                                if (!calloverLocked) {
+                                  toggleTellerCalloverTx(sessionKey, line.id);
+                                }
+                              }}
+                            />
+                            <span className="tco-checkbox-box" aria-hidden="true">
+                              <svg viewBox="0 0 14 14" fill="none">
+                                <path
+                                  d="M2.8 7.3 5.7 10.2 11.2 4.2"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
                             </span>
                           </span>
-                          <span className="teller-callover__row-amt teller-callover__val--out">
+                          <span className="tco-avatar tco-avatar--out" aria-hidden="true">
+                            {getInitials(line.customerName)}
+                          </span>
+                          <span className="tco-row__main">
+                            <span className="tco-row__name">{line.customerName}</span>
+                            <span className="tco-row__meta">
+                              {line.customerAccountNumber ? (
+                                <span className="tco-mono-tag">{line.customerAccountNumber}</span>
+                              ) : null}
+                              <span className="tco-type-tag tco-type-tag--out">
+                                {isField ? "Field payout" : "Walk-in"}
+                              </span>
+                              <span>{formatTime(line.createdAt)}</span>
+                              {!isPersonalTillMode ? <span>· {line.recordedByName}</span> : null}
+                            </span>
+                          </span>
+                          <span className="tco-row__amount tco-val--out">
                             − {formatMoney(line.amount)}
                           </span>
                         </label>
@@ -838,30 +1481,31 @@ export function TellerCalloverPage({ role }: Props) {
         )}
       </section>
 
+      {/* Step 2 / Status / Next Steps */}
       {needsFloat ? (
         tillOpen && activePersonalSession ? (
-          <form className="card teller-callover-page__close" onSubmit={(e) => void handleCloseTill(e)}>
-            <div className="teller-callover__head">
-              <div>
-                <p className="susu-closing-editor__eyebrow">Step 2 · Drawer count &amp; close</p>
-                <h3>
+          <form className="card tco-close-card" onSubmit={(e) => void handleCloseTill(e)}>
+            <div className="tco-board__head">
+              <div className="tco-board__title-wrap">
+                <span className="tco-eyebrow">Step 2 · Drawer count &amp; close</span>
+                <h2>
                   {isPriorUnclosedTill
                     ? `Confirm call-over & close ${activePersonalSession.businessDate} till`
                     : "Confirm call-over & close till for today"}
-                </h3>
-                <p className="muted teller-callover__lead">
-                  Count physical cash in your drawer. Expected cash:{" "}
-                  <strong>{formatMoney(expectedCash)}</strong>
+                </h2>
+                <p className="muted">
+                  Count physical cash in your drawer and verify it against the expected balance
+                  below.
                 </p>
               </div>
               {closeVariancePreview ? (
                 <span
-                  className={`susu-closing-editor__pill ${
+                  className={`tco-pill ${
                     closeVariancePreview.type === "balanced"
-                      ? "susu-closing-editor__pill--ok"
+                      ? "tco-pill--ok"
                       : closeVariancePreview.type === "overage"
-                        ? "susu-closing-editor__pill--delta"
-                        : "susu-closing-editor__pill--shortage"
+                        ? "tco-pill--pending"
+                        : "tco-pill--danger"
                   }`}
                 >
                   {closeVariancePreview.type === "balanced"
@@ -873,10 +1517,39 @@ export function TellerCalloverPage({ role }: Props) {
               ) : null}
             </div>
 
+            {/* Cash Equation Strip */}
+            <div className="tco-equation" aria-label="Expected drawer cash calculation">
+              <div className="tco-equation__item">
+                <span>Float + extra</span>
+                <strong>{formatMoney(initialCash + extraCash)}</strong>
+              </div>
+              <span className="tco-equation__op" aria-hidden="true">+</span>
+              <div className="tco-equation__item">
+                <span>Deposits</span>
+                <strong className="tco-val--in">{formatMoney(callover.depositTotal)}</strong>
+              </div>
+              <span className="tco-equation__op" aria-hidden="true">−</span>
+              <div className="tco-equation__item">
+                <span>Withdrawals</span>
+                <strong className="tco-val--out">{formatMoney(callover.withdrawalTotal)}</strong>
+              </div>
+              <span className="tco-equation__op" aria-hidden="true">−</span>
+              <div className="tco-equation__item">
+                <span>Expenses</span>
+                <strong>{formatMoney(totalExpenses)}</strong>
+              </div>
+              <span className="tco-equation__op" aria-hidden="true">=</span>
+              <div className="tco-equation__item tco-equation__item--result">
+                <span>Expected drawer</span>
+                <strong>{formatMoney(expectedCash)}</strong>
+              </div>
+            </div>
+
+            {/* Attestation Checkbox */}
             <label
-              className={`teller-callover__confirm${
-                !callover.allItemsChecked ? " teller-callover__confirm--disabled" : ""
-              }`}
+              className={`tco-attestation${
+                !callover.allItemsChecked ? " tco-attestation--disabled" : ""
+              }${callover.confirmed ? " tco-attestation--checked" : ""}`}
             >
               <input
                 type="checkbox"
@@ -888,14 +1561,23 @@ export function TellerCalloverPage({ role }: Props) {
                 {callover.totalCount === 0
                   ? `I confirm I had no counter deposits or withdrawals for ${activeDate} and am ready to close my till.`
                   : callover.allItemsChecked
-                    ? `I have called over and verified all deposits and withdrawals for ${activeDate} against my slips and vouchers.`
-                    : `Check all ${callover.totalCount - callover.checkedCount} remaining item(s) in Step 1 above before confirming.`}
+                    ? `I have called over and verified all ${callover.totalCount} deposit(s) and withdrawal(s) for ${activeDate} against my physical slips and vouchers.`
+                    : `Check all ${callover.uncheckedCount} remaining item(s) in Step 1 above before confirming.`}
               </span>
             </label>
 
-            <div className="teller-callover-page__close-grid">
+            <div className="tco-close-grid">
               <label className="field">
-                <span>Actual cash counted</span>
+                <span className="tco-field-label-row">
+                  <span>Actual cash counted</span>
+                  <button
+                    type="button"
+                    className="tco-link-btn"
+                    onClick={() => setActualClosing(formatAccountingInput(expectedCash))}
+                  >
+                    Fill expected ({formatMoney(expectedCash)})
+                  </button>
+                </span>
                 <AccountingAmountInput
                   value={actualClosing}
                   onChange={setActualClosing}
@@ -917,9 +1599,9 @@ export function TellerCalloverPage({ role }: Props) {
                   onChange={(e) => setVarianceNote(e.target.value)}
                   placeholder={
                     closeVariancePreview?.type === "overage"
-                      ? "Why is there extra cash?"
+                      ? "Explain why there is extra cash in drawer…"
                       : closeVariancePreview?.type === "shortage"
-                        ? "Why is cash short?"
+                        ? "Explain why cash in drawer is short…"
                         : "Optional closing remark"
                   }
                   required={
@@ -931,14 +1613,8 @@ export function TellerCalloverPage({ role }: Props) {
             </div>
 
             {closeVariancePreview ? (
-              <p
-                className={`susu-closing-editor__diff ${
-                  closeVariancePreview.type === "balanced"
-                    ? "susu-closing-editor__diff--ok"
-                    : closeVariancePreview.type === "overage"
-                      ? "susu-closing-editor__diff--surplus"
-                      : "susu-closing-editor__diff--shortage"
-                }`}
+              <div
+                className={`tco-variance-box tco-variance-box--${closeVariancePreview.type}`}
                 role="status"
               >
                 {closeVariancePreview.type === "balanced" ? (
@@ -963,10 +1639,10 @@ export function TellerCalloverPage({ role }: Props) {
                     close.
                   </>
                 )}
-              </p>
+              </div>
             ) : null}
 
-            <div className="teller-callover-page__close-actions">
+            <div className="tco-close-actions">
               <button
                 type="submit"
                 className="button"
@@ -986,21 +1662,51 @@ export function TellerCalloverPage({ role }: Props) {
             </div>
           </form>
         ) : activePersonalSession?.status === "closed" ? (
-          <section className="card teller-callover-page__status-card">
-            <h3>Till closed for {activePersonalSession.businessDate}</h3>
-            <p className="muted">
-              Expected {formatMoney(activePersonalSession.expectedClosing ?? expectedCash)} ·
-              Counted {formatMoney(activePersonalSession.actualClosing ?? 0)}
-              {activePersonalSession.variance != null &&
-              Math.abs(activePersonalSession.variance) >= 0.005
-                ? ` · Variance ${activePersonalSession.variance > 0 ? "+" : "−"} ${formatMoney(Math.abs(activePersonalSession.variance))}`
-                : " · Balanced"}
-            </p>
-            <p className="muted">
-              Call-over verified ({callover.checkedCount}/{callover.totalCount} checked) and locked.
-            </p>
+          <section className="card tco-status-panel tco-status-panel--info">
+            <div className="tco-status-panel__head">
+              <span className="tco-status-panel__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v8.5a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5V11Z"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <div>
+                <span className="tco-eyebrow">Step 2 complete · Awaiting settlement</span>
+                <h3>Till closed for {activePersonalSession.businessDate}</h3>
+                <p className="muted">
+                  Call-over verified ({callover.checkedCount}/{callover.totalCount} checked) and
+                  permanently locked.
+                </p>
+              </div>
+            </div>
+            <div className="tco-status-metrics">
+              <div>
+                <span>Expected</span>
+                <strong>
+                  {formatMoney(activePersonalSession.expectedClosing ?? expectedCash)}
+                </strong>
+              </div>
+              <div>
+                <span>Counted</span>
+                <strong>{formatMoney(activePersonalSession.actualClosing ?? 0)}</strong>
+              </div>
+              <div>
+                <span>Variance</span>
+                <strong>
+                  {activePersonalSession.variance != null &&
+                  Math.abs(activePersonalSession.variance) >= 0.005
+                    ? `${activePersonalSession.variance > 0 ? "+" : "−"} ${formatMoney(Math.abs(activePersonalSession.variance))}`
+                    : "Balanced"}
+                </strong>
+              </div>
+            </div>
             {isAdminLike ? (
-              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <div className="tco-status-actions">
                 <button
                   type="button"
                   className="button"
@@ -1018,14 +1724,31 @@ export function TellerCalloverPage({ role }: Props) {
             )}
           </section>
         ) : activePersonalSession?.status === "settled" ? (
-          <section className="card teller-callover-page__status-card">
-            <h3>Till settled for {activePersonalSession.businessDate}</h3>
-            <p className="muted">
-              Call-over verified ({callover.checkedCount}/{callover.totalCount} checked) and locked.
-              Your till closing for today has been approved and returned to vault.
-            </p>
+          <section className="card tco-status-panel tco-status-panel--ok">
+            <div className="tco-status-panel__head">
+              <span className="tco-status-panel__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.7" />
+                  <path
+                    d="M8.2 12.2 10.9 14.9 16 9.4"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <div>
+                <span className="tco-eyebrow">End-of-day settled</span>
+                <h3>Till settled for {activePersonalSession.businessDate}</h3>
+                <p className="muted">
+                  Call-over verified ({callover.checkedCount}/{callover.totalCount} checked) and
+                  locked. Your till closing for today has been approved and returned to vault.
+                </p>
+              </div>
+            </div>
             {isAdminLike ? (
-              <div style={{ marginTop: "0.75rem" }}>
+              <div className="tco-status-actions">
                 <Link to="/app/susu/closing-balances" className="button">
                   Proceed to Closing balances (Vault close)
                 </Link>
@@ -1033,32 +1756,93 @@ export function TellerCalloverPage({ role }: Props) {
             ) : null}
           </section>
         ) : (
-          <section className="card teller-callover-page__status-card">
-            <h3>No open till for today</h3>
-            <p className="muted">
-              Request or open your daily branch float on{" "}
-              <Link to="/app/susu/collections">Susu → Branch counter</Link> before posting counter
-              transactions or closing a till.
-            </p>
+          <section className="card tco-status-panel">
+            <div className="tco-status-panel__head">
+              <span className="tco-status-panel__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <rect
+                    x="3.5"
+                    y="6"
+                    width="17"
+                    height="12"
+                    rx="2.5"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                  />
+                  <path
+                    d="M3.5 10h17"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                  />
+                </svg>
+              </span>
+              <div>
+                <span className="tco-eyebrow">Till inactive</span>
+                <h3>No open till for today</h3>
+                <p className="muted">
+                  Request or open your daily branch float on{" "}
+                  <Link to="/app/susu/collections">Susu → Branch counter</Link> before posting
+                  counter transactions or closing a till.
+                </p>
+              </div>
+            </div>
           </section>
         )
       ) : (
-        <section className="card teller-callover-page__status-card">
-          <h3>Review mode — next steps for closing</h3>
-          <p className="muted">
-            {callover.allItemsChecked
-              ? `All ${callover.totalCount} counter item(s) checked for ${activeDate}. `
-              : `${callover.checkedCount}/${callover.totalCount} counter item(s) checked for ${activeDate}. `}
-            Closing an open till happens in <strong>Susu → Till float</strong> (or by the cashier on
-            their own Teller call-over screen), and saving the branch vault count happens in{" "}
-            <strong>Susu → Closing balances</strong>.
-          </p>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
-            <Link to="/app/susu/till-float" className="button">
-              Open Till float (close / settle tills)
+        <section className="card tco-next-steps">
+          <div className="tco-next-steps__head">
+            <div>
+              <span className="tco-eyebrow">Review mode · Next steps</span>
+              <h3>Complete branch end-of-day closing</h3>
+              <p className="muted">
+                {callover.allItemsChecked
+                  ? `All ${callover.totalCount} counter item(s) checked for ${activeDate}.`
+                  : `${callover.checkedCount} of ${callover.totalCount} counter item(s) checked for ${activeDate}.`}{" "}
+                Proceed to settle open cashier tills and record the branch vault count.
+              </p>
+            </div>
+          </div>
+
+          <div className="tco-action-cards">
+            <Link to="/app/susu/till-float" className="tco-action-card tco-action-card--primary">
+              <span className="tco-action-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <rect
+                    x="3.5"
+                    y="5.5"
+                    width="17"
+                    height="13"
+                    rx="2.5"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                  />
+                  <circle cx="12" cy="12" r="2.75" stroke="currentColor" strokeWidth="1.7" />
+                </svg>
+              </span>
+              <div className="tco-action-card__body">
+                <strong>Till float management</strong>
+                <span>Review, close, and settle open teller tills</span>
+              </div>
+              <span className="tco-action-card__arrow" aria-hidden="true">→</span>
             </Link>
-            <Link to="/app/susu/closing-balances" className="button secondary">
-              Open Closing balances (Vault close)
+
+            <Link to="/app/susu/closing-balances" className="tco-action-card">
+              <span className="tco-action-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M4 19h16M5.5 19V8.5L12 4.5l6.5 4V19M9.5 12.5h5M9.5 15.5h5"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <div className="tco-action-card__body">
+                <strong>Closing balances (Vault close)</strong>
+                <span>Record branch vault physical cash &amp; lock the business day</span>
+              </div>
+              <span className="tco-action-card__arrow" aria-hidden="true">→</span>
             </Link>
           </div>
         </section>
