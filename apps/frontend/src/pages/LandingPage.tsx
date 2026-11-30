@@ -9,6 +9,8 @@ import { LiveChatWidget } from "../components/LiveChatWidget";
 import { RevealOnScroll } from "../components/RevealOnScroll";
 import { ThemeToggle } from "../components/ThemeToggle";
 
+const BMS_CONTACT_PHONE = "0545276368";
+
 const heroBadges = [
   "Unified Teller Counter",
   "Paystack Bank Lookup",
@@ -941,6 +943,9 @@ export function LandingPage() {
           <p>
             <strong>Email:</strong>{" "}
             <a href={`mailto:${BMS_CONTACT_EMAIL}`}>{BMS_CONTACT_EMAIL}</a>
+            {" · "}
+            <strong>Phone:</strong>{" "}
+            <a href={`tel:${BMS_CONTACT_PHONE}`}>{BMS_CONTACT_PHONE}</a>
           </p>
           <p className="muted">
             aabanker — Banking Management System for cooperatives and MFIs. Unified Teller Counter,
@@ -970,7 +975,8 @@ export function LandingPage() {
           operations.
         </p>
         <p className="muted">
-          Contact: <a href={`mailto:${BMS_CONTACT_EMAIL}`}>{BMS_CONTACT_EMAIL}</a>
+          Contact us: <a href={`mailto:${BMS_CONTACT_EMAIL}`}>{BMS_CONTACT_EMAIL}</a> ·{" "}
+          <a href={`tel:${BMS_CONTACT_PHONE}`}>{BMS_CONTACT_PHONE}</a>
         </p>
         <p className="muted">
           Multi-tenant · Unified Teller Counter · Paystack Verification · Owner SMS Alerts ·
