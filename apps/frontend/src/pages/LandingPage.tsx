@@ -10,173 +10,250 @@ import { RevealOnScroll } from "../components/RevealOnScroll";
 import { ThemeToggle } from "../components/ThemeToggle";
 
 const heroBadges = [
-  "Agency banking desks",
-  "Loans & solidarity groups",
-  "Investment management",
-  "Susu & member ledger",
-  "Universal staff hub"
+  "Unified Teller Counter",
+  "Paystack Bank Lookup",
+  "Till Float & Call-over",
+  "Owner SMS Alerts",
+  "SHA-256 Audit Trail",
+  "Loans & Investments"
+];
+
+const highlights = [
+  { value: "Unified Counter", label: "Susu, agency banking & Paystack lookup in one desk" },
+  { value: "Zero Cash Leak", label: "Till float, slip call-over & vault cash conservation" },
+  { value: "SHA-256 Audit", label: "Immutable trail with user, branch & client IP" },
+  { value: "Instant SMS", label: "Super-Admin-locked owner alerts on high-risk moves" }
 ];
 
 const pillars = [
   {
     tag: "Savings",
-    title: "Susu & member accounts",
-    text: "Daily collections, deposits, withdrawals, and one balance per member across every branch.",
-    points: ["Field agent posting", "Callover & till float", "Customer profiles & CIF"]
+    title: "Susu, savings & field routes",
+    text: "Daily mobilizer collections, automated cycle commissions, savings lock timing, and one member balance across every branch.",
+    points: [
+      "Route management & mobilizer batch call-overs",
+      "Same-day duplicate deposit protection",
+      "Rejected registration return-to-agent workflow"
+    ]
   },
   {
     tag: "Banking",
-    title: "Agency banking operations",
-    text: "Teller, customer service, and back office workflows with partner bank products and branch reconciliation.",
-    points: ["Deposits & withdrawals", "Account opening", "Back-office execution"],
+    title: "Unified Teller Counter & agency desk",
+    text: "Serve Susu, partner-bank agency deposits/withdrawals, and field cash payouts from one streamlined counter workspace.",
+    points: [
+      "Paystack partner-bank account lookup & auto-fill",
+      "One-click link & use new partner bank accounts",
+      "CS approval queues & back-office bank execution"
+    ],
     highlight: true
   },
   {
-    tag: "Finance",
-    title: "Accountant & auditor desks",
-    text: "Grouped dashboards for cash positions, trial balance, approvals, exception review, and branch summaries.",
-    points: ["Trial balance & vault control", "High-value transaction review", "Audit logs & compliance"]
+    tag: "End-of-day",
+    title: "Till float, call-over & vault close",
+    text: "Separate deposit float capacity and physical drawer cash, guided slip-by-slip verification, and disciplined branch vault closing.",
+    points: [
+      "Day capital = float + initial cash + top-ups",
+      "Slip & voucher call-over with progress ring",
+      "Auto-flagged drawer overages & shortages"
+    ]
   },
   {
-    tag: "People",
-    title: "HR & Universal Operations",
-    text: "Every staff member gets attendance, leave, loans, announcements, documents, and incident reporting in one hub.",
-    points: ["Employee profiles & payroll", "Leave & training records", "Incident workflow"]
+    tag: "Security",
+    title: "Owner alerts, locks & audit trail",
+    text: "Built-in executive protection with instant owner SMS alerts, hash-chained audit records, scheduled system locks, and field audits.",
+    points: [
+      "Super-Admin-locked owner security alert phone",
+      "SHA-256 logs with user, branch & full IP",
+      "Weekly/monthly coordinator–mobilizer audits"
+    ]
   },
   {
     tag: "Credit",
-    title: "Loans department",
-    text: "Individual and group solidarity lending with products, credit assessment, approval workflows, disbursement, and repayment tracking.",
-    points: ["Solidarity groups & members", "Guarantor & income capture", "Portfolio & overdue visibility"]
+    title: "Loans & solidarity lending",
+    text: "Individual and group solidarity lending with products, credit assessment, approvals, disbursements, and repayment tracking.",
+    points: [
+      "Solidarity groups, officers & members",
+      "Guarantor, income & KYC capture",
+      "Portfolio health & overdue visibility"
+    ]
   },
   {
-    tag: "Investments",
-    title: "Investment management",
-    text: "Fixed deposits, treasury bills, bonds, and shares—with configurable application forms, portfolio tracking, and maturity reports.",
-    points: ["Multi-tier product rates", "Customer CIF & PDF export", "Auto-renewal & redemption"]
+    tag: "Wealth & Ops",
+    title: "Investments, income & staff hub",
+    text: "Fixed deposits, T-bills, bonds, commission-to-capital transfers, HR payroll, role-filtered manual, and Universal Operations.",
+    points: [
+      "Investment portfolio, maturities & PDF CIF",
+      "Commission income to branch capital transfers",
+      "Attendance, leave, loans, docs & incidents"
+    ]
+  }
+];
+
+const tellerWorkflowSteps = [
+  {
+    step: "1",
+    title: "Allocate float + physical cash",
+    text: "Supervisors push or approve separate deposit float capacity and physical drawer notes in Till Float with live day-capital totals."
+  },
+  {
+    step: "2",
+    title: "Post on the Unified Teller Counter",
+    text: "Process Susu, Agency Banking, and field payouts from one counter—with instant Paystack bank account verification and duplicate guards."
+  },
+  {
+    step: "3",
+    title: "Call-over, settle & lock the vault",
+    text: "Verify every deposit slip and withdrawal voucher in Teller Call-over, reconcile physical cash, settle tills, and close the branch vault."
+  }
+];
+
+const securityControls = [
+  {
+    badge: "Executive SMS",
+    title: "Instant Owner Security Alerts",
+    text: "A Super-Admin-locked alert phone receives immediate SMS on owner drawings, capital voids, EOD vault totals, and commission transfers—bypassing branch mute settings."
+  },
+  {
+    badge: "Tamper-proof",
+    title: "Immutable SHA-256 Audit Trail",
+    text: "High-risk edits capture before/after snapshots alongside actor name & email, resolved branch, and normalized client IP address—with a one-click High-risk security filter."
+  },
+  {
+    badge: "Access control",
+    title: "System Locks & Schedules",
+    text: "Lock tenant or branch operations immediately or automatically on daily operating-hours schedules to prevent unauthorized after-hours posting."
+  },
+  {
+    badge: "Field oversight",
+    title: "Weekly & Monthly Mobilizer Audits",
+    text: "Configurable coordinator audit cadences prompt periodic physical passbook spot-checks per field agent and automatically escalate discrepancies."
+  },
+  {
+    badge: "Capital control",
+    title: "Commission-to-Capital Transfers",
+    text: "Every commission and fee links back to the customer and account, with audited transfers and reversals directly into Branch Capital."
+  },
+  {
+    badge: "Resilience",
+    title: "Data Migration & Nightly Backups",
+    text: "Go live cleanly with a 4-step audited opening-balance migration wizard, backed by encrypted nightly PostgreSQL backups and executive snapshots."
   }
 ];
 
 const bankingDesks = [
   {
-    icon: "₵",
-    title: "Teller desk",
-    text: "Record deposits, pay withdrawals, reconcile the till, and run the daybook from one workspace."
+    code: "TC",
+    title: "Unified teller counter",
+    text: "Handle Susu collections, partner-bank agency banking with Paystack lookup, field cash payouts, and slip call-over in one workspace."
   },
   {
-    icon: "☎",
+    code: "CS",
     title: "Customer service",
-    text: "Approve withdrawals, open accounts, and serve members at the counter with clear queues."
+    text: "Approve withdrawals, open accounts, review rejected mobilizer registrations, and serve members with clear counter queues."
   },
   {
-    icon: "🏦",
+    code: "BO",
     title: "Back office",
-    text: "Execute at the bank, balance company accounts across branches, and manage ecash requests."
+    text: "Execute partner-bank transactions, balance company accounts across branches, and fulfill ecash and liquidity requests."
   },
   {
-    icon: "📊",
+    code: "AC",
     title: "Accountant",
-    text: "Deposits, withdrawals, vault and bank cash, loan portfolios, trial balance, and branch financial summaries."
+    text: "Monitor vault and bank cash, trial balance, branch capital, commission income, loan portfolios, and branch financial summaries."
   },
   {
-    icon: "🔍",
+    code: "AU",
     title: "Auditor",
-    text: "Review queues, cash differences, reversed transactions, activity logs, and compliance exceptions."
+    text: "Inspect immutable SHA-256 audit logs, high-risk security events, drawer variances, reversed transactions, and mobilizer field audits."
   },
   {
-    icon: "👥",
+    code: "HR",
     title: "Human resources",
-    text: "Profiles, branch assignments, attendance, leave, appointments, payroll, roles, and training."
+    text: "Manage staff profiles, branch assignments, attendance, leave, appointments, payroll, custom job titles, and training."
   }
 ];
 
 const universalOps = [
-  { icon: "⏰", title: "Attendance", text: "Clock in and out, breaks, history, and monthly reports." },
-  { icon: "🌴", title: "Leave management", text: "Annual, sick, maternity, and other leave types with approvals." },
-  { icon: "💰", title: "Staff loans", text: "Apply, track repayments, and view schedules from your portal." },
-  { icon: "📢", title: "Announcements", text: "Company news, policies, holidays, and training notices." },
-  { icon: "📄", title: "Documents center", text: "Handbooks, SOPs, AML guidelines, and circulars in one library." },
-  { icon: "🚨", title: "Incident reporting", text: "Cash variances, fraud signals, complaints, and operational errors." }
+  { code: "AT", title: "Attendance", text: "Clock in and out, breaks, history, and monthly attendance reports." },
+  { code: "LV", title: "Leave management", text: "Annual, sick, maternity, and custom leave types with structured approvals." },
+  { code: "SL", title: "Staff loans", text: "Apply, track repayments, and review schedules from your staff portal." },
+  { code: "AN", title: "Announcements", text: "Company updates, operational circulars, holidays, and policy notices." },
+  { code: "SM", title: "Role-filtered Site Manual", text: "Built-in SOPs and desk guides automatically tailored to each user's role." },
+  { code: "IR", title: "Incident reporting", text: "Log cash variances, fraud signals, customer complaints, and operational errors." }
 ];
 
 const features = [
   {
-    icon: "🏢",
-    title: "Multi-tenant workspaces",
-    text: "Each cooperative runs in its own secure workspace with branches, subscribed products, and isolated data.",
+    code: "MT",
+    title: "Multi-tenant isolation",
+    text: "Each cooperative runs in its own isolated workspace with branches, subscribed modules, and super-admin controls.",
     tag: null
   },
   {
-    icon: "◎",
+    code: "CL",
     title: "Single customer ledger",
-    text: "Members keep one balance across branches—deposit or withdraw at any branch without splitting accounts.",
+    text: "Members maintain one unified balance across branches—deposit or withdraw anywhere without splitting accounts.",
     tag: null
   },
   {
-    icon: "⇄",
-    title: "Daily Susu & transactions",
-    text: "Record collections and movements with idempotent posting, audit trails, and live balance updates.",
-    tag: null
-  },
-  {
-    icon: "🏦",
-    title: "Agency banking module",
-    text: "Role-based desks for tellers, CS, back office, accountants, auditors, and HR—with collapsible sidebar navigation.",
+    code: "PS",
+    title: "Paystack bank verification",
+    text: "Instant partner-bank account name resolution, depositor auto-fill, and one-click account saving at the teller counter.",
     tag: "New"
   },
   {
-    icon: "🌐",
-    title: "Universal Operations",
-    text: "Every employee sees attendance, leave, staff loans, announcements, documents, and incidents in one staff hub.",
+    code: "TF",
+    title: "Modern Till Float & Call-over",
+    text: "Separate float capacity & physical cash, live drawer cash equations, checklist progress rings, and one-click settlement.",
     tag: "New"
   },
   {
-    icon: "💳",
-    title: "Loans & credit products",
-    text: "Individual and group solidarity loans with products, workflows, disbursement, and repayment tracking.",
+    code: "OS",
+    title: "Owner Security SMS Alerts",
+    text: "Instant executive SMS notifications for drawings, capital voids, vault closings, and commission transfers.",
+    tag: "Security"
+  },
+  {
+    code: "SL",
+    title: "System locks & schedules",
+    text: "Enforce operating hours automatically or pause workspace activity instantly during audits and incidents.",
+    tag: "Security"
+  },
+  {
+    code: "FA",
+    title: "Mobilizer field audits",
+    text: "Weekly or monthly coordinator audit prompts with automatic discrepancy notifications and full audit logging.",
+    tag: "New"
+  },
+  {
+    code: "CC",
+    title: "Commission-to-capital engine",
+    text: "Customer-attributed fee ledger with audited transfers and reversals from institutional income to branch capital.",
+    tag: "Finance"
+  },
+  {
+    code: "DM",
+    title: "4-step Data Migration wizard",
+    text: "Import legacy customers, accounts, and verified opening balances cleanly with a full audit trail.",
+    tag: "New"
+  },
+  {
+    code: "LN",
+    title: "Loans & solidarity lending",
+    text: "Individual and group credit products, guarantor assessment, approvals, disbursement, and repayment schedules.",
     tag: "Credit"
   },
   {
-    icon: "◆",
+    code: "IV",
     title: "Investment management",
-    text: "Fixed deposits, treasury bills, bonds, and shares with portfolio tracking, maturity processing, and PDF customer records.",
-    tag: "New"
+    text: "Fixed deposits, treasury bills, bonds, and shares with multi-tier rates, maturities, and PDF customer CIF exports.",
+    tag: "Wealth"
   },
   {
-    icon: "👥",
-    title: "Group solidarity lending",
-    text: "Register loan groups with officers and members; apply on behalf of members with full assessment.",
-    tag: null
-  },
-  {
-    icon: "📋",
-    title: "Credit assessment",
-    text: "Income, occupation, guarantor details, and identity capture—with printable application forms.",
-    tag: null
-  },
-  {
-    icon: "◇",
-    title: "Treasury & trial balance",
-    text: "Cash positions and movements where subscribed; accountants can reconcile vault, teller, and bank without extra modules.",
-    tag: "New"
-  },
-  {
-    icon: "⌂",
-    title: "Branches & head office",
-    text: "Head-office scope or branch-scoped staff. Mobilizers and coordinators work where members actually save.",
-    tag: null
-  },
-  {
-    icon: "▤",
-    title: "Reports & exports",
-    text: "Summary, agent, branch, and loans performance with CSV export for reconciliation and supervision.",
-    tag: null
-  },
-  {
-    icon: "🔐",
-    title: "Permission-driven access",
-    text: "Custom job titles and duty bundles—granular permissions without locking every user to a fixed role.",
-    tag: null
+    code: "BK",
+    title: "Encrypted nightly backups",
+    text: "Automated encrypted PostgreSQL backups and real-time background sync keep every branch resilient.",
+    tag: "Reliability"
   }
 ];
 
@@ -202,75 +279,68 @@ const loanSpotlight = [
   {
     step: "1",
     title: "Register solidarity groups",
-    text: "Create groups at a branch, assign roles, and onboard existing customers as members."
+    text: "Create groups at a branch, assign officers, and onboard existing customers as group members."
   },
   {
     step: "2",
     title: "Apply with full assessment",
-    text: "Staff capture guarantor, income, purpose, and identity photos before submission."
+    text: "Staff capture guarantor, income, loan purpose, and identity photos before submitting for review."
   },
   {
     step: "3",
     title: "Approve, disburse, repay",
-    text: "Workflow from pending approval through disbursement with installment tracking and overdue visibility."
+    text: "Structured workflow from approval through disbursement with installment tracking and overdue alerts."
   }
 ];
 
 const roles = [
   {
-    title: "Company administrator",
-    text: "Configures branches, users, products, commission rules, and job titles—the control center for each cooperative."
+    title: "Owner & company admin",
+    text: "Receives instant security SMS alerts, configures branches, schedules system locks, manages commission transfers, and supervises financial snapshots."
   },
   {
     title: "Teller & customer service",
-    text: "Serves members at the counter: deposits, withdrawals, account opening, and payout approvals."
+    text: "Operates the Unified Teller Counter with Paystack verification, runs slip-by-slip Teller Call-over, and reconciles drawer cash daily."
   },
   {
-    title: "Back office & finance",
-    text: "Executes bank transactions, balances company accounts, and supports accountant review queues."
+    title: "Coordinator & field mobilizer",
+    text: "Works assigned routes, posts Susu batches, fixes returned registrations, and completes weekly or monthly field audits."
   },
   {
-    title: "Accountant & auditor",
-    text: "Monitors cash positions, trial balance, exceptions, high-value items, and audit trails."
+    title: "Back office & accountant",
+    text: "Executes partner-bank settlements, monitors vault and bank liquidity, reviews trial balance, and approves branch capital allocations."
+  },
+  {
+    title: "Internal auditor",
+    text: "Verifies the SHA-256 immutable audit trail with user, branch, and IP details, investigates drawer variances, and tracks high-risk flags."
   },
   {
     title: "HR & every staff member",
-    text: "HR manages people operations; all staff use Universal Operations for attendance, leave, and workplace tools."
-  },
-  {
-    title: "Field agent & coordinator",
-    text: "Onboards customers, posts Susu collections, and—with permissions—supports loan applications in the field."
+    text: "HR manages staff and payroll; every employee uses Universal Operations and the role-filtered Site Manual daily."
   }
 ];
 
 const steps = [
   {
     n: "01",
-    title: "Onboard your cooperative",
-    text: "Contact us to register your organization with the products you need—Susu, agency banking, loans, investments, or treasury."
+    title: "Onboard & lock security settings",
+    text: "Register your cooperative with subscribed modules, branch structure, and a Super-Admin-locked Owner Security Alert phone."
   },
   {
     n: "02",
-    title: "Configure branches & desks",
-    text: "Set up branches, bank products, loan products, commission rules, and staff accounts with the right permissions."
+    title: "Migrate legacy data cleanly",
+    text: "Use the 4-step audited Data Migration wizard to bring over customers, routes, and verified opening balances without downtime."
   },
   {
     n: "03",
-    title: "Operate in the field & branch",
-    text: "Agents record Susu; tellers and CS serve members; back office executes at partner banks."
+    title: "Run field, counter & banking desks",
+    text: "Mobilizers collect on routes; tellers operate the Unified Counter with Paystack lookup; credit and investment desks serve members."
   },
   {
     n: "04",
-    title: "Supervise, report & comply",
-    text: "Accountants and auditors review dashboards; HR runs payroll; staff use Universal Operations daily."
+    title: "Call-over, vault close & audit",
+    text: "Complete Teller Call-over, settle tills, close branch vaults with instant Owner SMS confirmation, and review SHA-256 audit trails."
   }
-];
-
-const highlights = [
-  { value: "6+ desks", label: "Agency banking role workspaces" },
-  { value: "Loans", label: "Solidarity lending & credit workflows" },
-  { value: "Investments", label: "Portfolio, maturities & PDF exports" },
-  { value: "Live sync", label: "Dashboards refresh in the background" }
 ];
 
 export function LandingPage() {
@@ -299,7 +369,11 @@ export function LandingPage() {
 
   return (
     <div className="landing">
-      <header className={`landing-nav landing-animate-in landing-animate-in--nav${mobileMenuOpen ? " is-menu-open" : ""}`}>
+      <header
+        className={`landing-nav landing-animate-in landing-animate-in--nav${
+          mobileMenuOpen ? " is-menu-open" : ""
+        }`}
+      >
         <Link to="/" className="landing-nav-brand" onClick={() => setMobileMenuOpen(false)}>
           <BmsBrandIcon />
           <span>
@@ -310,11 +384,11 @@ export function LandingPage() {
 
         <nav className="landing-nav-links" aria-label="Primary">
           <a href="#platform" onClick={() => setMobileMenuOpen(false)}>Platform</a>
-          <a href="#banking" onClick={() => setMobileMenuOpen(false)}>Banking</a>
-          <a href="#universal-ops" onClick={() => setMobileMenuOpen(false)}>Staff hub</a>
+          <a href="#teller" onClick={() => setMobileMenuOpen(false)}>Teller &amp; EOD</a>
+          <a href="#security" onClick={() => setMobileMenuOpen(false)}>Security</a>
           <a href="#loans" onClick={() => setMobileMenuOpen(false)}>Loans</a>
           <a href="#investments" onClick={() => setMobileMenuOpen(false)}>Investments</a>
-          <a href="#features" onClick={() => setMobileMenuOpen(false)}>Features</a>
+          <a href="#features" onClick={() => setMobileMenuOpen(false)}>Capabilities</a>
           <a href="#contact" onClick={() => setMobileMenuOpen(false)}>Contact</a>
         </nav>
 
@@ -329,7 +403,11 @@ export function LandingPage() {
               <Link to="/login" className="landing-link-btn">
                 Sign in
               </Link>
-              <button type="button" className="button landing-nav-cta-desktop" onClick={handlePrimaryCta}>
+              <button
+                type="button"
+                className="button landing-nav-cta-desktop"
+                onClick={handlePrimaryCta}
+              >
                 Get started
               </button>
             </>
@@ -343,11 +421,21 @@ export function LandingPage() {
           >
             {mobileMenuOpen ? (
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <path
+                  d="M6 6l12 12M18 6L6 18"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
               </svg>
             ) : (
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <path
+                  d="M4 7h16M4 12h16M4 17h16"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
               </svg>
             )}
           </button>
@@ -356,11 +444,11 @@ export function LandingPage() {
         {mobileMenuOpen ? (
           <nav className="landing-mobile-drawer" aria-label="Mobile navigation">
             <a href="#platform" onClick={() => setMobileMenuOpen(false)}>Platform</a>
-            <a href="#banking" onClick={() => setMobileMenuOpen(false)}>Banking</a>
-            <a href="#universal-ops" onClick={() => setMobileMenuOpen(false)}>Staff hub</a>
+            <a href="#teller" onClick={() => setMobileMenuOpen(false)}>Teller &amp; EOD</a>
+            <a href="#security" onClick={() => setMobileMenuOpen(false)}>Security</a>
             <a href="#loans" onClick={() => setMobileMenuOpen(false)}>Loans</a>
             <a href="#investments" onClick={() => setMobileMenuOpen(false)}>Investments</a>
-            <a href="#features" onClick={() => setMobileMenuOpen(false)}>Features</a>
+            <a href="#features" onClick={() => setMobileMenuOpen(false)}>Capabilities</a>
             <a href="#contact" onClick={() => setMobileMenuOpen(false)}>Contact</a>
             <div className="landing-mobile-drawer__actions">
               {session?.accessToken && user ? (
@@ -386,94 +474,130 @@ export function LandingPage() {
         ) : null}
       </header>
 
+      {/* Hero Section */}
       <section className="landing-hero">
         <div className="landing-hero-copy">
           <p className="landing-eyebrow landing-animate-in landing-animate-in--1">
-            Savings, agency banking & staff operations for cooperatives
+            Multi-branch Susu, agency banking &amp; fraud-proof cash controls
           </p>
           <h1 className="landing-animate-in landing-animate-in--2">
-            Run Susu, branch banking, and{" "}
-            <span className="landing-gradient-text">every desk from one system</span>
+            Run every counter, vault, and{" "}
+            <span className="landing-gradient-text">branch desk with total control</span>
           </h1>
           <p className="landing-lead landing-animate-in landing-animate-in--3">
-            aabanker is a modern Banking Management System for multi-branch cooperatives and MFIs—daily Susu collections,
-            agency banking with teller and back-office desks, loans and investment management, accountant and auditor
-            control centres, HR operations, and Universal Operations so every employee can manage attendance, leave,
-            and workplace requests.
+            aabanker unifies daily Susu collections, a single Teller Counter with Paystack
+            partner-bank verification, disciplined Till Float and slip call-over, loans and
+            investments, Universal Operations for staff, and owner-grade security—with instant SMS
+            alerts and an immutable SHA-256 audit trail.
           </p>
-          <ul className="landing-hero-badges landing-animate-in landing-animate-in--4" aria-label="Highlights">
+          <ul
+            className="landing-hero-badges landing-animate-in landing-animate-in--4"
+            aria-label="Key capabilities"
+          >
             {heroBadges.map((badge) => (
               <li key={badge}>{badge}</li>
             ))}
           </ul>
           <div className="landing-hero-cta landing-animate-in landing-animate-in--5">
-            <button type="button" className="button landing-cta-primary" onClick={handlePrimaryCta}>
+            <button
+              type="button"
+              className="button landing-cta-primary"
+              onClick={handlePrimaryCta}
+            >
               {session?.accessToken && user ? "Open your dashboard" : "Sign in to your workspace"}
             </button>
-            <a href="#banking" className="button secondary landing-cta-secondary">
-              Explore agency banking
+            <a href="#security" className="button secondary landing-cta-secondary">
+              Explore security &amp; EOD controls
             </a>
           </div>
           <p className="landing-hero-note muted landing-animate-in landing-animate-in--6">
-            New to aabanker? Chat with our team or email us—we help cooperatives register and go live quickly.
+            Migrating from spreadsheets or a legacy system? Use our audited 4-step Data Migration
+            wizard to launch fast with verified opening balances.
           </p>
         </div>
 
+        {/* Modern Live Workspace Preview Bento */}
         <div className="landing-hero-panel landing-animate-in--panel" aria-hidden>
           <div className="landing-mock-card landing-animate-in landing-animate-in--6">
-            <p className="landing-mock-label">Accountant dashboard</p>
-            <p className="landing-mock-value">Cash &amp; liquidity</p>
-            <div className="landing-mock-bars">
-              <span className="landing-mock-bar" style={{ height: "45%" }} />
-              <span className="landing-mock-bar" style={{ height: "72%" }} />
-              <span className="landing-mock-bar" style={{ height: "58%" }} />
-              <span className="landing-mock-bar" style={{ height: "90%" }} />
-              <span className="landing-mock-bar" style={{ height: "65%" }} />
-              <span className="landing-mock-bar" style={{ height: "80%" }} />
+            <div className="landing-mock-card__top">
+              <div>
+                <p className="landing-mock-label">Unified Teller Counter &amp; EOD</p>
+                <p className="landing-mock-value">100% Call-over Verified</p>
+              </div>
+              <span className="landing-mock-pill landing-mock-pill--success">Vault Balanced</span>
             </div>
+            <div className="landing-mock-bars">
+              <span className="landing-mock-bar" style={{ height: "48%" }} />
+              <span className="landing-mock-bar" style={{ height: "74%" }} />
+              <span className="landing-mock-bar" style={{ height: "62%" }} />
+              <span className="landing-mock-bar" style={{ height: "92%" }} />
+              <span className="landing-mock-bar" style={{ height: "70%" }} />
+              <span className="landing-mock-bar" style={{ height: "86%" }} />
+            </div>
+            <p className="landing-mock-meta">
+              Till float · Slip checklist · Expected drawer reconciliation
+            </p>
           </div>
-          <div className="landing-mock-card landing-mock-card--small landing-animate-in landing-animate-in--7">
-            <p className="landing-mock-label">Universal Operations</p>
-            <p className="landing-mock-value">Staff hub</p>
-            <p className="landing-mock-meta">Attendance · Leave · Docs</p>
+
+          <div className="landing-mock-card landing-mock-card--small landing-mock-card--accent landing-animate-in landing-animate-in--7">
+            <p className="landing-mock-label">Owner Security SMS</p>
+            <p className="landing-mock-value">Instant Alert</p>
+            <p className="landing-mock-meta">Drawings · Voids · EOD vault · Transfers</p>
           </div>
+
           <div className="landing-mock-card landing-mock-card--small landing-animate-in landing-animate-in--8">
-            <p className="landing-mock-label">Loans portfolio</p>
-            <p className="landing-mock-value">GHS 2.4M</p>
-            <p className="landing-mock-meta">Disbursed · 18 pending approval</p>
+            <p className="landing-mock-label">Paystack Agency Lookup</p>
+            <p className="landing-mock-value">Auto-Verified</p>
+            <p className="landing-mock-meta">Partner bank lookup &amp; depositor fill</p>
           </div>
-          <div className="landing-mock-card landing-mock-card--small landing-mock-card--accent landing-animate-in landing-animate-in--8">
-            <p className="landing-mock-label">Investment desk</p>
-            <p className="landing-mock-value">42 active</p>
-            <p className="landing-mock-meta">Fixed deposits · T-bills · maturities</p>
+
+          <div className="landing-mock-card landing-mock-card--small landing-animate-in landing-animate-in--8">
+            <p className="landing-mock-label">Loans &amp; Investments</p>
+            <p className="landing-mock-value">Full Lifecycle</p>
+            <p className="landing-mock-meta">Solidarity credit · T-bills · PDF CIF</p>
           </div>
+
+          <div className="landing-mock-card landing-mock-card--small landing-animate-in landing-animate-in--8">
+            <p className="landing-mock-label">Field Oversight</p>
+            <p className="landing-mock-value">Zero Drift</p>
+            <p className="landing-mock-meta">Weekly/monthly mobilizer audits</p>
+          </div>
+
           <div className="landing-mock-card landing-mock-card--wide landing-animate-in landing-animate-in--8">
             <div className="landing-mock-row">
-              <span className="landing-mock-pill landing-mock-pill--success">Teller desk</span>
-              <span className="landing-mock-pill">Back office</span>
-              <span className="landing-mock-pill landing-mock-pill--warn">Trial balance</span>
+              <span className="landing-mock-pill landing-mock-pill--success">
+                SHA-256 Audit Chain
+              </span>
+              <span className="landing-mock-pill">System Locks</span>
+              <span className="landing-mock-pill landing-mock-pill--warn">High-Risk Filter</span>
+              <span className="landing-mock-pill">Nightly Backups</span>
             </div>
-            <p className="landing-mock-caption">Agency banking · role-based workspaces</p>
+            <p className="landing-mock-caption">
+              Actor name &amp; email · Resolved branch · Normalized client IP
+            </p>
           </div>
         </div>
       </section>
 
+      {/* Proof Highlights Strip */}
       <section className="landing-stats" id="highlights">
         {highlights.map((item, index) => (
-          <RevealOnScroll key={item.label} as="article" className="landing-stat" delay={index * 90}>
+          <RevealOnScroll key={item.label} as="article" className="landing-stat" delay={index * 80}>
             <p className="landing-stat-value">{item.value}</p>
             <p className="landing-stat-label">{item.label}</p>
           </RevealOnScroll>
         ))}
       </section>
 
+      {/* 6-Pillar Platform Overview */}
       <section className="landing-section landing-section--alt" id="platform">
         <RevealOnScroll className="landing-section-head landing-section-head--center">
-          <p className="landing-eyebrow">Products, one workspace</p>
-          <h2>Susu, banking, loans, investments, finance control, and staff operations together</h2>
+          <p className="landing-eyebrow">One unified banking suite</p>
+          <h2>Susu, agency banking, EOD cash control, security, credit &amp; wealth together</h2>
           <p className="muted landing-section-sub">
-            Start with daily collections. Add partner-bank agency workflows, credit and investment products,
-            accountant and auditor dashboards, and a Universal Operations hub so every employee has the tools they need.
+            Start with daily Susu collections and expand seamlessly into Paystack-verified agency
+            banking, till float &amp; call-over, owner SMS controls, solidarity loans, investments,
+            and Universal Operations.
           </p>
         </RevealOnScroll>
         <div className="landing-pillar-grid landing-pillar-grid--six">
@@ -481,8 +605,10 @@ export function LandingPage() {
             <RevealOnScroll
               key={pillar.title}
               as="article"
-              className={`landing-pillar-card${pillar.highlight ? " landing-pillar-card--highlight" : ""}`}
-              delay={index * 100}
+              className={`landing-pillar-card${
+                pillar.highlight ? " landing-pillar-card--highlight" : ""
+              }`}
+              delay={index * 80}
             >
               <span className="landing-pillar-tag">{pillar.tag}</span>
               <h3>{pillar.title}</h3>
@@ -497,21 +623,97 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* NEW Spotlight: Unified Teller Counter & EOD Cash Control */}
+      <section className="landing-section landing-teller-spotlight" id="teller">
+        <div className="landing-loans-spotlight__inner">
+          <RevealOnScroll className="landing-loans-spotlight__copy">
+            <p className="landing-eyebrow">Unified Teller Counter &amp; End-of-Day</p>
+            <h2>From morning float push to balanced vault close—zero spreadsheets</h2>
+            <p className="muted">
+              Tellers work from one modern counter for Susu, partner-bank agency banking, and field
+              payouts. Supervisors issue separate deposit float capacity and physical drawer cash,
+              and close the day through guided slip-by-slip Teller Call-over.
+            </p>
+            <ul className="landing-loans-checklist">
+              <li>Instant Paystack partner-bank account name verification &amp; depositor auto-fill</li>
+              <li>Separate float capacity and physical drawer cash (Day capital = float + cash)</li>
+              <li>Slip &amp; voucher Teller Call-over with live progress ring &amp; cash equation</li>
+              <li>Same-day duplicate deposit guard &amp; automatic drawer variance case flagging</li>
+            </ul>
+            <button
+              type="button"
+              className="button landing-cta-primary"
+              onClick={handlePrimaryCta}
+            >
+              {session?.accessToken && user ? "Open Teller workspace" : "See it in your workspace"}
+            </button>
+          </RevealOnScroll>
+          <div className="landing-loans-flow">
+            {tellerWorkflowSteps.map((item, index) => (
+              <RevealOnScroll
+                key={item.title}
+                as="article"
+                className="landing-loans-flow__step"
+                delay={index * 90}
+              >
+                <span className="landing-loans-flow__num">{item.step}</span>
+                <div>
+                  <h3>{item.title}</h3>
+                  <p>{item.text}</p>
+                </div>
+              </RevealOnScroll>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* NEW Spotlight: Owner Security, Governance & Audit Controls */}
+      <section className="landing-section landing-section--alt" id="security">
+        <RevealOnScroll className="landing-section-head landing-section-head--center">
+          <p className="landing-eyebrow">Security, governance &amp; fraud prevention</p>
+          <h2>Owner-grade protection built directly into every transaction</h2>
+          <p className="muted landing-section-sub">
+            Protect cooperative liquidity against unauthorized edits, silent vault variances, and
+            after-hours posting with hardware-free executive controls that staff cannot bypass.
+          </p>
+        </RevealOnScroll>
+        <div className="landing-security-grid">
+          {securityControls.map((item, index) => (
+            <RevealOnScroll
+              key={item.title}
+              as="article"
+              className="landing-security-card"
+              delay={index * 60}
+            >
+              <span className="landing-security-badge">{item.badge}</span>
+              <h3>{item.title}</h3>
+              <p>{item.text}</p>
+            </RevealOnScroll>
+          ))}
+        </div>
+      </section>
+
+      {/* Agency Banking Desks */}
       <section className="landing-section" id="banking">
         <RevealOnScroll className="landing-section-head">
-          <p className="landing-eyebrow">Agency banking</p>
-          <h2>Role desks for tellers, back office, finance, and HR</h2>
+          <p className="landing-eyebrow">Role-based workspaces</p>
+          <h2>Purpose-built desks for every department</h2>
           <p className="muted landing-section-sub">
-            Collapsible sidebar groups keep each job title focused—deposits and withdrawals at the counter, bank
-            execution in back office, trial balance and approvals for accountants, and exception review for auditors.
+            Clean, collapsible navigation keeps each role focused—from unified counter posting and
+            CS approvals to accountant trial balances, SHA-256 auditor queues, and HR payroll.
           </p>
         </RevealOnScroll>
         <div className="landing-feature-grid">
           {bankingDesks.map((desk, index) => (
-            <RevealOnScroll key={desk.title} as="article" className="landing-feature-card" delay={index * 50}>
+            <RevealOnScroll
+              key={desk.title}
+              as="article"
+              className="landing-feature-card"
+              delay={index * 50}
+            >
               <div className="landing-feature-card__head">
-                <span className="landing-feature-icon" aria-hidden>
-                  {desk.icon}
+                <span className="landing-code-badge" aria-hidden>
+                  {desk.code}
                 </span>
               </div>
               <h3>{desk.title}</h3>
@@ -521,21 +723,28 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* Universal Operations & Role-Filtered Site Manual */}
       <section className="landing-section landing-section--alt" id="universal-ops">
         <RevealOnScroll className="landing-section-head landing-section-head--center">
-          <p className="landing-eyebrow">Universal Operations</p>
-          <h2>Every staff member gets their own operations hub</h2>
+          <p className="landing-eyebrow">Universal Operations &amp; Staff Enablement</p>
+          <h2>Every employee gets their own operations hub and role-tailored manual</h2>
           <p className="muted landing-section-sub">
-            Not only managers—tellers, CS, coordinators, and back-office staff all see attendance, leave, internal
-            announcements, policy documents, and incident reporting from the same sidebar.
+            Tellers, field mobilizers, coordinators, CS, and back-office staff all access
+            attendance, leave, announcements, incident reporting, and an interactive Site Manual
+            filtered strictly to their job duties.
           </p>
         </RevealOnScroll>
         <div className="landing-feature-grid">
           {universalOps.map((item, index) => (
-            <RevealOnScroll key={item.title} as="article" className="landing-feature-card" delay={index * 50}>
+            <RevealOnScroll
+              key={item.title}
+              as="article"
+              className="landing-feature-card"
+              delay={index * 50}
+            >
               <div className="landing-feature-card__head">
-                <span className="landing-feature-icon" aria-hidden>
-                  {item.icon}
+                <span className="landing-code-badge landing-code-badge--teal" aria-hidden>
+                  {item.code}
                 </span>
                 <span className="landing-feature-tag">Staff</span>
               </div>
@@ -546,15 +755,16 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* Loans Spotlight */}
       <section className="landing-section landing-loans-spotlight" id="loans">
         <div className="landing-loans-spotlight__inner">
           <RevealOnScroll className="landing-loans-spotlight__copy">
             <p className="landing-eyebrow">Loans department</p>
             <h2>Group solidarity lending built for real cooperatives</h2>
             <p className="muted">
-              Register loan groups with officers and members, run credit assessment with guarantor and income details,
-              and move applications through approval, disbursement, and repayment—with printable forms your staff can
-              use in the field.
+              Register loan groups with officers and members, run credit assessment with guarantor
+              and income details, and move applications through approval, disbursement, and
+              repayment—with printable forms for field teams.
             </p>
             <ul className="landing-loans-checklist">
               <li>Individual and group solidarity products</li>
@@ -578,7 +788,12 @@ export function LandingPage() {
           </RevealOnScroll>
           <div className="landing-loans-flow">
             {loanSpotlight.map((item, index) => (
-              <RevealOnScroll key={item.title} as="article" className="landing-loans-flow__step" delay={index * 90}>
+              <RevealOnScroll
+                key={item.title}
+                as="article"
+                className="landing-loans-flow__step"
+                delay={index * 90}
+              >
                 <span className="landing-loans-flow__num">{item.step}</span>
                 <div>
                   <h3>{item.title}</h3>
@@ -590,15 +805,16 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* Investments Spotlight */}
       <section className="landing-section landing-investments-spotlight" id="investments">
         <div className="landing-loans-spotlight__inner landing-investments-spotlight__inner">
           <RevealOnScroll className="landing-loans-spotlight__copy">
             <p className="landing-eyebrow">Investment management</p>
             <h2>Fixed deposits, treasury bills, bonds, and shares in one portfolio</h2>
             <p className="muted">
-              Configure investment products with multi-tier rates, onboard customers through customizable application
-              forms with photos and KYC, and supervise the full lifecycle—from approval through maturity, redemption,
-              and auto-renewal—with printable customer records.
+              Configure investment products with multi-tier rates, onboard customers through
+              customizable application forms with photos and KYC, and supervise the full
+              lifecycle—from approval through maturity, redemption, and auto-renewal.
             </p>
             <ul className="landing-loans-checklist">
               <li>Product catalog with tenure and rate tiers</li>
@@ -617,12 +833,19 @@ export function LandingPage() {
                 document.getElementById("contact")?.scrollIntoView({ behavior: "smooth" });
               }}
             >
-              {session?.accessToken && user ? "Open your workspace" : "Talk to us about investments"}
+              {session?.accessToken && user
+                ? "Open your workspace"
+                : "Talk to us about investments"}
             </button>
           </RevealOnScroll>
           <div className="landing-loans-flow">
             {investmentSpotlight.map((item, index) => (
-              <RevealOnScroll key={item.title} as="article" className="landing-loans-flow__step" delay={index * 90}>
+              <RevealOnScroll
+                key={item.title}
+                as="article"
+                className="landing-loans-flow__step"
+                delay={index * 90}
+              >
                 <span className="landing-loans-flow__num">{item.step}</span>
                 <div>
                   <h3>{item.title}</h3>
@@ -634,21 +857,27 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* Complete Capabilities Grid */}
       <section className="landing-section" id="features">
         <RevealOnScroll className="landing-section-head">
           <p className="landing-eyebrow">Platform capabilities</p>
-          <h2>Everything your cooperative needs in one place</h2>
+          <h2>Everything modern cooperatives &amp; MFIs need in one system</h2>
           <p className="muted landing-section-sub">
-            From daily Susu in the field to accountant trial balance and staff incident reporting—aabanker is designed for
-            many branches, one member ledger, and teams who work on mobile as well as at the desk.
+            Engineered for multi-branch scale, real-time sync, strict cash conservation, and smooth
+            migration from legacy tools—on both desktop and mobile.
           </p>
         </RevealOnScroll>
         <div className="landing-feature-grid">
           {features.map((feature, index) => (
-            <RevealOnScroll key={feature.title} as="article" className="landing-feature-card" delay={index * 50}>
+            <RevealOnScroll
+              key={feature.title}
+              as="article"
+              className="landing-feature-card"
+              delay={index * 45}
+            >
               <div className="landing-feature-card__head">
-                <span className="landing-feature-icon" aria-hidden>
-                  {feature.icon}
+                <span className="landing-code-badge" aria-hidden>
+                  {feature.code}
                 </span>
                 {feature.tag ? <span className="landing-feature-tag">{feature.tag}</span> : null}
               </div>
@@ -659,14 +888,15 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* How It Works */}
       <section className="landing-section landing-section--alt" id="how-it-works">
         <RevealOnScroll className="landing-section-head">
           <p className="landing-eyebrow">How it works</p>
-          <h2>From onboarding to daily collections, banking, and staff ops</h2>
+          <h2>From legacy migration to daily collections, call-over &amp; executive alerts</h2>
         </RevealOnScroll>
         <ol className="landing-steps">
           {steps.map((step, index) => (
-            <RevealOnScroll key={step.n} as="li" className="landing-step" delay={index * 100}>
+            <RevealOnScroll key={step.n} as="li" className="landing-step" delay={index * 90}>
               <span className="landing-step-num">{step.n}</span>
               <div>
                 <h3>{step.title}</h3>
@@ -677,18 +907,19 @@ export function LandingPage() {
         </ol>
       </section>
 
+      {/* Roles */}
       <section className="landing-section" id="roles">
         <RevealOnScroll className="landing-section-head">
           <p className="landing-eyebrow">Who uses aabanker</p>
           <h2>Built for every layer of your organization</h2>
           <p className="muted landing-section-sub">
-            Role-based desks and permissions put the right tools in front of each team—without exposing internal
-            platform administration to branch staff.
+            Granular role permissions and tailored documentation put the right workspace in front of
+            every team member—from field mobilizers to owners and auditors.
           </p>
         </RevealOnScroll>
         <div className="landing-roles-grid">
           {roles.map((item, index) => (
-            <RevealOnScroll key={item.title} as="article" className="landing-role-card" delay={index * 80}>
+            <RevealOnScroll key={item.title} as="article" className="landing-role-card" delay={index * 70}>
               <h3>{item.title}</h3>
               <p>{item.text}</p>
             </RevealOnScroll>
@@ -696,48 +927,54 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* Contact */}
       <section className="landing-section" id="contact">
         <RevealOnScroll className="landing-section-head">
           <p className="landing-eyebrow">Contact</p>
           <h2>Ready to modernize your cooperative?</h2>
           <p className="muted landing-section-sub">
-            Tell us about your branches, Susu volume, agency banking partners, and lending plans. Use live chat
-            (bottom right) or email—we will help you evaluate aabanker for your organization.
+            Tell us about your branches, Susu volume, agency banking partners, and migration
+            timeline. Use live chat (bottom right) or email—our team will get you live quickly.
           </p>
         </RevealOnScroll>
-        <RevealOnScroll className="landing-contact-card card" delay={120}>
+        <RevealOnScroll className="landing-contact-card card" delay={100}>
           <p>
             <strong>Email:</strong>{" "}
             <a href={`mailto:${BMS_CONTACT_EMAIL}`}>{BMS_CONTACT_EMAIL}</a>
           </p>
           <p className="muted">
-            aabanker — Banking Management System for cooperatives and MFIs. Susu collections, agency banking desks,
-            loans, investment management, Universal Operations for staff, and finance control in one secure workspace.
+            aabanker — Banking Management System for cooperatives and MFIs. Unified Teller Counter,
+            Paystack verification, Till Float &amp; Call-over, Owner Security SMS alerts, SHA-256
+            audit trails, Loans, Investments, and Universal Operations in one workspace.
           </p>
         </RevealOnScroll>
       </section>
 
+      {/* Final CTA Band */}
       <RevealOnScroll as="section" className="landing-section landing-cta-band">
         <div>
-          <h2>Start with savings. Scale into banking and staff operations.</h2>
+          <h2>Start with savings. Scale with bank-grade cash controls.</h2>
           <p className="muted">
-            Sign in with credentials from your administrator, or contact us to register your cooperative on aabanker.
+            Sign in with credentials from your administrator, or contact us to onboard and migrate
+            your cooperative onto aabanker.
           </p>
         </div>
         <Link to="/login" className="button landing-cta-primary">
-          Sign in
+          {session?.accessToken && user ? "Open dashboard" : "Sign in"}
         </Link>
       </RevealOnScroll>
 
       <footer className="landing-footer">
         <p>
-          <strong>aabanker</strong> — Banking Management System for cooperative &amp; MFI operations.
+          <strong>aabanker</strong> — Banking Management System for cooperative &amp; MFI
+          operations.
         </p>
         <p className="muted">
           Contact: <a href={`mailto:${BMS_CONTACT_EMAIL}`}>{BMS_CONTACT_EMAIL}</a>
         </p>
         <p className="muted">
-          Multi-tenant · Susu &amp; agency banking · Loans &amp; investments · Universal Operations · Live sync
+          Multi-tenant · Unified Teller Counter · Paystack Verification · Owner SMS Alerts ·
+          SHA-256 Audit Trail · Loans &amp; Investments · Live Sync
         </p>
       </footer>
 
