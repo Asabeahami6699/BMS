@@ -239,6 +239,10 @@ customersRouter.get("/", requirePermission("customers.read"), async (req, res) =
       req.query.light === "true" ||
       req.query.light === "1";
 
+    const includePhotos =
+      req.query.includePhotos === "true" ||
+      req.query.includePhotos === "1";
+
     res.json(
 
       await listCustomers(context.tenantId, {
@@ -247,7 +251,8 @@ customersRouter.get("/", requirePermission("customers.read"), async (req, res) =
 
         status,
         branchId,
-        light
+        light,
+        includePhotos
 
       })
 

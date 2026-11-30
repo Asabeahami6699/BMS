@@ -1777,10 +1777,22 @@ const LIGHT_CUSTOMER_COLUMNS = [
 
 export async function listCustomers(
   tenantId: string,
-  options?: { agentId?: string; status?: string; light?: boolean; branchId?: string }
+  options?: {
+    agentId?: string;
+    status?: string;
+    /** Skip balance enrichment (used by desks/metadata lookups). Photos are excluded by default unless includePhotos is true. */
+    light?: boolean;
+    /** Include base64 photo_url / id_card_photo_url in list rows (default false to prevent high database egress). */
+    includePhotos?: boolean;
+    /** Explicitly include/exclude ledger account balance enrichment (defaults to !(light || agentId)). */
+    includeBalances?: boolean;
+    branchId?: string;
+  }
 ): Promise<Customer[]> {
   const supabase = getSupabaseAdminClient();
   const branchId = options?.branchId?.trim() || undefined;
+  const includePhotos = options?.includePhotos === true;
+  const includeBalances = options?.includeBalances ?? !(options?.light || options?.agentId);
 
   if (!supabase) {
     let rows = getTenantCustomers(tenantId);
@@ -1799,16 +1811,16 @@ export async function listCustomers(
       rows = rows.filter((c) => c.status === options.status);
     }
 
-    const withoutPhotos = options?.light
-      ? rows.map((row) => ({
+    const sanitized = includePhotos
+      ? rows
+      : rows.map((row) => ({
           ...row,
           photoUrl: undefined,
           idCardPhotoUrl: undefined
-        }))
-      : rows;
+        }));
 
-    const named = await enrichCustomersWithAgentNames(tenantId, withoutPhotos);
-    if (options?.light || options?.agentId) {
+    const named = await enrichCustomersWithAgentNames(tenantId, sanitized);
+    if (!includeBalances) {
       return named;
     }
     return enrichCustomersWithAccountBalances(tenantId, named);
@@ -1837,11 +1849,11 @@ export async function listCustomers(
     return q.order("created_at", { ascending: false });
   };
 
-  let { data, error } = await runCustomerListQuery(options?.light ? LIGHT_CUSTOMER_COLUMNS : "*");
+  let { data, error } = await runCustomerListQuery(includePhotos ? "*" : LIGHT_CUSTOMER_COLUMNS);
 
   if (
     error &&
-    options?.light &&
+    !includePhotos &&
     (isMissingPendingDailyColumn(error.message) ||
       isMissingIdCardTypeColumn(error.message) ||
       isMissingSavingsInitialDepositColumn(error.message))
@@ -1865,17 +1877,14 @@ export async function listCustomers(
     throw new Error(`Failed to list customers: ${error.message}`);
   }
 
-
-
   const customers = (data ?? []).map((row) =>
     mapCustomerRow(row as unknown as Record<string, unknown>)
   );
   const named = await enrichCustomersWithAgentNames(tenantId, customers);
-  if (options?.light || options?.agentId) {
+  if (!includeBalances) {
     return named;
   }
   return enrichCustomersWithAccountBalances(tenantId, named);
-
 }
 
 
@@ -1898,7 +1907,7 @@ export async function searchActiveCustomers(
 
   }
 
-  const all = await listCustomers(tenantId, { agentId, status: "active" });
+  const all = await listCustomers(tenantId, { agentId, status: "active", light: true });
 
   return all.filter(
 

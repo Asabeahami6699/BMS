@@ -43,7 +43,7 @@ function formatDob(dob?: string | null): string {
 
 export function CustomerVerifyModal({
   open,
-  customer,
+  customer: rawCustomer,
   branches,
   counterBranchId,
   accountBalance,
@@ -60,7 +60,21 @@ export function CustomerVerifyModal({
   const [failedIdPhoto, setFailedIdPhoto] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  const customerId = customer?.id ?? "";
+  const customerId = rawCustomer?.id ?? "";
+  const cachedDetail = useCustomerLedgerStore((s) =>
+    customerId ? s.detailByCustomer[customerId] : undefined
+  );
+  const customer =
+    rawCustomer && cachedDetail && cachedDetail.id === rawCustomer.id
+      ? {
+          ...rawCustomer,
+          ...cachedDetail,
+          loanReserveAmount: cachedDetail.loanReserveAmount ?? rawCustomer.loanReserveAmount,
+          lockedBalance: cachedDetail.lockedBalance ?? rawCustomer.lockedBalance,
+          withdrawableBalance: cachedDetail.withdrawableBalance ?? rawCustomer.withdrawableBalance,
+          accountBalance: cachedDetail.accountBalance ?? rawCustomer.accountBalance
+        }
+      : rawCustomer;
   const isSusu = (customer?.accountType ?? "susu") === "susu";
 
   useEffect(() => {

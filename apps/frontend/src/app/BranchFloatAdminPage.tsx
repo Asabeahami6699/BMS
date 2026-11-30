@@ -31,6 +31,24 @@ function formatDisplayDate(iso: string): string {
   }
 }
 
+function formatTimeStamp(iso?: string, todayIso?: string): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  const timeText = date.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit"
+  });
+  if (todayIso && iso.slice(0, 10) !== todayIso) {
+    const dateText = date.toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric"
+    });
+    return `${dateText}, ${timeText}`;
+  }
+  return timeText;
+}
+
 function getInitials(name: string): string {
   const parts = name
     .trim()
@@ -610,7 +628,8 @@ export function BranchFloatAdminPage({ role, currentUserId }: Props) {
                           <strong>{d.name}</strong>
                           <span className="muted">
                             {branchLabel(session.branchId)} ·{" "}
-                            <span className="tfa-date-chip">{session.businessDate}</span> · Expected{" "}
+                            <span className="tfa-date-chip">{session.businessDate}</span> ·
+                            Requested {formatTimeStamp(session.requestedAt)} · Expected{" "}
                             <strong>{formatMoney(exp)}</strong>
                           </span>
                         </div>
@@ -718,7 +737,8 @@ export function BranchFloatAdminPage({ role, currentUserId }: Props) {
                             </span>
                           </div>
                           <p className="muted">
-                            {branchLabel(s.branchId)} · {s.businessDate} · Requested{" "}
+                            {branchLabel(s.branchId)} · {s.businessDate} at{" "}
+                            <strong>{formatTimeStamp(s.requestedAt, todayIso)}</strong> · Requested{" "}
                             <strong>{formatMoney(pendingFloatAmount(s))}</strong>
                           </p>
                           {noteText ? <p className="tfa-request-card__note">“{noteText}”</p> : null}
@@ -827,7 +847,11 @@ export function BranchFloatAdminPage({ role, currentUserId }: Props) {
                         </span>
                         <div className="tfa-staff-cell__copy">
                           <strong>{d.name}</strong>
-                          <span className="muted">{branchLabel(s.branchId)}</span>
+                          <span className="muted">
+                            {branchLabel(s.branchId)} · Requested{" "}
+                            {formatTimeStamp(s.requestedAt, todayIso)}
+                            {s.closedAt ? ` · Closed ${formatTimeStamp(s.closedAt, todayIso)}` : ""}
+                          </span>
                         </div>
                       </div>
                       <div className="tfa-settle-metrics">
@@ -1035,8 +1059,8 @@ export function BranchFloatAdminPage({ role, currentUserId }: Props) {
                       <th>Branch</th>
                       <th>Status</th>
                       <th className="tfa-num">Float</th>
-                      <th className="tfa-num">Cash / Day capital</th>
-                      <th className="tfa-num">Expected cash</th>
+                      <th className="tfa-num">Cash / Cap</th>
+                      <th className="tfa-num">Expected</th>
                       <th className="tfa-num">Variance</th>
                       <th className="tfa-action-col">Action</th>
                     </tr>
@@ -1051,6 +1075,18 @@ export function BranchFloatAdminPage({ role, currentUserId }: Props) {
                         s.status === "open" || s.status === "closed" || s.status === "settled";
                       const variance = s.variance;
                       const hasVariance = variance != null && Math.abs(variance) >= 0.005;
+                      const reqTime = formatTimeStamp(s.requestedAt, todayIso);
+                      const allocTime = s.allocatedAt
+                        ? formatTimeStamp(s.allocatedAt, todayIso)
+                        : null;
+                      const closeTime = s.closedAt ? formatTimeStamp(s.closedAt, todayIso) : null;
+                      const timeTooltip = [
+                        `Requested: ${reqTime}`,
+                        allocTime && allocTime !== reqTime ? `Opened: ${allocTime}` : null,
+                        closeTime ? `Closed: ${closeTime}` : null
+                      ]
+                        .filter(Boolean)
+                        .join(" · ");
 
                       return (
                         <tr key={s.id}>
@@ -1069,10 +1105,16 @@ export function BranchFloatAdminPage({ role, currentUserId }: Props) {
                             <span className="tfa-branch-chip">{branchLabel(s.branchId)}</span>
                           </td>
                           <td>
-                            <span className={`tfa-status tfa-status--${s.status}`}>
-                              <span className="tfa-status__dot" aria-hidden="true" />
-                              {STATUS_LABEL[s.status]}
-                            </span>
+                            <div className="tfa-status-stack" title={timeTooltip}>
+                              <span className={`tfa-status tfa-status--${s.status}`}>
+                                <span className="tfa-status__dot" aria-hidden="true" />
+                                {STATUS_LABEL[s.status]}
+                              </span>
+                              <span className="tfa-status-time muted">
+                                Req {reqTime}
+                                {closeTime ? ` · Cls ${closeTime}` : ""}
+                              </span>
+                            </div>
                           </td>
                           <td className="tfa-num">
                             <strong>{formatMoney(s.openingFloat)}</strong>

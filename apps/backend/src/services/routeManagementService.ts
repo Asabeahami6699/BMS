@@ -759,7 +759,7 @@ export async function listCustomerAssignmentHistory(
 
   if (!supabase) {
     const { listCustomers } = await import("./customerService.js");
-    const customers = await listCustomers(tenantId).catch(() => [] as Customer[]);
+    const customers = await listCustomers(tenantId, { light: true }).catch(() => [] as Customer[]);
     const customerMap = new Map(
       customers.map((c) => [c.id, { fullName: c.fullName, accountNumber: c.accountNumber ?? null }])
     );
@@ -848,7 +848,7 @@ export async function getBranchLocationSuggestions(
   const branchActiveRoutes = allRoutes.filter(
     (r) => r.status === "active" && r.branchId === branchId
   );
-  const allCustomers = await listCustomers(tenantId);
+  const allCustomers = await listCustomers(tenantId, { light: true });
   const activeBranchCustomers = allCustomers.filter(
     (c) => c.status === "active" && c.homeBranchId === branchId
   );

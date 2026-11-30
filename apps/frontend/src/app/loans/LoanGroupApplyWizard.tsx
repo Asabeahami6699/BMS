@@ -6,6 +6,7 @@ import { createLoanApplication, getAuthMe, getLoanGroup } from "../api";
 import { useToast } from "../../components/Toast";
 import { toUserFacingError } from "../../lib/networkError";
 import { useCustomersLiveSync } from "../hooks/useCustomersLiveSync";
+import { useCustomerLedgerStore } from "../stores/customerLedgerStore";
 import { useCustomersStore } from "../stores/customersStore";
 import { useLoansStore } from "../stores/loansStore";
 import { AgentPhotoField } from "../../agent/components/AgentPhotoField";
@@ -102,9 +103,26 @@ export function LoanGroupApplyWizard({ role: _role }: Props) {
     [activeProducts, productId]
   );
 
-  const selectedCustomer = customers.find((c) => c.id === customerId);
+  const baseSelectedCustomer = customers.find((c) => c.id === customerId);
+  const cachedCustomerDetail = useCustomerLedgerStore((s) =>
+    customerId ? s.detailByCustomer[customerId] : undefined
+  );
+  const selectedCustomer = useMemo(() => {
+    if (!baseSelectedCustomer) return undefined;
+    if (cachedCustomerDetail && cachedCustomerDetail.id === baseSelectedCustomer.id) {
+      return { ...baseSelectedCustomer, ...cachedCustomerDetail };
+    }
+    return baseSelectedCustomer;
+  }, [baseSelectedCustomer, cachedCustomerDetail]);
   const disbursementBranch = activeBranches.find((b) => b.id === branchId);
   const branchLocked = me?.scopeType === "branch" && Boolean(me.branchId);
+
+  useEffect(() => {
+    if (!customerId) {
+      return;
+    }
+    void useCustomerLedgerStore.getState().ensureDetail(customerId);
+  }, [customerId]);
 
   const amountOutOfRange = useMemo(() => {
     if (!selectedProduct || !Number.isFinite(amountNum) || amountNum <= 0) {

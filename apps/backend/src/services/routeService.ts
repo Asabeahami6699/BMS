@@ -91,7 +91,7 @@ async function countMembers(tenantId: string, routeId: string): Promise<number> 
     return count ?? 0;
   }
   const { listCustomers } = await import("./customerService.js");
-  const customers = await listCustomers(tenantId).catch(() => []);
+  const customers = await listCustomers(tenantId, { light: true }).catch(() => []);
   return customers.filter((c) => c.routeId === routeId).length;
 }
 
@@ -225,7 +225,7 @@ async function syncRouteAgentToMembers(
 
   if (!supabase) {
     const { listCustomers, setCustomerAssignmentDirect } = await import("./customerService.js");
-    const members = (await listCustomers(tenantId)).filter((c) => c.routeId === route.id);
+    const members = (await listCustomers(tenantId, { light: true })).filter((c) => c.routeId === route.id);
     const history: Parameters<typeof recordCustomerAssignmentHistory>[0] = [];
     for (const member of members) {
       if ((member.assignedFieldAgentId ?? null) === fieldAgentId) {
@@ -462,7 +462,7 @@ export async function deleteFieldRoute(
   }
 
   const { listCustomers, setCustomerAssignmentDirect } = await import("./customerService.js");
-  const affected = (await listCustomers(tenantId)).filter((c) => c.routeId === routeId);
+  const affected = (await listCustomers(tenantId, { light: true })).filter((c) => c.routeId === routeId);
   for (const member of affected) {
     await setCustomerAssignmentDirect(tenantId, member.id, member.assignedFieldAgentId ?? null, null);
   }
@@ -494,7 +494,7 @@ export async function listRouteMembers(tenantId: string, routeId: string): Promi
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
     const { listCustomers } = await import("./customerService.js");
-    return (await listCustomers(tenantId))
+    return (await listCustomers(tenantId, { light: true }))
       .filter((c) => c.routeId === routeId)
       .map((c) => ({
         id: c.id,
@@ -551,7 +551,7 @@ export async function setRouteMembers(
 
   if (!supabase) {
     const { listCustomers, setCustomerAssignmentDirect } = await import("./customerService.js");
-    const allCustomers = await listCustomers(tenantId);
+    const allCustomers = await listCustomers(tenantId, { light: true });
     const history: Parameters<typeof recordCustomerAssignmentHistory>[0] = [];
 
     for (const c of allCustomers) {

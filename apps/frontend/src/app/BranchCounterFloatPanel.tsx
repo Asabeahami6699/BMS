@@ -772,6 +772,9 @@ export function BranchCounterFloatPanel({
                   <li key={s.id} className="branch-float__pending-item">
                     <span>
                       Cashier {s.cashierUserId.slice(0, 8)}… · {s.businessDate}
+                      {s.requestedAt
+                        ? ` at ${new Date(s.requestedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+                        : null}
                       {s.status === "requested"
                         ? ` · open till float ${formatMoney(s.openingFloat)} / cash ${formatMoney(s.initialCash ?? 0)}`
                         : null}

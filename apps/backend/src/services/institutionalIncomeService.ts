@@ -1649,7 +1649,7 @@ async function enrichEntriesWithCustomerDetails(
     }
   } else {
     const { listCustomers } = await import("./customerService.js");
-    const customers = await listCustomers(tenantId).catch(() => []);
+    const customers = await listCustomers(tenantId, { light: true }).catch(() => []);
     for (const c of customers) {
       customerDetails.set(c.id, {
         fullName: c.fullName.trim(),

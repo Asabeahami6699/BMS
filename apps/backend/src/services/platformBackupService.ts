@@ -350,7 +350,7 @@ export async function buildTenantFinancialSnapshot(
     getCompanyProfile(tenantId).catch(() => null),
     listBranches(tenantId),
     listUsersByTenant(tenantId),
-    listCustomers(tenantId, { light: !includePhotos }),
+    listCustomers(tenantId, { light: !includePhotos, includePhotos }),
     listTransactions(tenantId),
     fetchOptionalTenantRows("ledger_entries", tenantId),
     listAuditLogs(tenantId, { limit: 10000 }),

@@ -492,7 +492,7 @@ export async function getTenantMigrationContext(
   const [branches, staffList, customers] = await Promise.all([
     listBranches(tenantId),
     loadTenantActiveStaff(tenantId),
-    listCustomers(tenantId)
+    listCustomers(tenantId, { light: true })
   ]);
 
   const branchSummaries: MigrationBranchSummary[] = branches.map((b) => ({
@@ -564,7 +564,7 @@ export async function previewTenantMigration(
     resolveTenantRecord(tenantId),
     listBranches(tenantId),
     loadTenantActiveStaff(tenantId),
-    listCustomers(tenantId)
+    listCustomers(tenantId, { light: true })
   ]);
 
   if (branches.length === 0) {
