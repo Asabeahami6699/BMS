@@ -450,9 +450,9 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
                         borderRadius: "6px",
                         fontSize: "0.78rem",
                         fontWeight: 600,
-                        background: "rgba(254, 243, 199, 0.9)",
-                        border: "1px solid rgba(217, 119, 6, 0.45)",
-                        color: "#92400e",
+                        background: "var(--warning-soft)",
+                        border: "1px solid color-mix(in srgb, var(--warning) 40%, transparent)",
+                        color: "var(--warning)",
                         textAlign: "left"
                       }}
                     >

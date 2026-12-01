@@ -867,7 +867,7 @@ export function CalloverBatchesPage({ role }: Props) {
                   {initialExpected > 0 ? (
                     <div className="callover-batch-card__stat">
                       <span className="callover-batch-card__stat-label">Initial deposits held</span>
-                      <strong style={{ color: "#b45309" }}>+ {formatMoney(initialExpected)}</strong>
+                      <strong style={{ color: "var(--warning)" }}>+ {formatMoney(initialExpected)}</strong>
                     </div>
                   ) : (
                     <div className="callover-batch-card__stat">
@@ -912,9 +912,9 @@ export function CalloverBatchesPage({ role }: Props) {
                     style={{
                       margin: "0.75rem 0",
                       padding: "0.75rem 0.9rem",
-                      borderRadius: "10px",
-                      border: "1px solid rgba(217, 119, 6, 0.38)",
-                      background: "rgba(254, 243, 199, 0.35)"
+                      borderRadius: "var(--radius-md)",
+                      border: "1px solid color-mix(in srgb, var(--warning) 42%, var(--border))",
+                      background: "color-mix(in srgb, var(--warning-soft) 65%, var(--bg-surface-elevated))"
                     }}
                   >
                     <div
@@ -927,13 +927,13 @@ export function CalloverBatchesPage({ role }: Props) {
                         marginBottom: "0.45rem"
                       }}
                     >
-                      <strong style={{ fontSize: "0.9rem", color: "#92400e" }}>
+                      <strong style={{ fontSize: "0.9rem", color: "var(--warning)" }}>
                         Initial Savings Deposits Collected Today ({initialItems.length})
                       </strong>
                       <span style={{ fontSize: "0.84rem", fontWeight: 600 }}>
                         Batch {formatMoney(batch.totalAmount)} + Initial Deposits{" "}
                         {formatMoney(initialExpected)} ={" "}
-                        <span style={{ color: "#92400e" }}>
+                        <span style={{ color: "var(--warning)" }}>
                           {formatMoney(expectedCash)} expected
                         </span>
                       </span>
@@ -1014,8 +1014,9 @@ export function CalloverBatchesPage({ role }: Props) {
                                   borderRadius: "999px",
                                   fontSize: "0.72rem",
                                   fontWeight: 700,
-                                  background: "#fee2e2",
-                                  color: "#991b1b"
+                                  background: "var(--danger-soft)",
+                                  color: "var(--danger)",
+                                  border: "1px solid color-mix(in srgb, var(--danger) 35%, transparent)"
                                 }}
                               >
                                 {dup.matchType === "same_id_card"
@@ -1071,7 +1072,7 @@ export function CalloverBatchesPage({ role }: Props) {
                     </label>
                     {needsWrittenDupReason ? (
                       <label className="field" style={{ marginTop: "0.6rem" }}>
-                        <span style={{ fontWeight: 600, color: "#991b1b" }}>
+                        <span style={{ fontWeight: 600, color: "var(--danger)" }}>
                           Mandatory written explanation (exact-amount duplicate with initial/counter/cross-account deposit — logged in Audit trail)
                         </span>
                         <input

@@ -215,8 +215,8 @@ export function RegistrationReviewModal({
           aria-label="Initial savings deposit cash custody"
           style={{
             marginTop: "0.75rem",
-            borderColor: "rgba(217, 119, 6, 0.45)",
-            background: "rgba(254, 243, 199, 0.32)"
+            borderColor: "color-mix(in srgb, var(--warning) 45%, var(--border))",
+            background: "color-mix(in srgb, var(--warning-soft) 65%, var(--bg-surface-elevated))"
           }}
         >
           <div className="approval-route-box__head">
@@ -253,10 +253,12 @@ export function RegistrationReviewModal({
                 borderRadius: "8px",
                 border:
                   initialDepositCashHolder === "field_agent"
-                    ? "1.5px solid #b45309"
-                    : "1px solid var(--border, #e2e8f0)",
+                    ? "1.5px solid var(--warning)"
+                    : "1px solid var(--border)",
                 background:
-                  initialDepositCashHolder === "field_agent" ? "rgba(254, 243, 199, 0.65)" : "#fff",
+                  initialDepositCashHolder === "field_agent"
+                    ? "var(--warning-soft)"
+                    : "var(--bg-surface)",
                 cursor: "pointer"
               }}
             >
@@ -291,10 +293,12 @@ export function RegistrationReviewModal({
                 borderRadius: "8px",
                 border:
                   initialDepositCashHolder === "office"
-                    ? "1.5px solid #047857"
-                    : "1px solid var(--border, #e2e8f0)",
+                    ? "1.5px solid var(--success)"
+                    : "1px solid var(--border)",
                 background:
-                  initialDepositCashHolder === "office" ? "rgba(209, 250, 229, 0.55)" : "#fff",
+                  initialDepositCashHolder === "office"
+                    ? "var(--success-soft)"
+                    : "var(--bg-surface)",
                 cursor: "pointer"
               }}
             >

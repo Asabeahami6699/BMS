@@ -321,73 +321,100 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
   );
 
   return (
-    <article className="card">
-      <h2>Notification Settings</h2>
-      <p className="muted">Configure notification channels enabled on your subscription.</p>
-
-      <div className="settings-hub-grid">
-        <div className={`settings-hub-card ${hasSms ? "" : "settings-hub-card--static"}`}>
-          <strong>SMS Notifications (Arkesel)</strong>
+    <div className="notifications-page">
+      <section className="notifications-hero">
+        <div>
+          <p className="notifications-hero__eyebrow">Communications · Arkesel SMS &amp; Email</p>
+          <h2>Notification Settings</h2>
+          <p className="muted">
+            Configure customer alerts, monthly SMS billing, and monitor live carrier delivery status.
+          </p>
+        </div>
+        <div className="notifications-hero__badges">
           <span className={`status-pill status-pill--${hasSms ? "active" : "inactive"}`}>
-            {hasSms ? "Active add-on" : "Not on subscription"}
+            SMS: {hasSms ? (smsReady === false ? "Needs API key" : "Active") : "Not enabled"}
           </span>
+          <span className={`status-pill status-pill--${hasEmail ? "active" : "inactive"}`}>
+            Email: {hasEmail ? "Active" : "Not enabled"}
+          </span>
+        </div>
+      </section>
+
+      <div className="notifications-channel-grid">
+        <article className="card notifications-channel-card">
+          <div className="notifications-channel-card__head">
+            <div>
+              <h3>SMS Notifications (Arkesel)</h3>
+              <p className="muted">Automated customer SMS receipts and account alerts.</p>
+            </div>
+            <span className={`status-pill status-pill--${hasSms ? "active" : "inactive"}`}>
+              {hasSms ? "Active add-on" : "Not on subscription"}
+            </span>
+          </div>
 
           {!hasSms ? (
-            <p>Contact platform support to add SMS notifications to your subscription.</p>
+            <p className="muted">Contact platform support to add SMS notifications to your subscription.</p>
           ) : smsLoading ? (
             <p className="muted">Loading SMS settings…</p>
           ) : smsSettings ? (
-            <>
+            <div className="notifications-channel-card__body">
               {smsReady === false ? (
-                <p className="muted">
+                <div className="notifications-callout notifications-callout--warn" role="status">
                   Arkesel is not configured on the server yet. Ask your platform administrator to add the Arkesel API
                   key.
-                </p>
+                </div>
               ) : (
-                <p className="muted">
+                <p className="muted notifications-channel-card__desc">
                   Customers receive SMS when deposits, withdrawals, or daily susu collections are posted to their
                   account.
                 </p>
               )}
 
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={smsSettings.enabled}
-                  onChange={(e) => updateSettings({ enabled: e.target.checked })}
-                />
-                <span>Enable customer SMS alerts</span>
-              </label>
+              <div className="notifications-toggle-group">
+                <label className="checkbox-row notifications-toggle-row notifications-toggle-row--master">
+                  <input
+                    type="checkbox"
+                    checked={smsSettings.enabled}
+                    onChange={(e) => updateSettings({ enabled: e.target.checked })}
+                  />
+                  <span>
+                    <strong>Enable customer SMS alerts</strong>
+                    <small className="muted">Master switch for all automated customer SMS messages</small>
+                  </span>
+                </label>
 
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={smsSettings.notifyDeposit}
-                  disabled={!smsSettings.enabled}
-                  onChange={(e) => updateSettings({ notifyDeposit: e.target.checked })}
-                />
-                <span>Deposit credited</span>
-              </label>
+                <div className="notifications-toggle-subgrid">
+                  <label className="checkbox-row notifications-toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={smsSettings.notifyDeposit}
+                      disabled={!smsSettings.enabled}
+                      onChange={(e) => updateSettings({ notifyDeposit: e.target.checked })}
+                    />
+                    <span>Deposit credited</span>
+                  </label>
 
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={smsSettings.notifyWithdrawal}
-                  disabled={!smsSettings.enabled}
-                  onChange={(e) => updateSettings({ notifyWithdrawal: e.target.checked })}
-                />
-                <span>Withdrawal debited</span>
-              </label>
+                  <label className="checkbox-row notifications-toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={smsSettings.notifyWithdrawal}
+                      disabled={!smsSettings.enabled}
+                      onChange={(e) => updateSettings({ notifyWithdrawal: e.target.checked })}
+                    />
+                    <span>Withdrawal debited</span>
+                  </label>
 
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={smsSettings.notifyDailySusu}
-                  disabled={!smsSettings.enabled}
-                  onChange={(e) => updateSettings({ notifyDailySusu: e.target.checked })}
-                />
-                <span>Daily susu collection posted</span>
-              </label>
+                  <label className="checkbox-row notifications-toggle-row">
+                    <input
+                      type="checkbox"
+                      checked={smsSettings.notifyDailySusu}
+                      disabled={!smsSettings.enabled}
+                      onChange={(e) => updateSettings({ notifyDailySusu: e.target.checked })}
+                    />
+                    <span>Daily susu collection posted</span>
+                  </label>
+                </div>
+              </div>
 
               <div className="settings-sms-charges">
                 <strong>Monthly SMS charges</strong>
@@ -410,7 +437,7 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                   />
                   <span>Enable SMS charges</span>
                 </label>
-                <label>
+                <label className="field">
                   <span>Monthly charge (GHS)</span>
                   <input
                     type="number"
@@ -430,14 +457,14 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                       });
                     }}
                   />
-                  <p className="muted">
+                  <span className="muted notifications-field-hint">
                     Admin cannot set more than GHS {formatAccountAmount(MAX_SMS_MONTHLY_CHARGE_GHS)}. Customers with
                     insufficient balance are skipped until funds are available.
-                  </p>
+                  </span>
                 </label>
               </div>
 
-              <label>
+              <label className="field">
                 <span>Sender ID</span>
                 <input
                   type="text"
@@ -446,56 +473,66 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                   value={smsSettings.senderId ?? ""}
                   onChange={(e) => updateSettings({ senderId: e.target.value })}
                 />
-                <p className="muted">
+                <span className="muted notifications-field-hint">
                   Must match an Arkesel-approved sender ID (max 11 characters). New names are not deliverable until
-                  Arkesel approves them — they usually ask for your business registration certificate and an
-                  authorization letter on company letterhead. Register the ID in your Arkesel dashboard and wait for
-                  approval before enabling live customer SMS.
-                </p>
+                  Arkesel approves them — register the ID in your Arkesel dashboard before enabling live customer SMS.
+                </span>
               </label>
 
-              <div className="form-actions">
-                <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void handleSave()}>
+              <div className="notifications-card-actions">
+                <button
+                  type="button"
+                  className="button"
+                  disabled={saving}
+                  onClick={() => void handleSave()}
+                >
                   {saving ? "Saving…" : "Save SMS settings"}
                 </button>
               </div>
 
-              <hr />
-
-              <label>
-                <span>Send test SMS</span>
-                <input
-                  type="tel"
-                  placeholder="0244123456"
-                  value={testPhone}
-                  onChange={(e) => setTestPhone(e.target.value)}
-                />
-              </label>
-              <div className="form-actions">
+              <div className="notifications-test-box">
+                <label className="field notifications-test-box__field">
+                  <span>Send test SMS</span>
+                  <input
+                    type="tel"
+                    placeholder="0244123456"
+                    value={testPhone}
+                    onChange={(e) => setTestPhone(e.target.value)}
+                  />
+                </label>
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="button secondary"
                   disabled={testing || smsReady === false}
                   onClick={() => void handleTestSms()}
                 >
                   {testing ? "Sending…" : "Send test"}
                 </button>
               </div>
-            </>
+            </div>
           ) : null}
-        </div>
+        </article>
 
-        <div className="settings-hub-card settings-hub-card--static">
-          <strong>Email Notifications</strong>
-          <span className={`status-pill status-pill--${hasEmail ? "active" : "inactive"}`}>
-            {hasEmail ? "Active add-on" : "Not on subscription"}
-          </span>
-          <p>{hasEmail ? "Email channel configuration coming soon." : "Contact platform support to add email notifications."}</p>
-        </div>
+        <article className="card notifications-channel-card notifications-channel-card--compact">
+          <div className="notifications-channel-card__head">
+            <div>
+              <h3>Email Notifications</h3>
+              <p className="muted">Customer email receipts and transaction notices.</p>
+            </div>
+            <span className={`status-pill status-pill--${hasEmail ? "active" : "inactive"}`}>
+              {hasEmail ? "Active add-on" : "Not on subscription"}
+            </span>
+          </div>
+          <p className="muted" style={{ margin: 0 }}>
+            {hasEmail
+              ? "Email notifications are active on your subscription. Sent and undelivered emails appear in the Message log below."
+              : "Contact platform support to add email notifications to your subscription."}
+          </p>
+        </article>
       </div>
 
       {hasSms || hasEmail ? (
-        <section className="message-log message-log--modern">
+        <section className="card message-log message-log--modern">
           <div className="message-log__head">
             <div className="message-log__title-group">
               <h3>Message log</h3>
@@ -777,6 +814,6 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
           )}
         </section>
       ) : null}
-    </article>
+    </div>
   );
 }
