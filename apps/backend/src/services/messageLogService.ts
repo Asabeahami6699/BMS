@@ -493,7 +493,7 @@ export async function retryMessageLogItem(
 
     const { data, error } = await supabase
       .from("sms_outbox")
-      .select("id, phone, message_body, status")
+      .select("id, phone, message_body, status, provider_message_id")
       .eq("tenant_id", tenantId)
       .eq("id", parsed.rowId)
       .maybeSingle();
@@ -504,8 +504,11 @@ export async function retryMessageLogItem(
     if (!data) {
       throw new Error("Message not found");
     }
-    if (data.status !== "failed") {
-      throw new Error("Only failed messages can be retried");
+    const providerId =
+      typeof data.provider_message_id === "string" ? data.provider_message_id.trim() : "";
+    const isUnverifiedV1 = data.status === "sent" && providerId.startsWith("v1:");
+    if (data.status !== "failed" && !isUnverifiedV1) {
+      throw new Error("Only failed or unverified v1 messages can be retried");
     }
 
     const phone = String(data.phone ?? "").trim();

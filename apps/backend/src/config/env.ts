@@ -37,9 +37,9 @@ const envSchema = z.object({
   ARKESEL_SMS_BASE_URL: z.string().url().default("https://sms.arkesel.com"),
   /**
    * Arkesel transport mode:
-   * - "auto" (default): uses v2 with immediate drop detection & automatic v1 fallback circuit-breaker
-   * - "v1": sends directly via GET /sms/api?action=send-sms
-   * - "v2": sends via POST /api/v2/sms/send only
+   * - "auto" (default): sends via Arkesel v2 with a single transient retry on network/5xx errors
+   * - "v2": sends via POST /api/v2/sms/send without retry
+   * - "v1": explicitly sends via legacy GET /sms/api?action=send-sms
    */
   ARKESEL_API_MODE: z.enum(["auto", "v1", "v2"]).default("auto"),
   /** Live Ghana Paystack secret key (sk_live_...) for MoMo / bank account name resolution. */

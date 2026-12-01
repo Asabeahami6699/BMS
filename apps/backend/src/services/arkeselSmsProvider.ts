@@ -29,14 +29,11 @@ export class ArkeselSmsError extends Error {
   }
 }
 
-const V2_VERIFY_DELAY_MS = 1_200;
-const V2_CIRCUIT_BREAKER_MS = 10 * 60_000;
+const V2_TRANSIENT_RETRY_DELAY_MS = 750;
 
-/** When Arkesel v2 silently drops a message (404 right after 200), route via v1 for 10 min. */
-let v2DegradedUntil = 0;
-
+/** Kept as a no-op export for backwards compatibility with callers/tests. */
 export function resetArkeselCircuitBreakerForTests(): void {
-  v2DegradedUntil = 0;
+  // Arkesel v2 no longer uses a v1 fallback circuit breaker.
 }
 
 export function toArkeselDigits(phone: string): string {
@@ -71,7 +68,10 @@ function extractMessageId(body: unknown): string | undefined {
   return typeof record.id === "string" ? record.id : undefined;
 }
 
-function isPermanentClientError(message: string): boolean {
+function isPermanentClientError(message: string, statusCode?: number): boolean {
+  if (typeof statusCode === "number" && statusCode >= 400 && statusCode < 500 && statusCode !== 408 && statusCode !== 429) {
+    return true;
+  }
   return /not allowed to use this sender|invalid sender|no valid number|insufficient|balance|authentication|invalid api/i.test(
     message
   );
@@ -187,44 +187,11 @@ async function sendViaArkeselV1(input: {
   };
 }
 
-async function verifyArkeselV2MessageExists(input: {
-  baseUrl: string;
-  apiKey: string;
-  messageId: string;
-}): Promise<"confirmed" | "missing" | "unknown"> {
-  try {
-    const response = await fetch(
-      `${input.baseUrl}/api/v2/sms/${encodeURIComponent(input.messageId)}`,
-      {
-        method: "GET",
-        headers: {
-          "api-key": input.apiKey,
-          Accept: "application/json"
-        },
-        signal: AbortSignal.timeout(8_000)
-      }
-    );
-    const body = await parseJsonSafe(response);
-    const record = body && typeof body === "object" ? (body as Record<string, unknown>) : undefined;
-    const msg = record && typeof record.message === "string" ? record.message : "";
-
-    if (response.status === 404 || /no record found|does not exist/i.test(msg)) {
-      return "missing";
-    }
-    if (response.ok && record && String(record.status ?? "").toLowerCase() === "success") {
-      return "confirmed";
-    }
-    return "unknown";
-  } catch {
-    return "unknown";
-  }
-}
-
 export async function sendArkeselSms(input: {
   to: string;
   content: string;
   from?: string;
-  /** Override wait before checking if v2 actually persisted the message (useful in tests). */
+  /** Override backoff wait before transient v2 retry (useful in tests). */
   verifyDelayMs?: number;
 }): Promise<ArkeselSendResult> {
   if (!hasArkeselSmsConfig()) {
@@ -249,74 +216,30 @@ export async function sendArkeselSms(input: {
     content: input.content
   };
 
-  // Explicit v1 mode
+  // Explicit v1 mode (only when operator explicitly forces legacy v1)
   if (config.apiMode === "v1") {
     return sendViaArkeselV1(common);
   }
 
-  // Explicit v2 mode (no v1 fallback)
-  if (config.apiMode === "v2") {
-    return sendViaArkeselV2(common);
-  }
-
-  // Auto mode: if v2 recently dropped a message, route straight to v1 to avoid wasting credits
-  if (Date.now() < v2DegradedUntil) {
-    return sendViaArkeselV1({
-      ...common,
-      fallbackReason: "Arkesel v2 circuit-breaker active (using v1 queue)"
-    });
-  }
-
-  let v2Result: ArkeselSendResult;
+  // Default ("auto" and "v2"): always use Arkesel v2 so every SMS has a real trackable
+  // message ID and reliable Ghana carrier delivery. Never fall back to legacy v1 on
+  // read-after-write lag — live delivery reports verify status after 45s instead.
+  // Retry once on transient network/5xx/429 errors.
+  const retryDelay = input.verifyDelayMs ?? V2_TRANSIENT_RETRY_DELAY_MS;
   try {
-    v2Result = await sendViaArkeselV2(common);
+    return await sendViaArkeselV2(common);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Arkesel v2 failed";
-    if (isPermanentClientError(message)) {
+    const statusCode = err instanceof ArkeselSmsError ? err.statusCode : undefined;
+    if (config.apiMode === "v2" || isPermanentClientError(message, statusCode)) {
       throw err;
     }
-    console.warn(`[sms] Arkesel v2 error (${message}) — falling back to Arkesel v1`);
-    return sendViaArkeselV1({
-      ...common,
-      fallbackReason: `Arkesel v2 error: ${message}`
-    });
+    console.warn(`[sms] Arkesel v2 transient error (${message}) — retrying v2 once`);
+    if (retryDelay > 0) {
+      await sleep(retryDelay);
+    }
+    return sendViaArkeselV2(common);
   }
-
-  if (!v2Result.messageId) {
-    console.warn("[sms] Arkesel v2 returned no message ID — falling back to Arkesel v1");
-    v2DegradedUntil = Date.now() + V2_CIRCUIT_BREAKER_MS;
-    return sendViaArkeselV1({
-      ...common,
-      fallbackReason: "Arkesel v2 returned no message ID"
-    });
-  }
-
-  const verifyDelay = input.verifyDelayMs ?? V2_VERIFY_DELAY_MS;
-  if (verifyDelay > 0) {
-    await sleep(verifyDelay);
-  }
-
-  const check = await verifyArkeselV2MessageExists({
-    baseUrl: config.baseUrl,
-    apiKey: config.apiKey,
-    messageId: v2Result.messageId
-  });
-
-  if (check === "missing") {
-    v2DegradedUntil = Date.now() + V2_CIRCUIT_BREAKER_MS;
-    console.warn(
-      `[sms] Arkesel v2 silently dropped message ${v2Result.messageId} (404 No record found) — switching to Arkesel v1 for 10 min and resending via v1`
-    );
-    return sendViaArkeselV1({
-      ...common,
-      fallbackReason: `Arkesel v2 dropped message ${v2Result.messageId} (404)`
-    });
-  }
-
-  return {
-    ...v2Result,
-    verified: check === "confirmed"
-  };
 }
 
 /**

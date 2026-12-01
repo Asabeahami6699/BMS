@@ -49,11 +49,14 @@ function statusLabel(item: MessageLogItem): string {
   return "Waiting";
 }
 
-function statusClass(status: MessageLogItem["status"]): string {
-  if (status === "sent") {
+function statusClass(item: MessageLogItem): string {
+  if (item.status === "sent") {
+    if (item.deliveryStatus === "sent_v1") {
+      return "status-pill status-pill--pending";
+    }
     return "status-pill status-pill--active";
   }
-  if (status === "failed") {
+  if (item.status === "failed") {
     return "status-pill status-pill--failed";
   }
   return "status-pill status-pill--pending";
@@ -576,8 +579,13 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                   </thead>
                   <tbody>
                     {logItems.map((item) => {
+                      const isUnverifiedV1 =
+                        item.channel === "sms" &&
+                        item.status === "sent" &&
+                        item.deliveryStatus === "sent_v1";
                       const canRetry =
                         item.status === "failed" ||
+                        isUnverifiedV1 ||
                         (item.channel === "email" && item.status === "logged");
                       const isRetrying = retryingAllFailed || retryingMessageIds.includes(item.id);
                       return (
@@ -589,7 +597,7 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                           <td>{item.recipient}</td>
                           <td>
                             <div className="message-log__status-row">
-                              <span className={statusClass(item.status)}>{statusLabel(item)}</span>
+                              <span className={statusClass(item)}>{statusLabel(item)}</span>
                               {canRetry ? (
                                 <button
                                   type="button"
@@ -597,7 +605,11 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                                   disabled={isRetrying}
                                   onClick={() => void handleRetryItem(item)}
                                 >
-                                  {isRetrying ? "Retrying…" : "Retry"}
+                                  {isRetrying
+                                    ? "Retrying…"
+                                    : isUnverifiedV1
+                                      ? "Resend (v2)"
+                                      : "Retry"}
                                 </button>
                               ) : null}
                             </div>

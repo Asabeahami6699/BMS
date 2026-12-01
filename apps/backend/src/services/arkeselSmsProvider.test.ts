@@ -18,7 +18,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-describe("Arkesel v1 fallback, circuit breaker, delivery verification & sendTestCustomerSms", () => {
+describe("Arkesel v2 transport, transient retry, delivery verification & sendTestCustomerSms", () => {
   beforeEach(() => {
     resetArkeselCircuitBreakerForTests();
     vi.spyOn(envModule, "hasArkeselSmsConfig").mockReturnValue(true);
@@ -35,26 +35,22 @@ describe("Arkesel v1 fallback, circuit breaker, delivery verification & sendTest
     resetArkeselCircuitBreakerForTests();
   });
 
-  it("falls back to Arkesel v1 when v2 silently drops a message (404 No record found) and activates circuit breaker", async () => {
+  it("retries Arkesel v2 once on a transient 5xx error and never silently falls back to v1", async () => {
     const calls: string[] = [];
+    let attempt = 0;
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       calls.push(url);
+      attempt += 1;
 
       if (url.endsWith("/api/v2/sms/send")) {
+        if (attempt === 1) {
+          return jsonResponse({ status: "error", message: "Upstream gateway timeout" }, 503);
+        }
         return jsonResponse({
           status: "success",
-          data: [{ recipient: "233545276368", id: "dropped-uuid-1" }]
+          data: [{ recipient: "233545276368", id: "retried-v2-uuid-1" }]
         });
-      }
-      if (url.includes("/api/v2/sms/dropped-uuid-1")) {
-        return jsonResponse({ status: "error", message: "No record found." }, 404);
-      }
-      if (url.includes("/sms/api?")) {
-        expect(url).toContain("action=send-sms");
-        expect(url).toContain("to=233545276368");
-        expect(url).toContain("from=Evans+Susu");
-        return jsonResponse({ code: "ok", message: "Successfully Sent" });
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -66,36 +62,29 @@ describe("Arkesel v1 fallback, circuit breaker, delivery verification & sendTest
       verifyDelayMs: 0
     });
 
-    expect(first.transport).toBe("v1");
-    expect(first.messageId?.startsWith("v1:")).toBe(true);
-    expect(first.fallbackReason).toContain("dropped-uuid-1");
-    expect(calls).toHaveLength(3);
+    expect(first.transport).toBe("v2");
+    expect(first.messageId).toBe("retried-v2-uuid-1");
+    expect(calls).toHaveLength(2);
+    expect(calls.every((u) => u.endsWith("/api/v2/sms/send"))).toBe(true);
 
-    // Next call within 10 min must bypass v2 completely and go straight to v1
+    // Subsequent calls stay on v2 (no 10-minute v1 circuit breaker)
     const second = await sendArkeselSms({
       to: "0545276368",
       content: "Second alert",
       from: "Evans Susu",
       verifyDelayMs: 0
     });
-    expect(second.transport).toBe("v1");
-    expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(calls[3]).toContain("/sms/api?");
+    expect(second.transport).toBe("v2");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it("stays on v2 when Arkesel v2 confirms message existence", async () => {
+  it("returns Arkesel v2 message ID directly without premature 1.2s read-lag polling", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.endsWith("/api/v2/sms/send")) {
         return jsonResponse({
           status: "success",
           data: [{ recipient: "233545276368", id: "good-uuid-1" }]
-        });
-      }
-      if (url.includes("/api/v2/sms/good-uuid-1")) {
-        return jsonResponse({
-          status: "success",
-          data: { ID: "good-uuid-1", status: "DELIVERED" }
         });
       }
       throw new Error(`Unexpected URL: ${url}`);
@@ -109,9 +98,8 @@ describe("Arkesel v1 fallback, circuit breaker, delivery verification & sendTest
     });
 
     expect(result.transport).toBe("v2");
-    expect(result.verified).toBe(true);
     expect(result.messageId).toBe("good-uuid-1");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("does not fall back to v1 on permanent sender/balance errors", async () => {
@@ -260,7 +248,7 @@ describe("Arkesel v1 fallback, circuit breaker, delivery verification & sendTest
     expect(typeof updates[0].sent_at).toBe("string");
   });
 
-  it("retryMessageLogItem rejects retrying a message that is already sent", async () => {
+  it("retryMessageLogItem rejects retrying a v2 message that is already sent", async () => {
     const mockSupabase = {
       from: () => ({
         select: () => ({
@@ -271,7 +259,8 @@ describe("Arkesel v1 fallback, circuit breaker, delivery verification & sendTest
                   id: "row-sent-1",
                   phone: "233248031924",
                   message_body: "Already sent",
-                  status: "sent"
+                  status: "sent",
+                  provider_message_id: "real-v2-uuid-123"
                 },
                 error: null
               })
@@ -286,7 +275,72 @@ describe("Arkesel v1 fallback, circuit breaker, delivery verification & sendTest
 
     await expect(
       retryMessageLogItem("tenant-test-1", "sms:row-sent-1", ["sms_notifications"])
-    ).rejects.toThrow(/Only failed messages can be retried/i);
+    ).rejects.toThrow(/Only failed or unverified v1 messages can be retried/i);
+  });
+
+  it("retryMessageLogItem allows resending an unverified v1 SMS via v2", async () => {
+    vi.spyOn(tenantSmsSettingsService, "getTenantSmsSettings").mockResolvedValue({
+      tenantId: "tenant-test-1",
+      enabled: true,
+      notifyDeposit: true,
+      notifyWithdrawal: true,
+      notifyDailySusu: true,
+      smsChargesEnabled: false,
+      smsChargeAmountGhs: 0,
+      senderId: "Evans Susu"
+    });
+
+    const updates: Array<Record<string, unknown>> = [];
+    const mockSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  id: "row-v1-1",
+                  phone: "233536157902",
+                  message_body: "EVANS SUSU ENT: Mary Baidoo, your account has been created successfully.",
+                  status: "sent",
+                  provider_message_id: "v1:afcfb024-3231-42c5-8173-bd5077adb670"
+                },
+                error: null
+              })
+            })
+          })
+        }),
+        update: (payload: Record<string, unknown>) => {
+          updates.push(payload);
+          return {
+            eq: () => ({
+              eq: async () => ({ error: null })
+            })
+          };
+        }
+      })
+    };
+    vi.spyOn(supabaseClientModule, "getSupabaseAdminClient").mockReturnValue(
+      mockSupabase as unknown as ReturnType<typeof supabaseClientModule.getSupabaseAdminClient>
+    );
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      expect(url).toContain("/api/v2/sms/send");
+      return jsonResponse({
+        status: "success",
+        data: [{ recipient: "233536157902", id: "real-v2-resend-uuid" }]
+      });
+    });
+
+    const res = await retryMessageLogItem("tenant-test-1", "sms:row-v1-1", [
+      "sms_notifications"
+    ]);
+
+    expect(res.status).toBe("sent");
+    expect(res.transport).toBe("v2");
+    expect(res.messageId).toBe("real-v2-resend-uuid");
+    expect(updates).toHaveLength(1);
+    expect(updates[0].provider_message_id).toBe("real-v2-resend-uuid");
   });
 
   it("listMessageLog supports cursor pagination (hasMore / nextBefore) and date/status filters", async () => {
