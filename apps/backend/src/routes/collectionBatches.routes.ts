@@ -346,6 +346,10 @@ collectionBatchesRouter.post("/:batchId/post", requirePermission("transactions.c
         : undefined;
   const confirmDifferencesReviewed = req.body?.confirmDifferencesReviewed === true;
   const confirmDuplicatesReviewed = req.body?.confirmDuplicatesReviewed === true;
+  const duplicateReviewReason =
+    typeof req.body?.duplicateReviewReason === "string"
+      ? req.body.duplicateReviewReason.trim()
+      : undefined;
 
   try {
     const before = await getCollectionBatchById(
@@ -367,7 +371,12 @@ collectionBatchesRouter.post("/:batchId/post", requirePermission("transactions.c
         scopeType: context.scopeType
       },
       batchId,
-      { cashReceivedAmount, confirmDifferencesReviewed, confirmDuplicatesReviewed }
+      {
+        cashReceivedAmount,
+        confirmDifferencesReviewed,
+        confirmDuplicatesReviewed,
+        duplicateReviewReason
+      }
     );
     setRequestAuditContext(req, {
       entityType: "collection_batch",
@@ -390,7 +399,9 @@ collectionBatchesRouter.post("/:batchId/post", requirePermission("transactions.c
       metadata: {
         fieldAgentId: batch.fieldAgentId,
         businessDate: batch.businessDate,
-        confirmDifferencesReviewed
+        confirmDifferencesReviewed,
+        ...(confirmDuplicatesReviewed ? { confirmDuplicatesReviewed } : {}),
+        ...(duplicateReviewReason ? { duplicateReviewReason } : {})
       }
     });
     res.json(batch);

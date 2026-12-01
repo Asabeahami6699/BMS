@@ -594,8 +594,13 @@ export function CustomerDetailsView({
                         </span>
                       </div>
                       {displayedLedger.map((entry) => {
+                        const isSavingsInitialDeposit =
+                          entry.transactionType === "deposit" &&
+                          Boolean(entry.notes?.toLowerCase().startsWith("savings initial deposit"));
                         const susuDetail =
-                          entry.transactionType === "daily_susu" || entry.transactionType === "susu_reversal";
+                          entry.transactionType === "daily_susu" ||
+                          entry.transactionType === "susu_reversal" ||
+                          isSavingsInitialDeposit;
                         const settledShortage = Boolean(
                           entry.notes?.toLowerCase().includes("settled shortage")
                         );

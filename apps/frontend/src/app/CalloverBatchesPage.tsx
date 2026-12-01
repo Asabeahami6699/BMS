@@ -118,6 +118,7 @@ export function CalloverBatchesPage({ role }: Props) {
   const [cashByBatchId, setCashByBatchId] = useState<Record<string, string>>({});
   const [reviewedDiffByBatchId, setReviewedDiffByBatchId] = useState<Record<string, boolean>>({});
   const [reviewedDupByBatchId, setReviewedDupByBatchId] = useState<Record<string, boolean>>({});
+  const [dupReasonByBatchId, setDupReasonByBatchId] = useState<Record<string, string>>({});
   const [settleId, setSettleId] = useState<string | null>(null);
   const [settleAmount, setSettleAmount] = useState("");
   const [settleMethod, setSettleMethod] = useState<CashVarianceSettlementMethod>("cash_repayment");
@@ -219,7 +220,9 @@ export function CalloverBatchesPage({ role }: Props) {
     autoPostableBatches.length > 0 && totals.ready === autoPostableBatches.length;
   const allCashReady =
     autoPostableBatches.length > 0 &&
-    autoPostableBatches.every((b) => cashFlag(b.totalAmount, cashByBatchId[b.id] ?? "").amount != null);
+    autoPostableBatches.every(
+      (b) => cashFlag(b.expectedCashHandover ?? b.totalAmount, cashByBatchId[b.id] ?? "").amount != null
+    );
   const allReady = allLineReady && allCashReady;
 
   const postingRef = useRef(false);
@@ -237,6 +240,10 @@ export function CalloverBatchesPage({ role }: Props) {
       return;
     }
     const hasDups = Boolean(batch.hasSameDayDuplicates);
+    const needsWrittenDupReason = Boolean(
+      batch.sameDayDuplicates?.some((d) => d.requiresWrittenReason)
+    );
+    const dupReason = (dupReasonByBatchId[batch.id] ?? "").trim();
     if (hasDups && !reviewedDupByBatchId[batch.id]) {
       showToast(
         "Review the same-day duplicate deposit alert first — remove duplicate line(s) or confirm they are separate physical payments.",
@@ -244,7 +251,15 @@ export function CalloverBatchesPage({ role }: Props) {
       );
       return;
     }
-    const cash = cashFlag(batch.totalAmount, cashByBatchId[batch.id] ?? "");
+    if (hasDups && needsWrittenDupReason && dupReason.length < 8) {
+      showToast(
+        "Write an explicit reason (at least 8 characters) explaining why this exact-amount duplicate is a separate physical payment.",
+        "error"
+      );
+      return;
+    }
+    const expectedCash = batch.expectedCashHandover ?? batch.totalAmount;
+    const cash = cashFlag(expectedCash, cashByBatchId[batch.id] ?? "");
     if (cash.amount == null) {
       showToast("Enter the cash amount the mobilizer brought before posting", "error");
       return;
@@ -253,7 +268,8 @@ export function CalloverBatchesPage({ role }: Props) {
     try {
       const posted = await postBatch(batch.id, cash.amount, {
         confirmDifferencesReviewed: hasDiffs,
-        confirmDuplicatesReviewed: hasDups
+        confirmDuplicatesReviewed: hasDups,
+        ...(hasDups && dupReason ? { duplicateReviewReason: dupReason } : {})
       });
       const flag =
         posted.cashVarianceStatus === "balanced"
@@ -461,7 +477,10 @@ export function CalloverBatchesPage({ role }: Props) {
     try {
       const cashMap: Record<string, number> = {};
       for (const batch of autoPostableBatches) {
-        const cash = cashFlag(batch.totalAmount, cashByBatchId[batch.id] ?? "");
+        const cash = cashFlag(
+          batch.expectedCashHandover ?? batch.totalAmount,
+          cashByBatchId[batch.id] ?? ""
+        );
         if (cash.amount == null) {
           throw new Error("Missing cash amount");
         }
@@ -685,11 +704,21 @@ export function CalloverBatchesPage({ role }: Props) {
             const expanded = expandedId === batch.id;
             const lineTotals = batchLineSum(batch);
             const totalsMatch = batchTotalsMatch(batch);
-            const cash = cashFlag(batch.totalAmount, cashByBatchId[batch.id] ?? "");
+            const initialExpected = batch.initialDepositHandover?.expectedTotal ?? 0;
+            const initialItems = batch.initialDepositHandover?.items ?? [];
+            const expectedCash = batch.expectedCashHandover ?? batch.totalAmount;
+            const cash = cashFlag(expectedCash, cashByBatchId[batch.id] ?? "");
             const hasDiffs = Boolean(batch.hasReportedDifferences);
             const diffConfirmed = !hasDiffs || Boolean(reviewedDiffByBatchId[batch.id]);
             const hasDups = Boolean(batch.hasSameDayDuplicates);
-            const dupConfirmed = !hasDups || Boolean(reviewedDupByBatchId[batch.id]);
+            const needsWrittenDupReason = Boolean(
+              batch.sameDayDuplicates?.some((d) => d.requiresWrittenReason)
+            );
+            const dupReasonValue = dupReasonByBatchId[batch.id] ?? "";
+            const dupConfirmed =
+              !hasDups ||
+              (Boolean(reviewedDupByBatchId[batch.id]) &&
+                (!needsWrittenDupReason || dupReasonValue.trim().length >= 8));
             const canPost = totalsMatch && cash.amount != null && diffConfirmed && dupConfirmed;
             return (
               <article
@@ -835,18 +864,31 @@ export function CalloverBatchesPage({ role }: Props) {
                     <span className="callover-batch-card__stat-label">Batch total</span>
                     <strong>{formatMoney(batch.totalAmount)}</strong>
                   </div>
+                  {initialExpected > 0 ? (
+                    <div className="callover-batch-card__stat">
+                      <span className="callover-batch-card__stat-label">Initial deposits held</span>
+                      <strong style={{ color: "#b45309" }}>+ {formatMoney(initialExpected)}</strong>
+                    </div>
+                  ) : (
+                    <div className="callover-batch-card__stat">
+                      <span className="callover-batch-card__stat-label">Line sum</span>
+                      <strong className={totalsMatch ? undefined : "callover-batch-card__stat--bad"}>
+                        {formatMoney(lineTotals)}
+                      </strong>
+                    </div>
+                  )}
                   <div className="callover-batch-card__stat">
-                    <span className="callover-batch-card__stat-label">Line sum</span>
-                    <strong className={totalsMatch ? undefined : "callover-batch-card__stat--bad"}>
-                      {formatMoney(lineTotals)}
+                    <span className="callover-batch-card__stat-label">
+                      {initialExpected > 0 ? "Expected cash handover" : "Customers"}
+                    </span>
+                    <strong>
+                      {initialExpected > 0 ? formatMoney(expectedCash) : batch.lineCount}
                     </strong>
                   </div>
                   <div className="callover-batch-card__stat">
-                    <span className="callover-batch-card__stat-label">Customers</span>
-                    <strong>{batch.lineCount}</strong>
-                  </div>
-                  <div className="callover-batch-card__stat">
-                    <span className="callover-batch-card__stat-label">Cash vs batch</span>
+                    <span className="callover-batch-card__stat-label">
+                      {initialExpected > 0 ? "Cash vs expected" : "Cash vs batch"}
+                    </span>
                     <strong
                       className={
                         cash.tone === "ok"
@@ -863,14 +905,81 @@ export function CalloverBatchesPage({ role }: Props) {
                   </div>
                 </div>
 
+                {initialItems.length > 0 ? (
+                  <div
+                    role="region"
+                    aria-label="Initial savings deposits collected today"
+                    style={{
+                      margin: "0.75rem 0",
+                      padding: "0.75rem 0.9rem",
+                      borderRadius: "10px",
+                      border: "1px solid rgba(217, 119, 6, 0.38)",
+                      background: "rgba(254, 243, 199, 0.35)"
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: "0.4rem",
+                        marginBottom: "0.45rem"
+                      }}
+                    >
+                      <strong style={{ fontSize: "0.9rem", color: "#92400e" }}>
+                        Initial Savings Deposits Collected Today ({initialItems.length})
+                      </strong>
+                      <span style={{ fontSize: "0.84rem", fontWeight: 600 }}>
+                        Batch {formatMoney(batch.totalAmount)} + Initial Deposits{" "}
+                        {formatMoney(initialExpected)} ={" "}
+                        <span style={{ color: "#92400e" }}>
+                          {formatMoney(expectedCash)} expected
+                        </span>
+                      </span>
+                    </div>
+                    <ul className="callover-batch-card__diff-list" style={{ margin: 0 }}>
+                      {initialItems.map((item) => (
+                        <li key={item.customerId}>
+                          <span>
+                            <strong>{item.fullName}</strong>
+                            {item.accountNumber ? ` (${item.accountNumber})` : ""}
+                          </span>
+                          <span style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                            <strong>{formatMoney(item.amount)}</strong>
+                            <span
+                              className={`callover-batch-card__badge ${
+                                item.cashHolder === "field_agent"
+                                  ? "callover-batch-card__badge--warn"
+                                  : "callover-batch-card__badge--ready"
+                              }`}
+                            >
+                              {item.cashHolder === "field_agent"
+                                ? item.settledByBatchId && item.settledByBatchId !== batch.id
+                                  ? "Settled in earlier batch"
+                                  : "With mobilizer · Expect in handover"
+                                : "Received at office"}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+
                 <label className="field callover-batch-card__cash">
-                  <span>Cash brought to office (GHS)</span>
+                  <span>
+                    Cash brought to office (GHS)
+                    {initialExpected > 0
+                      ? ` — must cover batch + ${formatMoney(initialExpected)} initial deposit(s)`
+                      : ""}
+                  </span>
                   <input
                     type="number"
                     min="0"
                     step="0.01"
                     inputMode="decimal"
-                    placeholder={formatAccountAmount(batch.totalAmount)}
+                    placeholder={formatAccountAmount(expectedCash)}
                     value={cashByBatchId[batch.id] ?? ""}
                     onChange={(e) =>
                       setCashByBatchId((prev) => ({ ...prev, [batch.id]: e.target.value }))
@@ -896,11 +1005,33 @@ export function CalloverBatchesPage({ role }: Props) {
                           <span>
                             <strong>{dup.customerName}</strong>
                             {dup.accountNumber ? ` (${dup.accountNumber})` : ""}
+                            {dup.matchType === "same_id_card" || dup.matchType === "same_phone" ? (
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  marginLeft: "0.4rem",
+                                  padding: "0.1rem 0.45rem",
+                                  borderRadius: "999px",
+                                  fontSize: "0.72rem",
+                                  fontWeight: 700,
+                                  background: "#fee2e2",
+                                  color: "#991b1b"
+                                }}
+                              >
+                                {dup.matchType === "same_id_card"
+                                  ? "Cross-account · Same Ghana Card"
+                                  : "Cross-account · Same Phone"}
+                              </span>
+                            ) : null}
                           </span>
                           <span style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
                             <span>
                               Line {formatMoney(dup.lineAmount)} · Already credited{" "}
-                              {formatMoney(dup.existingAmount)} today (
+                              {formatMoney(dup.existingAmount)} today
+                              {dup.matchedCustomerName
+                                ? ` on ${dup.matchedCustomerName}${dup.matchedAccountNumber ? ` (${dup.matchedAccountNumber})` : ""}`
+                                : ""}{" "}
+                              (
                               {dup.source === "posted_batch"
                                 ? "earlier posted batch"
                                 : dup.source === "same_batch"
@@ -938,6 +1069,25 @@ export function CalloverBatchesPage({ role }: Props) {
                         I have verified these are separate physical payments and NOT duplicate entries
                       </span>
                     </label>
+                    {needsWrittenDupReason ? (
+                      <label className="field" style={{ marginTop: "0.6rem" }}>
+                        <span style={{ fontWeight: 600, color: "#991b1b" }}>
+                          Mandatory written explanation (exact-amount duplicate with initial/counter/cross-account deposit — logged in Audit trail)
+                        </span>
+                        <input
+                          type="text"
+                          value={dupReasonValue}
+                          maxLength={240}
+                          placeholder="Explain why customer paid this exact amount twice today (min 8 chars)…"
+                          onChange={(e) =>
+                            setDupReasonByBatchId((prev) => ({
+                              ...prev,
+                              [batch.id]: e.target.value
+                            }))
+                          }
+                        />
+                      </label>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -1154,6 +1304,14 @@ export function CalloverBatchesPage({ role }: Props) {
                         {pb.lineCount} line{pb.lineCount === 1 ? "" : "s"}
                         <span aria-hidden> · </span>
                         Batch {formatMoney(pb.totalAmount)}
+                        {(pb.initialDepositHandover?.expectedTotal ?? 0) > 0 ? (
+                          <>
+                            <span aria-hidden> + </span>
+                            Initial {formatMoney(pb.initialDepositHandover!.expectedTotal)}
+                            <span aria-hidden> = </span>
+                            Expected {formatMoney(pb.expectedCashHandover ?? pb.totalAmount)}
+                          </>
+                        ) : null}
                         {pb.cashReceivedAmount != null ? (
                           <>
                             <span aria-hidden> · </span>

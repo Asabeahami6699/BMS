@@ -37,17 +37,35 @@ export type RetryAllFailedResult = {
   attempted: number;
   succeeded: number;
   failed: number;
+  remaining?: number;
   errors: Array<{ id: string; recipient: string; error: string }>;
 };
+
+export type MessageLogStatusFilter =
+  | "all"
+  | "unsent"
+  | "unverified_v1"
+  | "pending"
+  | "sent"
+  | "failed"
+  | "logged";
 
 export type MessageLogQuery = {
   limit?: number;
   before?: string;
   from?: string;
   to?: string;
-  status?: "all" | "pending" | "sent" | "failed" | "logged";
+  status?: MessageLogStatusFilter;
   channel?: "all" | "sms" | "email";
   q?: string;
+};
+
+export type MessageLogCounts = {
+  failed: number;
+  unverifiedV1: number;
+  pending: number;
+  logged: number;
+  totalUnsent: number;
 };
 
 export type MessageLogResponse = {
@@ -55,11 +73,14 @@ export type MessageLogResponse = {
   storageReady: boolean;
   hasMore: boolean;
   nextBefore?: string;
+  counts?: MessageLogCounts;
 };
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 const BULK_RETRY_LIMIT = 20;
+const BULK_RESEND_UNSENT_LIMIT = 100;
+const BULK_RETRY_CONCURRENCY = 4;
 /** Only mark a missing v2 message as dropped once it is at least 45s old (avoid in-flight races). */
 const MIN_AGE_FOR_MISSING_MS = 45_000;
 
@@ -102,7 +123,7 @@ type NormalizedLogQuery = {
   beforeIso?: string;
   fromIso?: string;
   toIso?: string;
-  status?: "pending" | "sent" | "failed" | "logged";
+  status?: Exclude<MessageLogStatusFilter, "all">;
   channel: "all" | "sms" | "email";
   q?: string;
 };
@@ -168,49 +189,161 @@ async function readOutbox(
     return { data: null, error: { message: "database client is not configured" } };
   }
 
+  if (channel === "email" && query.status === "unverified_v1") {
+    return { data: [], error: null };
+  }
+
   const fetchLimit = query.limit + 1;
   const columns =
     channel === "sms"
       ? "id, customer_id, event_type, phone, message_body, status, error_message, provider_message_id, created_at, sent_at"
       : "id, customer_id, event_type, to_email, subject, message_body, status, error_message, created_at, sent_at";
 
-  let builder = supabase
-    .from(channel === "sms" ? "sms_outbox" : "email_outbox")
-    .select(columns)
-    .eq("tenant_id", tenantId);
+  const buildBase = () => {
+    let builder = supabase
+      .from(channel === "sms" ? "sms_outbox" : "email_outbox")
+      .select(columns)
+      .eq("tenant_id", tenantId);
 
-  if (query.beforeIso) {
-    builder = builder.lt("created_at", query.beforeIso);
-  }
-  if (query.fromIso) {
-    builder = builder.gte("created_at", query.fromIso);
-  }
-  if (query.toIso) {
-    builder = builder.lte("created_at", query.toIso);
-  }
-  if (query.status) {
-    builder = builder.eq("status", query.status);
-  }
-  if (query.q) {
-    const safe = sanitizePostgrestPattern(query.q);
-    if (safe) {
-      const clauses =
-        channel === "sms"
-          ? [`phone.ilike.%${safe}%`, `message_body.ilike.%${safe}%`]
-          : [
-              `to_email.ilike.%${safe}%`,
-              `subject.ilike.%${safe}%`,
-              `message_body.ilike.%${safe}%`
-            ];
-      if (matchedCustomerIds.length > 0) {
-        clauses.push(`customer_id.in.(${matchedCustomerIds.join(",")})`);
-      }
-      builder = builder.or(clauses.join(","));
+    if (query.beforeIso) {
+      builder = builder.lt("created_at", query.beforeIso);
     }
+    if (query.fromIso) {
+      builder = builder.gte("created_at", query.fromIso);
+    }
+    if (query.toIso) {
+      builder = builder.lte("created_at", query.toIso);
+    }
+    if (query.q) {
+      const safe = sanitizePostgrestPattern(query.q);
+      if (safe) {
+        const clauses =
+          channel === "sms"
+            ? [`phone.ilike.%${safe}%`, `message_body.ilike.%${safe}%`]
+            : [
+                `to_email.ilike.%${safe}%`,
+                `subject.ilike.%${safe}%`,
+                `message_body.ilike.%${safe}%`
+              ];
+        if (matchedCustomerIds.length > 0) {
+          clauses.push(`customer_id.in.(${matchedCustomerIds.join(",")})`);
+        }
+        builder = builder.or(clauses.join(","));
+      }
+    }
+    return builder;
+  };
+
+  if (query.status === "unsent") {
+    if (channel === "sms") {
+      // Run two separate filtered queries so `.or(...)` search clauses never collide
+      const [failedOrPending, unverifiedV1] = await Promise.all([
+        buildBase()
+          .in("status", ["failed", "pending"])
+          .order("created_at", { ascending: false })
+          .limit(fetchLimit),
+        buildBase()
+          .eq("status", "sent")
+          .like("provider_message_id", "v1:%")
+          .order("created_at", { ascending: false })
+          .limit(fetchLimit)
+      ]);
+      if (failedOrPending.error) {
+        return { data: null, error: failedOrPending.error };
+      }
+      if (unverifiedV1.error) {
+        return { data: null, error: unverifiedV1.error };
+      }
+      const seen = new Set<string>();
+      const merged: RawRow[] = [];
+      for (const row of [...(failedOrPending.data ?? []), ...(unverifiedV1.data ?? [])] as RawRow[]) {
+        const id = typeof row.id === "string" ? row.id : "";
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          merged.push(row);
+        }
+      }
+      merged.sort(
+        (a, b) => Date.parse(String(b.created_at ?? "")) - Date.parse(String(a.created_at ?? ""))
+      );
+      return { data: merged.slice(0, fetchLimit), error: null };
+    }
+    const result = await buildBase()
+      .in("status", ["failed", "pending", "logged"])
+      .order("created_at", { ascending: false })
+      .limit(fetchLimit);
+    return { data: result.data, error: result.error };
+  }
+
+  let builder = buildBase();
+  if (query.status === "unverified_v1") {
+    builder = builder.eq("status", "sent").like("provider_message_id", "v1:%");
+  } else if (query.status) {
+    builder = builder.eq("status", query.status);
   }
 
   const result = await builder.order("created_at", { ascending: false }).limit(fetchLimit);
   return { data: result.data, error: result.error };
+}
+
+async function loadMessageLogCounts(
+  tenantId: string,
+  wantSms: boolean,
+  wantEmail: boolean,
+  query: Pick<NormalizedLogQuery, "fromIso" | "toIso">
+): Promise<MessageLogCounts> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return { failed: 0, unverifiedV1: 0, pending: 0, logged: 0, totalUnsent: 0 };
+  }
+
+  const countOutbox = async (
+    table: "sms_outbox" | "email_outbox",
+    status: "failed" | "pending" | "logged" | "sent",
+    v1Only = false
+  ): Promise<number> => {
+    let builder = supabase
+      .from(table)
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", tenantId)
+      .eq("status", status);
+    if (v1Only) {
+      builder = builder.like("provider_message_id", "v1:%");
+    }
+    if (query.fromIso) {
+      builder = builder.gte("created_at", query.fromIso);
+    }
+    if (query.toIso) {
+      builder = builder.lte("created_at", query.toIso);
+    }
+    const { count, error } = await builder;
+    if (error) {
+      return 0;
+    }
+    return Number(count ?? 0);
+  };
+
+  const [smsFailed, smsPending, smsUnverifiedV1, emailFailed, emailPending, emailLogged] =
+    await Promise.all([
+      wantSms ? countOutbox("sms_outbox", "failed") : Promise.resolve(0),
+      wantSms ? countOutbox("sms_outbox", "pending") : Promise.resolve(0),
+      wantSms ? countOutbox("sms_outbox", "sent", true) : Promise.resolve(0),
+      wantEmail ? countOutbox("email_outbox", "failed") : Promise.resolve(0),
+      wantEmail ? countOutbox("email_outbox", "pending") : Promise.resolve(0),
+      wantEmail ? countOutbox("email_outbox", "logged") : Promise.resolve(0)
+    ]);
+
+  const failed = smsFailed + emailFailed;
+  const pending = smsPending + emailPending;
+  const unverifiedV1 = smsUnverifiedV1;
+  const logged = emailLogged;
+  return {
+    failed,
+    unverifiedV1,
+    pending,
+    logged,
+    totalUnsent: failed + unverifiedV1 + pending + logged
+  };
 }
 
 async function loadChannel(
@@ -435,7 +568,7 @@ export async function listMessageLog(
   const pageEntries = combinedPreview.slice(0, query.limit);
   const pageSmsRows = pageEntries.filter((e) => e.channel === "sms").map((e) => e.row);
 
-  const [smsReports, names] = await Promise.all([
+  const [smsReports, names, counts] = await Promise.all([
     wantSms && pageSmsRows.length > 0
       ? reconcileSmsDeliveryStatus(tenantId, pageSmsRows)
       : Promise.resolve(new Map<string, ArkeselDeliveryReportEntry>()),
@@ -448,7 +581,11 @@ export async function listMessageLog(
             .filter(Boolean)
         )
       ]
-    )
+    ),
+    loadMessageLogCounts(tenantId, wantSms, wantEmail, {
+      fromIso: query.fromIso,
+      toIso: query.toIso
+    })
   ]);
 
   const items = pageEntries
@@ -461,7 +598,8 @@ export async function listMessageLog(
     items,
     storageReady: (wantSms ? sms.ready : true) && (wantEmail ? email.ready : true),
     hasMore,
-    nextBefore
+    nextBefore,
+    counts
   };
 }
 
@@ -507,8 +645,8 @@ export async function retryMessageLogItem(
     const providerId =
       typeof data.provider_message_id === "string" ? data.provider_message_id.trim() : "";
     const isUnverifiedV1 = data.status === "sent" && providerId.startsWith("v1:");
-    if (data.status !== "failed" && !isUnverifiedV1) {
-      throw new Error("Only failed or unverified v1 messages can be retried");
+    if (data.status !== "failed" && data.status !== "pending" && !isUnverifiedV1) {
+      throw new Error("Only failed, pending, or unverified v1 messages can be retried");
     }
 
     const phone = String(data.phone ?? "").trim();
@@ -580,8 +718,8 @@ export async function retryMessageLogItem(
   if (!data) {
     throw new Error("Message not found");
   }
-  if (data.status !== "failed" && data.status !== "logged") {
-    throw new Error("Only failed or undelivered messages can be retried");
+  if (data.status !== "failed" && data.status !== "logged" && data.status !== "pending") {
+    throw new Error("Only failed, pending, or undelivered messages can be retried");
   }
 
   const toEmail = String(data.to_email ?? "").trim();
@@ -716,6 +854,139 @@ export async function retryAllFailedMessages(
     attempted: batch.length,
     succeeded,
     failed,
+    errors
+  };
+}
+
+/**
+ * Resends all unsent/undelivered messages for the tenant:
+ * - Failed SMS / Email
+ * - Pending SMS / Email
+ * - Logged-only Email
+ * - Unverified legacy Arkesel v1 SMS (`provider_message_id LIKE 'v1:%'`)
+ */
+export async function retryAllUnsentMessages(
+  tenantId: string,
+  addons: TenantAddon[] | undefined,
+  options?: { from?: string; to?: string; channel?: "all" | "sms" | "email"; limit?: number }
+): Promise<RetryAllFailedResult> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    throw new Error("Message storage is not configured on this server");
+  }
+
+  const channel =
+    options?.channel === "sms" || options?.channel === "email" ? options.channel : "all";
+  const wantSms =
+    hasTenantAddon(addons, "sms_notifications") && (channel === "all" || channel === "sms");
+  const wantEmail =
+    hasTenantAddon(addons, "email_notifications") && (channel === "all" || channel === "email");
+  const fromIso = parseDateBound(options?.from, false);
+  const toIso = parseDateBound(options?.to, true);
+  const maxBatch = Math.max(
+    1,
+    Math.min(
+      BULK_RESEND_UNSENT_LIMIT,
+      Number.isFinite(Number(options?.limit))
+        ? Math.trunc(Number(options?.limit))
+        : BULK_RESEND_UNSENT_LIMIT
+    )
+  );
+  const fetchCap = maxBatch + 1;
+
+  const targets: Array<{ id: string; recipient: string; createdAt: string }> = [];
+  const seen = new Set<string>();
+  const addTarget = (id: string, recipient: string, createdAt: string) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      targets.push({ id, recipient: recipient || "—", createdAt });
+    }
+  };
+
+  if (wantSms) {
+    const buildSms = () => {
+      let b = supabase
+        .from("sms_outbox")
+        .select("id, phone, created_at")
+        .eq("tenant_id", tenantId);
+      if (fromIso) b = b.gte("created_at", fromIso);
+      if (toIso) b = b.lte("created_at", toIso);
+      return b;
+    };
+    const [failedOrPending, v1Rows] = await Promise.all([
+      buildSms()
+        .in("status", ["failed", "pending"])
+        .order("created_at", { ascending: false })
+        .limit(fetchCap),
+      buildSms()
+        .eq("status", "sent")
+        .like("provider_message_id", "v1:%")
+        .order("created_at", { ascending: false })
+        .limit(fetchCap)
+    ]);
+    for (const row of [...(failedOrPending.data ?? []), ...(v1Rows.data ?? [])] as RawRow[]) {
+      if (typeof row.id === "string") {
+        addTarget(
+          `sms:${row.id}`,
+          String(row.phone ?? "").trim(),
+          String(row.created_at ?? "")
+        );
+      }
+    }
+  }
+
+  if (wantEmail) {
+    let b = supabase
+      .from("email_outbox")
+      .select("id, to_email, created_at")
+      .eq("tenant_id", tenantId)
+      .in("status", ["failed", "pending", "logged"]);
+    if (fromIso) b = b.gte("created_at", fromIso);
+    if (toIso) b = b.lte("created_at", toIso);
+    const { data } = await b.order("created_at", { ascending: false }).limit(fetchCap);
+    for (const row of (data ?? []) as RawRow[]) {
+      if (typeof row.id === "string") {
+        addTarget(
+          `email:${row.id}`,
+          String(row.to_email ?? "").trim(),
+          String(row.created_at ?? "")
+        );
+      }
+    }
+  }
+
+  const sorted = targets.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const batch = sorted.slice(0, maxBatch);
+  const remaining = Math.max(0, sorted.length - batch.length);
+
+  let succeeded = 0;
+  let failed = 0;
+  const errors: Array<{ id: string; recipient: string; error: string }> = [];
+
+  for (let i = 0; i < batch.length; i += BULK_RETRY_CONCURRENCY) {
+    const chunk = batch.slice(i, i + BULK_RETRY_CONCURRENCY);
+    await Promise.all(
+      chunk.map(async (target) => {
+        try {
+          await retryMessageLogItem(tenantId, target.id, addons);
+          succeeded += 1;
+        } catch (err) {
+          failed += 1;
+          errors.push({
+            id: target.id,
+            recipient: target.recipient,
+            error: err instanceof Error ? err.message : "Resend failed"
+          });
+        }
+      })
+    );
+  }
+
+  return {
+    attempted: batch.length,
+    succeeded,
+    failed,
+    remaining,
     errors
   };
 }

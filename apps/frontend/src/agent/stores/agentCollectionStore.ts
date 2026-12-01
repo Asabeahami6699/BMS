@@ -3,7 +3,8 @@ import {
   getFieldAgentTodayCollections,
   type FieldAgentTodayCollection,
   type FieldAgentTodayCollections,
-  type PriorUnsubmittedBatchSummary
+  type PriorUnsubmittedBatchSummary,
+  type SameDayCustomerCreditSummary
 } from "../../app/api";
 import { getOfflineQueue } from "../../lib/offlineQueue";
 
@@ -18,6 +19,7 @@ type AgentCollectionState = {
   postedTotalToday: number;
   combinedTotalToday: number;
   postedCustomerTotalsToday: Record<string, number>;
+  sameDayCreditsByCustomer: Record<string, SameDayCustomerCreditSummary>;
   unlockReason?: string;
   priorUnsubmittedBatches: PriorUnsubmittedBatchSummary[];
   loading: boolean;
@@ -68,6 +70,7 @@ function buildState(
   | "postedTotalToday"
   | "combinedTotalToday"
   | "postedCustomerTotalsToday"
+  | "sameDayCreditsByCustomer"
   | "unlockReason"
   | "priorUnsubmittedBatches"
 > {
@@ -107,6 +110,7 @@ function buildState(
     postedTotalToday,
     combinedTotalToday,
     postedCustomerTotalsToday: server.postedCustomerTotalsToday ?? {},
+    sameDayCreditsByCustomer: server.sameDayCreditsByCustomer ?? {},
     unlockReason: server.unlockReason,
     priorUnsubmittedBatches: server.priorUnsubmittedBatches ?? [],
     pendingLocalIds: pendingLocal
@@ -126,6 +130,7 @@ export const useAgentCollectionStore = create<AgentCollectionState>((set, get) =
   postedTotalToday: 0,
   combinedTotalToday: 0,
   postedCustomerTotalsToday: {},
+  sameDayCreditsByCustomer: {},
   unlockReason: undefined,
   priorUnsubmittedBatches: [],
   loading: false,
@@ -176,6 +181,8 @@ export const useAgentCollectionStore = create<AgentCollectionState>((set, get) =
           batchSequence: get().batchSequence,
           postedBatchesTodayCount: get().postedBatchesTodayCount,
           postedTotalToday: get().postedTotalToday,
+          postedCustomerTotalsToday: get().postedCustomerTotalsToday,
+          sameDayCreditsByCustomer: get().sameDayCreditsByCustomer,
           unlockReason: get().unlockReason,
           priorUnsubmittedBatches: get().priorUnsubmittedBatches
         },

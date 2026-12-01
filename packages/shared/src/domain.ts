@@ -191,6 +191,10 @@ export const customerSchema = z.object({
   initialDepositAmount: z.number().nonnegative().optional(),
   /** Timestamp when initialDepositAmount was credited on approval. */
   initialDepositCreditedAt: z.string().optional(),
+  /** Physical cash custody chosen at approval: office safe vs still with field agent until call-over. */
+  initialDepositCashHolder: z.enum(["office", "field_agent"]).optional(),
+  /** Collection batch ID that accounted for a field_agent-held initial deposit during call-over. */
+  initialDepositSettledBatchId: z.string().optional(),
   /** Snapshot of Commission Settings "When to deduct" timing for savings locked_balance. */
   savingsLockTiming: z.enum(["first_collection", "cycle_maturity", "withdrawal"]).optional(),
   /** Target non-withdrawable minimum locked_balance snapshotted for this savings account. */
@@ -316,7 +320,10 @@ export const customerRegistrationInputSchema = z.object({
 
   homeBranchId: z.string().optional(),
 
-  assignedFieldAgentId: z.string().optional()
+  assignedFieldAgentId: z.string().optional(),
+
+  /** Explicit staff confirmation when intentionally creating a second account for an existing phone/ID. */
+  allowDuplicateConfirm: z.boolean().optional()
 
 }).superRefine((data, ctx) => {
   if (

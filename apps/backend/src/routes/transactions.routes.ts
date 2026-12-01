@@ -750,6 +750,9 @@ function reversalErrorStatus(error: unknown): number {
   if (error instanceof BranchAccessError) {
     return 403;
   }
+  if (error instanceof Error && /only an? admin/i.test(error.message)) {
+    return 403;
+  }
   return 400;
 }
 

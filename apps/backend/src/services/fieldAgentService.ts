@@ -37,6 +37,8 @@ export type FieldAgentTodayCollections = {
   items: FieldAgentTodayCollection[];
   batchStatus?: "draft" | "pending_approval" | "posted" | "rejected";
   batchId?: string;
+  sameDayCreditsByCustomer?: import("./collectionBatchService.js").FieldAgentTodayCollections["sameDayCreditsByCustomer"];
+  priorUnsubmittedBatches?: import("./collectionBatchService.js").FieldAgentTodayCollections["priorUnsubmittedBatches"];
 };
 
 export type FieldAgentDashboard = {
@@ -167,7 +169,9 @@ export async function getFieldAgentTodayCollections(
   return {
     customerIds: merged.map((i) => i.customerId),
     totalAmount: merged.reduce((sum, i) => sum + i.amount, 0),
-    items: merged.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    items: merged.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    sameDayCreditsByCustomer: fromBatch.sameDayCreditsByCustomer,
+    priorUnsubmittedBatches: fromBatch.priorUnsubmittedBatches
   };
 }
 

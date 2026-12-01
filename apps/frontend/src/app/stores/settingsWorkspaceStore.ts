@@ -7,7 +7,9 @@ import {
 } from "@bms/shared";
 import type {
   CompanyProfile,
+  MessageLogCounts,
   MessageLogItem,
+  MessageLogStatusFilter,
   RetryAllFailedResult,
   RetryMessageResult,
   TenantSmsSettings
@@ -21,6 +23,7 @@ import {
   getTenantId,
   getTenantSmsSettings,
   retryAllFailedMessages as retryAllFailedMessagesApi,
+  retryAllUnsentMessages as retryAllUnsentMessagesApi,
   retryMessageLogItem as retryMessageLogItemApi,
   updateApprovalWorkflow,
   updateCompanyProfile,
@@ -56,7 +59,7 @@ type NotificationsChannels = {
 export type MessageLogFilters = {
   from: string;
   to: string;
-  status: "all" | "failed" | "sent" | "pending" | "logged";
+  status: MessageLogStatusFilter;
   channel: "all" | "sms" | "email";
   q: string;
 };
@@ -79,6 +82,7 @@ type SettingsWorkspaceState = {
   smsReady: boolean | null;
   smsSettings: TenantSmsSettings | null;
   messageLogItems: MessageLogItem[];
+  messageLogCounts: MessageLogCounts | null;
   messageLogReady: boolean;
   messageLogLoading: boolean;
   messageLogLoadingMore: boolean;
@@ -87,6 +91,7 @@ type SettingsWorkspaceState = {
   messageLogFilters: MessageLogFilters;
   retryingMessageIds: string[];
   retryingAllFailed: boolean;
+  retryingAllUnsent: boolean;
   notificationsChannels: NotificationsChannels | null;
 
   section: Record<SettingsWorkspaceSection, SectionStatus>;
@@ -107,6 +112,7 @@ type SettingsWorkspaceState = {
   loadMoreMessageLog: () => Promise<void>;
   retryMessageLogItem: (id: string) => Promise<RetryMessageResult>;
   retryAllFailedMessages: () => Promise<RetryAllFailedResult>;
+  retryAllUnsentMessages: () => Promise<RetryAllFailedResult>;
 
   setApprovalWorkflow: (workflow: ApprovalWorkflow) => void;
   saveApprovalWorkflow: (workflow: ApprovalWorkflow) => Promise<ApprovalWorkflow>;
@@ -191,6 +197,7 @@ export const useSettingsWorkspaceStore = create<SettingsWorkspaceState>((set, ge
   smsReady: null,
   smsSettings: null,
   messageLogItems: [],
+  messageLogCounts: null,
   messageLogReady: true,
   messageLogLoading: false,
   messageLogLoadingMore: false,
@@ -199,6 +206,7 @@ export const useSettingsWorkspaceStore = create<SettingsWorkspaceState>((set, ge
   messageLogFilters: { ...DEFAULT_MESSAGE_LOG_FILTERS },
   retryingMessageIds: [],
   retryingAllFailed: false,
+  retryingAllUnsent: false,
   notificationsChannels: null,
 
   section: {
@@ -464,6 +472,7 @@ export const useSettingsWorkspaceStore = create<SettingsWorkspaceState>((set, ge
       });
       set({
         messageLogItems: log.items,
+        messageLogCounts: log.counts ?? null,
         messageLogReady: log.storageReady,
         messageLogHasMore: Boolean(log.hasMore),
         messageLogNextBefore: log.nextBefore ?? null,
@@ -535,6 +544,22 @@ export const useSettingsWorkspaceStore = create<SettingsWorkspaceState>((set, ge
       return summary;
     } finally {
       set({ retryingAllFailed: false });
+    }
+  },
+
+  retryAllUnsentMessages: async () => {
+    set({ retryingAllUnsent: true });
+    try {
+      const filters = get().messageLogFilters;
+      const summary = await retryAllUnsentMessagesApi({
+        from: filters.from || undefined,
+        to: filters.to || undefined,
+        channel: filters.channel
+      });
+      await get().refreshMessageLog();
+      return summary;
+    } finally {
+      set({ retryingAllUnsent: false });
     }
   },
 

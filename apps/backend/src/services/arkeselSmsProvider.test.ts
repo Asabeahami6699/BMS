@@ -8,7 +8,7 @@ import {
   sendArkeselSms
 } from "./arkeselSmsProvider.js";
 import { sendTestCustomerSms } from "./customerSmsService.js";
-import { listMessageLog, retryMessageLogItem } from "./messageLogService.js";
+import { listMessageLog, retryAllUnsentMessages, retryMessageLogItem } from "./messageLogService.js";
 import * as tenantSmsSettingsService from "./tenantSmsSettingsService.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -275,7 +275,7 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
 
     await expect(
       retryMessageLogItem("tenant-test-1", "sms:row-sent-1", ["sms_notifications"])
-    ).rejects.toThrow(/Only failed or unverified v1 messages can be retried/i);
+    ).rejects.toThrow(/Only failed, pending, or unverified v1 messages can be retried/i);
   });
 
   it("retryMessageLogItem allows resending an unverified v1 SMS via v2", async () => {
@@ -358,10 +358,27 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
       sent_at: null
     }));
 
+    const makeCountBuilder = () => {
+      const b: Record<string, unknown> = {
+        eq: () => b,
+        like: () => b,
+        gte: () => b,
+        lte: () => b,
+        then: (resolve: (val: unknown) => unknown) =>
+          Promise.resolve({ count: 2, error: null }).then(resolve)
+      };
+      return b;
+    };
+
     const builder: Record<string, unknown> = {
-      select: () => builder,
+      select: (_cols?: string, opts?: { head?: boolean }) =>
+        opts?.head ? makeCountBuilder() : builder,
       eq: (col: string, val: unknown) => {
         appliedFilters.push({ op: "eq", col, val });
+        return builder;
+      },
+      like: (col: string, val: unknown) => {
+        appliedFilters.push({ op: "like", col, val });
         return builder;
       },
       lt: (col: string, val: unknown) => {
@@ -399,5 +416,102 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
     expect(appliedFilters).toContainEqual({ op: "gte", col: "created_at", val: "2026-11-01T00:00:00.000Z" });
     expect(appliedFilters).toContainEqual({ op: "lte", col: "created_at", val: "2026-11-29T23:59:59.999Z" });
     expect(appliedFilters).toContainEqual({ op: "lt", col: "created_at", val: "2026-11-30T00:00:00.000Z" });
+    expect(page.counts?.totalUnsent).toBe(6);
+  });
+
+  it("retryAllUnsentMessages resends failed, pending, and unverified v1 SMS messages via Arkesel v2", async () => {
+    vi.spyOn(tenantSmsSettingsService, "getTenantSmsSettings").mockResolvedValue({
+      tenantId: "tenant-test-1",
+      enabled: true,
+      notifyDeposit: true,
+      notifyWithdrawal: true,
+      notifyDailySusu: true,
+      smsChargesEnabled: false,
+      smsChargeAmountGhs: 0,
+      senderId: "Evans Susu"
+    });
+
+    const rowMap: Record<string, Record<string, unknown>> = {
+      "row-fail-1": {
+        id: "row-fail-1",
+        phone: "233240000101",
+        message_body: "Failed SMS body",
+        status: "failed",
+        provider_message_id: null,
+        created_at: "2026-12-01T16:00:00.000Z"
+      },
+      "row-v1-2": {
+        id: "row-v1-2",
+        phone: "233240000102",
+        message_body: "Unverified v1 SMS body",
+        status: "sent",
+        provider_message_id: "v1:legacy-id-2",
+        created_at: "2026-12-01T16:05:00.000Z"
+      }
+    };
+
+    const updatedIds: string[] = [];
+    const mockSupabase = {
+      from: () => ({
+        select: () => {
+          let targetId: string | null = null;
+          let mode: "in" | "v1" | "single" = "single";
+          const q: Record<string, unknown> = {
+            eq: (col: string, val: unknown) => {
+              if (col === "id") targetId = String(val);
+              return q;
+            },
+            in: () => {
+              mode = "in";
+              return q;
+            },
+            like: () => {
+              mode = "v1";
+              return q;
+            },
+            gte: () => q,
+            lte: () => q,
+            order: () => q,
+            limit: async () => ({
+              data: mode === "in" ? [rowMap["row-fail-1"]] : [rowMap["row-v1-2"]],
+              error: null
+            }),
+            maybeSingle: async () => ({
+              data: targetId ? rowMap[targetId] ?? null : null,
+              error: null
+            })
+          };
+          return q;
+        },
+        update: () => ({
+          eq: () => ({
+            eq: async (_col: string, id: string) => {
+              updatedIds.push(id);
+              return { error: null };
+            }
+          })
+        })
+      })
+    };
+
+    vi.spyOn(supabaseClientModule, "getSupabaseAdminClient").mockReturnValue(
+      mockSupabase as unknown as ReturnType<typeof supabaseClientModule.getSupabaseAdminClient>
+    );
+
+    let sendCount = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      sendCount += 1;
+      return jsonResponse({
+        status: "success",
+        data: [{ recipient: `23324000010${sendCount}`, id: `v2-resent-${sendCount}` }]
+      });
+    });
+
+    const summary = await retryAllUnsentMessages("tenant-test-1", ["sms_notifications"]);
+    expect(summary.attempted).toBe(2);
+    expect(summary.succeeded).toBe(2);
+    expect(summary.failed).toBe(0);
+    expect(summary.remaining).toBe(0);
+    expect(updatedIds.sort()).toEqual(["row-fail-1", "row-v1-2"]);
   });
 });

@@ -172,7 +172,8 @@ async function listFieldAgentIdsInBranch(tenantId: string, branchId: string): Pr
 export async function openCashVarianceFromBatch(
   batch: CollectionBatch,
   actorUserId: string,
-  branchId?: string
+  branchId?: string,
+  expectedCashOverride?: { expectedCash: number; notes?: string }
 ): Promise<CashVarianceCase | null> {
   const status = batch.cashVarianceStatus as CashVarianceStatus | undefined;
   if (!status || status === "balanced") {
@@ -199,11 +200,12 @@ export async function openCashVarianceFromBatch(
     businessDate: batch.businessDate,
     branchId: resolvedBranchId,
     varianceType,
-    batchTotal: roundMoney(batch.totalAmount),
+    batchTotal: roundMoney(expectedCashOverride?.expectedCash ?? batch.totalAmount),
     cashReceived: roundMoney(batch.cashReceivedAmount),
     varianceAmount,
     outstandingAmount: varianceAmount,
     status: "open",
+    notes: expectedCashOverride?.notes,
     createdBy: actorUserId,
     createdAt: now,
     updatedAt: now

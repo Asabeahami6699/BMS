@@ -96,10 +96,10 @@ export function SusuReversalDialog({ open, transactionId, onClose, onCompleted }
       const next = await reverseSusuCollection(detail.transactionId, trimmed, idempotencyKey);
       setDetail(next);
       setReason("");
-      showToast("Susu collection reversed", "success");
+      showToast("Deposit / collection reversed", "success");
       onCompleted();
     } catch (err) {
-      setError(toUserFacingError(err, "Could not reverse this collection"));
+      setError(toUserFacingError(err, "Could not reverse this transaction"));
     } finally {
       setBusy(false);
     }
@@ -108,7 +108,7 @@ export function SusuReversalDialog({ open, transactionId, onClose, onCompleted }
   return (
     <Modal
       open={open}
-      title="Susu collection"
+      title="Collection / Initial Deposit"
       subtitle="The original posting stays on the record. A reversal adds a separate debit."
       onClose={onClose}
       footer={
@@ -123,7 +123,7 @@ export function SusuReversalDialog({ open, transactionId, onClose, onCompleted }
           ) : null}
           {detail?.canReverse ? (
             <button type="button" className="button" onClick={() => void handleReverse()} disabled={busy}>
-              {busy ? "Reversing…" : "Reverse collection"}
+              {busy ? "Reversing…" : "Reverse transaction"}
             </button>
           ) : null}
         </>

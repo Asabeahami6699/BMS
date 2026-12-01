@@ -119,6 +119,8 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
   const combinedTotalToday = useAgentCollectionStore((s) => s.combinedTotalToday);
 
+  const sameDayCreditsByCustomer = useAgentCollectionStore((s) => s.sameDayCreditsByCustomer);
+
   const unlockReason = useAgentCollectionStore((s) => s.unlockReason);
 
   const loadingCollections = useAgentCollectionStore((s) => s.loading);
@@ -417,45 +419,57 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
           ) : (
 
-            notCollected.map((customer) => (
-
-              <button
-
-                type="button"
-
-                key={customer.id}
-
-                className="agent-list-item agent-list-item--button agent-customer-card"
-
-                onClick={() => openCollection(customer, false)}
-
-              >
-
-                <div className="agent-customer-card-head">
-
-                  <strong>{customer.fullName}</strong>
-
-                  <span className="agent-collect-cta-pill">Collect</span>
-
-                </div>
-
-                <p className="agent-customer-location">
-
-                  <span aria-hidden>📍</span> {formatCustomerAddress(customer)}
-
-                </p>
-
-                <p className="muted">
-
-                  {customer.accountNumber ?? "No account #"} · GHS{" "}
-
-                  {formatAccountAmount(customer.dailyContributionAmount)}/day
-
-                </p>
-
-              </button>
-
-            ))
+            notCollected.map((customer) => {
+              const sameDayCredit = sameDayCreditsByCustomer[customer.id];
+              const creditKind = sameDayCredit?.entries[0]?.source;
+              const creditKindLabel =
+                creditKind === "initial_deposit"
+                  ? "Initial deposit"
+                  : creditKind === "counter_deposit"
+                    ? "Counter deposit"
+                    : creditKind === "cross_account"
+                      ? "Other account today"
+                      : "Earlier batch";
+              return (
+                <button
+                  type="button"
+                  key={customer.id}
+                  className="agent-list-item agent-list-item--button agent-customer-card"
+                  onClick={() => openCollection(customer, false)}
+                >
+                  <div className="agent-customer-card-head">
+                    <strong>{customer.fullName}</strong>
+                    <span className="agent-collect-cta-pill">Collect</span>
+                  </div>
+                  {sameDayCredit ? (
+                    <div
+                      role="status"
+                      style={{
+                        margin: "0.35rem 0 0.25rem",
+                        padding: "0.3rem 0.55rem",
+                        borderRadius: "6px",
+                        fontSize: "0.78rem",
+                        fontWeight: 600,
+                        background: "rgba(254, 243, 199, 0.9)",
+                        border: "1px solid rgba(217, 119, 6, 0.45)",
+                        color: "#92400e",
+                        textAlign: "left"
+                      }}
+                    >
+                      Already credited GHS {formatAccountAmount(sameDayCredit.totalAmount)} today (
+                      {creditKindLabel}) — do not re-enter
+                    </div>
+                  ) : null}
+                  <p className="agent-customer-location">
+                    <span aria-hidden>📍</span> {formatCustomerAddress(customer)}
+                  </p>
+                  <p className="muted">
+                    {customer.accountNumber ?? "No account #"} · GHS{" "}
+                    {formatAccountAmount(customer.dailyContributionAmount)}/day
+                  </p>
+                </button>
+              );
+            })
 
           )
 

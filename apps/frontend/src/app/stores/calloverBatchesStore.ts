@@ -65,7 +65,11 @@ type CalloverBatchesState = {
   postBatch: (
     batchId: string,
     cashReceivedAmount: number,
-    options?: { confirmDifferencesReviewed?: boolean; confirmDuplicatesReviewed?: boolean }
+    options?: {
+      confirmDifferencesReviewed?: boolean;
+      confirmDuplicatesReviewed?: boolean;
+      duplicateReviewReason?: string;
+    }
   ) => Promise<PendingCollectionBatch>;
   rejectBatch: (batchId: string, reason?: string) => Promise<PendingCollectionBatch>;
   postAll: (
@@ -306,7 +310,10 @@ export const useCalloverBatchesStore = create<CalloverBatchesState>((set, get) =
       const posted = await postCollectionBatch(batchId, {
         cashReceivedAmount,
         ...(options?.confirmDifferencesReviewed ? { confirmDifferencesReviewed: true } : {}),
-        ...(options?.confirmDuplicatesReviewed ? { confirmDuplicatesReviewed: true } : {})
+        ...(options?.confirmDuplicatesReviewed ? { confirmDuplicatesReviewed: true } : {}),
+        ...(options?.duplicateReviewReason?.trim()
+          ? { duplicateReviewReason: options.duplicateReviewReason.trim() }
+          : {})
       });
       await get().refreshSilent();
       return posted;

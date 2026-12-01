@@ -8,7 +8,13 @@ import {
   markCalloverReportsReviewed,
   submitCalloverReport
 } from "./calloverReportService.js";
-import { getCustomerById } from "./customerService.js";
+import {
+  getCustomerById,
+  listCustomers,
+  normalizeGhanaCardForMatch,
+  normalizePhoneForMatch,
+  updateCustomerSavingsLockInMemory
+} from "./customerService.js";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { beginIdempotency } from "../middleware/idempotency.js";
 import { createTransaction, listTransactions } from "./transactionService.js";
@@ -85,6 +91,38 @@ export type PriorUnsubmittedBatchSummary = {
   lineCount: number;
 };
 
+export type SameDayCreditEntry = {
+  amount: number;
+  source: "posted_batch" | "initial_deposit" | "counter_deposit" | "cross_account";
+  customerName?: string;
+  accountNumber?: string;
+  notes?: string;
+  createdAt: string;
+};
+
+export type SameDayCustomerCreditSummary = {
+  totalAmount: number;
+  entries: SameDayCreditEntry[];
+};
+
+export type AgentInitialDepositItem = {
+  customerId: string;
+  fullName: string;
+  accountNumber?: string;
+  amount: number;
+  creditedAt: string;
+  cashHolder: "office" | "field_agent";
+  settledByBatchId?: string;
+};
+
+export type AgentInitialDepositHandover = {
+  /** Total initial savings deposit cash still held by this mobilizer and expected in handover. */
+  expectedTotal: number;
+  /** Total initial savings deposit cash already marked received at the office today. */
+  officeTotal: number;
+  items: AgentInitialDepositItem[];
+};
+
 export type FieldAgentTodayCollections = {
   customerIds: string[];
   totalAmount: number;
@@ -97,6 +135,8 @@ export type FieldAgentTodayCollections = {
   combinedTotalToday?: number;
   /** Customer ID → total already posted today in earlier batches by this agent (used for Batch #2 duplicate guard). */
   postedCustomerTotalsToday?: Record<string, number>;
+  /** Customer ID → all same-day credits (initial deposit, counter deposit, earlier batch, or cross-account same phone/ID). */
+  sameDayCreditsByCustomer?: Record<string, SameDayCustomerCreditSummary>;
   unlockReason?: string;
   /** Earlier-date draft/rejected batches with recorded lines that were never submitted. */
   priorUnsubmittedBatches?: PriorUnsubmittedBatchSummary[];
@@ -111,6 +151,10 @@ export type SameDayDuplicateMatch = {
   existingAmount: number;
   exactAmountMatch: boolean;
   source: "posted_batch" | "counter_or_initial_deposit" | "same_batch";
+  matchType?: "same_account" | "same_phone" | "same_id_card";
+  matchedCustomerName?: string;
+  matchedAccountNumber?: string;
+  requiresWrittenReason?: boolean;
   existingNotes?: string;
   existingCreatedAt: string;
 };
@@ -700,13 +744,15 @@ async function listAgentPriorUnsubmittedBatches(
 
 export async function getAgentTodayCollections(context: AgentContext): Promise<FieldAgentTodayCollections> {
   const businessDate = todayDate();
-  const [batch, postedSummary, priorUnsubmittedBatches] = await Promise.all([
+  const [batch, postedSummary, priorUnsubmittedBatches, sameDayCreditsByCustomer] = await Promise.all([
     loadBatchRow(context.tenantId, context.userId, businessDate),
     loadPostedSummaryForDay(context.tenantId, context.userId, businessDate),
-    listAgentPriorUnsubmittedBatches(context.tenantId, context.userId, businessDate)
+    listAgentPriorUnsubmittedBatches(context.tenantId, context.userId, businessDate),
+    loadAgentSameDayCustomerCredits(context.tenantId, context.userId, businessDate)
   ]);
   return {
     ...toTodayCollections(batch, postedSummary),
+    ...(Object.keys(sameDayCreditsByCustomer).length > 0 ? { sameDayCreditsByCustomer } : {}),
     priorUnsubmittedBatches
   };
 }
@@ -860,6 +906,10 @@ export type PendingCollectionBatchView = CollectionBatch & {
   reportedDifferences?: CalloverReportLineInput[];
   hasSameDayDuplicates?: boolean;
   sameDayDuplicates?: SameDayDuplicateMatch[];
+  /** Same-day Savings initial deposits registered/assigned to this mobilizer. */
+  initialDepositHandover?: AgentInitialDepositHandover;
+  /** Batch total + Savings initial deposits still held by the mobilizer. */
+  expectedCashHandover?: number;
 };
 
 function isSystemFeeOrLoanNote(notes: string | undefined): boolean {
@@ -877,42 +927,46 @@ function isSystemFeeOrLoanNote(notes: string | undefined): boolean {
   );
 }
 
-/**
- * Safeguard against duplicate same-day collections (e.g. an agent re-entering a Batch #1
- * customer in Batch #2, or entering a customer whose Savings initial deposit was already
- * credited on approval / at the counter today).
- */
-export async function detectSameDayDuplicateLines(
-  tenantId: string,
-  batch: CollectionBatch
-): Promise<SameDayDuplicateMatch[]> {
-  if (!batch.lines || batch.lines.length === 0) {
-    return [];
+type ExistingDayCredit = {
+  id: string;
+  customerId: string;
+  amount: number;
+  notes?: string;
+  createdAt: string;
+};
+
+type CustomerIdentityLite = {
+  id: string;
+  fullName: string;
+  accountNumber?: string;
+  phoneNorm: string;
+  idCardNorm: string;
+};
+
+function classifyCreditSource(notes: string | undefined): "posted_batch" | "initial_deposit" | "counter_deposit" {
+  const lower = (notes ?? "").toLowerCase();
+  if (lower.includes("batch ")) {
+    return "posted_batch";
   }
+  if (lower.startsWith("savings initial deposit")) {
+    return "initial_deposit";
+  }
+  return "counter_deposit";
+}
 
-  const customerIds = Array.from(new Set(batch.lines.map((l) => l.customerId)));
-  const startIso = `${batch.businessDate}T00:00:00.000Z`;
-  const endIso = `${batch.businessDate}T23:59:59.999Z`;
-  const linkedTxIds = new Set(
-    batch.lines.map((l) => l.transactionId).filter((id): id is string => Boolean(id))
-  );
-
-  type ExistingCredit = {
-    id: string;
-    customerId: string;
-    amount: number;
-    notes?: string;
-    createdAt: string;
-  };
-
-  const existingByCustomer = new Map<string, ExistingCredit[]>();
+async function loadAllActiveDayCredits(
+  tenantId: string,
+  businessDate: string
+): Promise<ExistingDayCredit[]> {
+  const startIso = `${businessDate}T00:00:00.000Z`;
+  const endIso = `${businessDate}T23:59:59.999Z`;
+  const out: ExistingDayCredit[] = [];
   const supabase = getSupabaseAdminClient();
   if (supabase) {
     const { data, error } = await supabase
       .from("customer_transactions")
       .select("id, customer_id, type, amount, notes, created_at, reversed_at, execution_status")
       .eq("tenant_id", tenantId)
-      .in("customer_id", customerIds)
       .in("type", ["deposit", "daily_susu"])
       .gte("created_at", startIso)
       .lte("created_at", endIso);
@@ -927,93 +981,433 @@ export async function detectSameDayDuplicateLines(
         if (execStatus && execStatus !== "completed" && execStatus !== "settled") {
           continue;
         }
-        const txId = String(r.id);
-        if (linkedTxIds.has(txId)) {
-          continue;
-        }
         const notes = r.notes != null ? String(r.notes) : undefined;
         if (isSystemFeeOrLoanNote(notes)) {
           continue;
         }
-        const cid = String(r.customer_id);
-        const list = existingByCustomer.get(cid) ?? [];
-        list.push({
-          id: txId,
-          customerId: cid,
+        out.push({
+          id: String(r.id),
+          customerId: String(r.customer_id),
           amount: Math.round(Number(r.amount ?? 0) * 100) / 100,
           notes,
           createdAt: String(r.created_at)
         });
-        existingByCustomer.set(cid, list);
       }
     }
+    return out;
+  }
+
+  const allTx = await listTransactions(tenantId);
+  for (const tx of allTx) {
+    if (tx.type !== "deposit" && tx.type !== "daily_susu") {
+      continue;
+    }
+    if (tx.reversedAt) {
+      continue;
+    }
+    if (
+      tx.executionStatus &&
+      tx.executionStatus !== "completed" &&
+      tx.executionStatus !== "bank_executed"
+    ) {
+      continue;
+    }
+    if (tx.createdAt < startIso || tx.createdAt > endIso) {
+      continue;
+    }
+    if (isSystemFeeOrLoanNote(tx.notes)) {
+      continue;
+    }
+    out.push({
+      id: tx.id,
+      customerId: tx.customerId,
+      amount: Math.round(tx.amount * 100) / 100,
+      notes: tx.notes,
+      createdAt: tx.createdAt
+    });
+  }
+  return out;
+}
+
+async function loadCustomerIdentities(
+  tenantId: string,
+  ids: string[]
+): Promise<Map<string, CustomerIdentityLite>> {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+  const map = new Map<string, CustomerIdentityLite>();
+  if (uniqueIds.length === 0) {
+    return map;
+  }
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("customers")
+      .select("id, full_name, account_number, phone, id_card_number")
+      .eq("tenant_id", tenantId)
+      .in("id", uniqueIds);
+    if (!error && data) {
+      for (const row of data) {
+        const r = row as Record<string, unknown>;
+        const id = String(r.id);
+        map.set(id, {
+          id,
+          fullName: String(r.full_name ?? id),
+          accountNumber: r.account_number ? String(r.account_number) : undefined,
+          phoneNorm: normalizePhoneForMatch(r.phone != null ? String(r.phone) : ""),
+          idCardNorm: normalizeGhanaCardForMatch(
+            r.id_card_number != null ? String(r.id_card_number) : ""
+          )
+        });
+      }
+      return map;
+    }
+  }
+  await Promise.all(
+    uniqueIds.map(async (cid) => {
+      const cust = await getCustomerById(tenantId, cid).catch(() => null);
+      if (cust) {
+        map.set(cid, {
+          id: cid,
+          fullName: cust.fullName,
+          accountNumber: cust.accountNumber,
+          phoneNorm: normalizePhoneForMatch(cust.phone),
+          idCardNorm: normalizeGhanaCardForMatch(cust.idCardNumber)
+        });
+      }
+    })
+  );
+  return map;
+}
+
+/**
+ * Loads all same-day credits (initial deposits, counter deposits, earlier posted batches,
+ * and cross-account deposits sharing the same phone or normalized Ghana Card) for a
+ * field agent's assigned customers so the mobilizer app can warn before adding a duplicate.
+ */
+async function loadAgentSameDayCustomerCredits(
+  tenantId: string,
+  fieldAgentId: string,
+  businessDate: string
+): Promise<Record<string, SameDayCustomerCreditSummary>> {
+  const dayCredits = await loadAllActiveDayCredits(tenantId, businessDate);
+  if (dayCredits.length === 0) {
+    return {};
+  }
+
+  let agentCustomers: CustomerIdentityLite[] = [];
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const { data } = await supabase
+      .from("customers")
+      .select("id, full_name, account_number, phone, id_card_number")
+      .eq("tenant_id", tenantId)
+      .eq("assigned_field_agent_id", fieldAgentId)
+      .eq("status", "active");
+    agentCustomers = (data ?? []).map((r) => ({
+      id: String(r.id),
+      fullName: String(r.full_name ?? r.id),
+      accountNumber: r.account_number ? String(r.account_number) : undefined,
+      phoneNorm: normalizePhoneForMatch(r.phone != null ? String(r.phone) : ""),
+      idCardNorm: normalizeGhanaCardForMatch(r.id_card_number != null ? String(r.id_card_number) : "")
+    }));
   } else {
-    const allTx = await listTransactions(tenantId);
-    for (const tx of allTx) {
-      if (!customerIds.includes(tx.customerId)) {
-        continue;
-      }
-      if (tx.type !== "deposit" && tx.type !== "daily_susu") {
-        continue;
-      }
-      if (tx.reversedAt) {
-        continue;
-      }
-      if (
-        tx.executionStatus &&
-        tx.executionStatus !== "completed" &&
-        tx.executionStatus !== "bank_executed"
-      ) {
-        continue;
-      }
-      if (tx.createdAt < startIso || tx.createdAt > endIso) {
-        continue;
-      }
-      if (linkedTxIds.has(tx.id)) {
-        continue;
-      }
-      if (isSystemFeeOrLoanNote(tx.notes)) {
-        continue;
-      }
-      const list = existingByCustomer.get(tx.customerId) ?? [];
-      list.push({
-        id: tx.id,
-        customerId: tx.customerId,
-        amount: Math.round(tx.amount * 100) / 100,
-        notes: tx.notes,
-        createdAt: tx.createdAt
-      });
-      existingByCustomer.set(tx.customerId, list);
+    const all = await listCustomers(tenantId, { agentId: fieldAgentId, status: "active", light: true });
+    agentCustomers = all.map((c) => ({
+      id: c.id,
+      fullName: c.fullName,
+      accountNumber: c.accountNumber,
+      phoneNorm: normalizePhoneForMatch(c.phone),
+      idCardNorm: normalizeGhanaCardForMatch(c.idCardNumber)
+    }));
+  }
+
+  if (agentCustomers.length === 0) {
+    return {};
+  }
+
+  const creditCustMap = await loadCustomerIdentities(
+    tenantId,
+    dayCredits.map((c) => c.customerId)
+  );
+
+  const creditsByCustomerId = new Map<string, ExistingDayCredit[]>();
+  const creditsByPhone = new Map<string, Array<{ credit: ExistingDayCredit; cust: CustomerIdentityLite }>>();
+  const creditsByIdCard = new Map<string, Array<{ credit: ExistingDayCredit; cust: CustomerIdentityLite }>>();
+
+  for (const credit of dayCredits) {
+    const list = creditsByCustomerId.get(credit.customerId) ?? [];
+    list.push(credit);
+    creditsByCustomerId.set(credit.customerId, list);
+
+    const cust = creditCustMap.get(credit.customerId);
+    if (cust?.phoneNorm) {
+      const pList = creditsByPhone.get(cust.phoneNorm) ?? [];
+      pList.push({ credit, cust });
+      creditsByPhone.set(cust.phoneNorm, pList);
+    }
+    if (cust?.idCardNorm) {
+      const iList = creditsByIdCard.get(cust.idCardNorm) ?? [];
+      iList.push({ credit, cust });
+      creditsByIdCard.set(cust.idCardNorm, iList);
     }
   }
 
-  const customerMap = new Map<string, { fullName: string; accountNumber?: string }>();
-  await Promise.all(
-    customerIds.map(async (cid) => {
-      const cust = await getCustomerById(tenantId, cid).catch(() => null);
-      customerMap.set(cid, {
-        fullName: cust?.fullName ?? cid,
-        accountNumber: cust?.accountNumber
+  const result: Record<string, SameDayCustomerCreditSummary> = {};
+  for (const agentCust of agentCustomers) {
+    const seenTxIds = new Set<string>();
+    const entries: SameDayCreditEntry[] = [];
+
+    for (const credit of creditsByCustomerId.get(agentCust.id) ?? []) {
+      seenTxIds.add(credit.id);
+      entries.push({
+        amount: credit.amount,
+        source: classifyCreditSource(credit.notes),
+        customerName: agentCust.fullName,
+        accountNumber: agentCust.accountNumber,
+        notes: credit.notes,
+        createdAt: credit.createdAt
       });
-    })
+    }
+
+    const crossMatches = [
+      ...(agentCust.phoneNorm ? creditsByPhone.get(agentCust.phoneNorm) ?? [] : []),
+      ...(agentCust.idCardNorm ? creditsByIdCard.get(agentCust.idCardNorm) ?? [] : [])
+    ];
+    for (const { credit, cust } of crossMatches) {
+      if (credit.customerId === agentCust.id || seenTxIds.has(credit.id)) {
+        continue;
+      }
+      seenTxIds.add(credit.id);
+      entries.push({
+        amount: credit.amount,
+        source: "cross_account",
+        customerName: cust.fullName,
+        accountNumber: cust.accountNumber,
+        notes: credit.notes,
+        createdAt: credit.createdAt
+      });
+    }
+
+    if (entries.length > 0) {
+      const totalAmount =
+        Math.round(entries.reduce((sum, e) => sum + e.amount, 0) * 100) / 100;
+      result[agentCust.id] = { totalAmount, entries };
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Loads same-day Savings initial deposits registered/assigned to a field agent so the
+ * coordinator handover card shows Batch + Initial Deposits Held by Mobilizer = Expected Cash.
+ */
+export async function loadAgentInitialDepositHandover(
+  tenantId: string,
+  fieldAgentId: string,
+  businessDate: string,
+  forBatchId?: string
+): Promise<AgentInitialDepositHandover> {
+  const startIso = `${businessDate}T00:00:00.000Z`;
+  const endIso = `${businessDate}T23:59:59.999Z`;
+  const items: AgentInitialDepositItem[] = [];
+  const supabase = getSupabaseAdminClient();
+
+  if (supabase) {
+    let rows: Record<string, unknown>[] = [];
+    const { data, error } = await supabase
+      .from("customers")
+      .select(
+        "id, full_name, account_number, initial_deposit_amount, initial_deposit_credited_at, initial_deposit_cash_holder, initial_deposit_settled_batch_id, assigned_field_agent_id, created_by_field_agent_id"
+      )
+      .eq("tenant_id", tenantId)
+      .eq("account_type", "savings")
+      .gt("initial_deposit_amount", 0)
+      .gte("initial_deposit_credited_at", startIso)
+      .lte("initial_deposit_credited_at", endIso)
+      .or(`assigned_field_agent_id.eq.${fieldAgentId},created_by_field_agent_id.eq.${fieldAgentId}`);
+
+    if (!error && data) {
+      rows = data as Record<string, unknown>[];
+    } else if (error && /initial_deposit_cash_holder|initial_deposit_settled_batch_id/i.test(error.message)) {
+      const fallback = await supabase
+        .from("customers")
+        .select(
+          "id, full_name, account_number, initial_deposit_amount, initial_deposit_credited_at, assigned_field_agent_id, created_by_field_agent_id"
+        )
+        .eq("tenant_id", tenantId)
+        .eq("account_type", "savings")
+        .gt("initial_deposit_amount", 0)
+        .gte("initial_deposit_credited_at", startIso)
+        .lte("initial_deposit_credited_at", endIso)
+        .or(`assigned_field_agent_id.eq.${fieldAgentId},created_by_field_agent_id.eq.${fieldAgentId}`);
+      rows = (fallback.data ?? []) as Record<string, unknown>[];
+    }
+
+    for (const r of rows) {
+      const amount = Math.round(Number(r.initial_deposit_amount ?? 0) * 100) / 100;
+      if (amount <= 0) {
+        continue;
+      }
+      const cashHolder: "office" | "field_agent" =
+        r.initial_deposit_cash_holder === "field_agent" ? "field_agent" : "office";
+      items.push({
+        customerId: String(r.id),
+        fullName: String(r.full_name ?? r.id),
+        accountNumber: r.account_number ? String(r.account_number) : undefined,
+        amount,
+        creditedAt: String(r.initial_deposit_credited_at ?? startIso),
+        cashHolder,
+        settledByBatchId: r.initial_deposit_settled_batch_id
+          ? String(r.initial_deposit_settled_batch_id)
+          : undefined
+      });
+    }
+  } else {
+    const all = await listCustomers(tenantId, { light: true });
+    for (const c of all) {
+      if (
+        c.accountType !== "savings" ||
+        !c.initialDepositAmount ||
+        c.initialDepositAmount <= 0 ||
+        !c.initialDepositCreditedAt
+      ) {
+        continue;
+      }
+      if (c.initialDepositCreditedAt < startIso || c.initialDepositCreditedAt > endIso) {
+        continue;
+      }
+      if (c.assignedFieldAgentId !== fieldAgentId && c.createdByFieldAgentId !== fieldAgentId) {
+        continue;
+      }
+      items.push({
+        customerId: c.id,
+        fullName: c.fullName,
+        accountNumber: c.accountNumber,
+        amount: Math.round(c.initialDepositAmount * 100) / 100,
+        creditedAt: c.initialDepositCreditedAt,
+        cashHolder: c.initialDepositCashHolder === "field_agent" ? "field_agent" : "office",
+        settledByBatchId: c.initialDepositSettledBatchId
+      });
+    }
+  }
+
+  let expectedTotal = 0;
+  let officeTotal = 0;
+  for (const item of items) {
+    if (item.cashHolder === "field_agent") {
+      if (!item.settledByBatchId || (forBatchId && item.settledByBatchId === forBatchId)) {
+        expectedTotal += item.amount;
+      }
+    } else {
+      officeTotal += item.amount;
+    }
+  }
+
+  return {
+    expectedTotal: Math.round(expectedTotal * 100) / 100,
+    officeTotal: Math.round(officeTotal * 100) / 100,
+    items
+  };
+}
+
+async function markAgentInitialDepositsSettled(
+  tenantId: string,
+  customerIds: string[],
+  batchId: string
+): Promise<void> {
+  if (customerIds.length === 0) {
+    return;
+  }
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const { error } = await supabase
+      .from("customers")
+      .update({ initial_deposit_settled_batch_id: batchId })
+      .eq("tenant_id", tenantId)
+      .in("id", customerIds)
+      .is("initial_deposit_settled_batch_id", null);
+    if (error && !/initial_deposit_settled_batch_id/i.test(error.message)) {
+      console.warn("[collections] failed to link settled initial deposits:", error.message);
+    }
+    return;
+  }
+  for (const cid of customerIds) {
+    updateCustomerSavingsLockInMemory(tenantId, cid, { initialDepositSettledBatchId: batchId });
+  }
+}
+
+/**
+ * Safeguard against duplicate same-day collections:
+ * - Same customer already credited today (posted Batch #1, Savings initial deposit, or counter deposit)
+ * - Another account sharing the SAME normalized phone OR normalized Ghana Card credited today
+ * - Duplicate line for the same customer within this batch
+ */
+export async function detectSameDayDuplicateLines(
+  tenantId: string,
+  batch: CollectionBatch
+): Promise<SameDayDuplicateMatch[]> {
+  if (!batch.lines || batch.lines.length === 0) {
+    return [];
+  }
+
+  const lineCustomerIds = Array.from(new Set(batch.lines.map((l) => l.customerId)));
+  const linkedTxIds = new Set(
+    batch.lines.map((l) => l.transactionId).filter((id): id is string => Boolean(id))
   );
+
+  const allDayCredits = (await loadAllActiveDayCredits(tenantId, batch.businessDate)).filter(
+    (c) => !linkedTxIds.has(c.id)
+  );
+
+  const identityMap = await loadCustomerIdentities(tenantId, [
+    ...lineCustomerIds,
+    ...allDayCredits.map((c) => c.customerId)
+  ]);
+
+  const existingByCustomer = new Map<string, ExistingDayCredit[]>();
+  const existingByPhone = new Map<string, ExistingDayCredit[]>();
+  const existingByIdCard = new Map<string, ExistingDayCredit[]>();
+
+  for (const credit of allDayCredits) {
+    const list = existingByCustomer.get(credit.customerId) ?? [];
+    list.push(credit);
+    existingByCustomer.set(credit.customerId, list);
+
+    const cust = identityMap.get(credit.customerId);
+    if (cust?.phoneNorm) {
+      const pList = existingByPhone.get(cust.phoneNorm) ?? [];
+      pList.push(credit);
+      existingByPhone.set(cust.phoneNorm, pList);
+    }
+    if (cust?.idCardNorm) {
+      const iList = existingByIdCard.get(cust.idCardNorm) ?? [];
+      iList.push(credit);
+      existingByIdCard.set(cust.idCardNorm, iList);
+    }
+  }
 
   const matches: SameDayDuplicateMatch[] = [];
   const seenInBatch = new Map<string, CollectionBatchLine>();
 
   for (const line of batch.lines) {
-    const cust = customerMap.get(line.customerId) ?? { fullName: line.customerId };
-    const existingList = existingByCustomer.get(line.customerId) ?? [];
+    const cust = identityMap.get(line.customerId) ?? {
+      id: line.customerId,
+      fullName: line.customerId,
+      phoneNorm: "",
+      idCardNorm: ""
+    };
+    const sameAccountList = existingByCustomer.get(line.customerId) ?? [];
 
-    if (existingList.length > 0) {
-      // Aggregate existing credits today on this customer (catches split initial deposits like 20 + 2,380 = 2,400!)
+    if (sameAccountList.length > 0) {
       const existingTotal =
-        Math.round(existingList.reduce((sum, item) => sum + item.amount, 0) * 100) / 100;
-      const exactSingle = existingList.find((item) => Math.abs(item.amount - line.amount) < 0.005);
+        Math.round(sameAccountList.reduce((sum, item) => sum + item.amount, 0) * 100) / 100;
+      const exactSingle = sameAccountList.find((item) => Math.abs(item.amount - line.amount) < 0.005);
       const exactTotal = Math.abs(existingTotal - line.amount) < 0.005;
-      const ref = exactSingle ?? existingList[existingList.length - 1]!;
+      const ref = exactSingle ?? sameAccountList[sameAccountList.length - 1]!;
       const existingAmount = exactSingle ? exactSingle.amount : existingTotal;
       const isPostedBatch = (ref.notes ?? "").toLowerCase().includes("batch ");
+      const exactMatch = Boolean(exactSingle || exactTotal);
 
       matches.push({
         lineId: line.id,
@@ -1022,25 +1416,69 @@ export async function detectSameDayDuplicateLines(
         accountNumber: cust.accountNumber,
         lineAmount: line.amount,
         existingAmount,
-        exactAmountMatch: Boolean(exactSingle || exactTotal),
+        exactAmountMatch: exactMatch,
         source: isPostedBatch ? "posted_batch" : "counter_or_initial_deposit",
+        matchType: "same_account",
+        requiresWrittenReason: exactMatch && !isPostedBatch,
         existingNotes: ref.notes,
         existingCreatedAt: ref.createdAt
       });
-    } else if (seenInBatch.has(line.customerId)) {
-      const first = seenInBatch.get(line.customerId)!;
-      matches.push({
-        lineId: line.id,
-        customerId: line.customerId,
-        customerName: cust.fullName,
-        accountNumber: cust.accountNumber,
-        lineAmount: line.amount,
-        existingAmount: first.amount,
-        exactAmountMatch: Math.abs(first.amount - line.amount) < 0.005,
-        source: "same_batch",
-        existingNotes: first.notes ?? "Earlier entry in this same batch",
-        existingCreatedAt: first.createdAt
-      });
+    } else {
+      // Cross-account check by normalized Ghana Card or phone (catches duplicate accounts opened same day)
+      const idMatches = (cust.idCardNorm ? existingByIdCard.get(cust.idCardNorm) ?? [] : []).filter(
+        (c) => c.customerId !== line.customerId
+      );
+      const phoneMatches = (cust.phoneNorm ? existingByPhone.get(cust.phoneNorm) ?? [] : []).filter(
+        (c) => c.customerId !== line.customerId
+      );
+      const crossList = idMatches.length > 0 ? idMatches : phoneMatches;
+      const crossMatchType: "same_id_card" | "same_phone" =
+        idMatches.length > 0 ? "same_id_card" : "same_phone";
+
+      if (crossList.length > 0) {
+        const exactSingle = crossList.find((item) => Math.abs(item.amount - line.amount) < 0.005);
+        const existingTotal =
+          Math.round(crossList.reduce((sum, item) => sum + item.amount, 0) * 100) / 100;
+        const exactTotal = Math.abs(existingTotal - line.amount) < 0.005;
+        const ref = exactSingle ?? crossList[crossList.length - 1]!;
+        const refCust = identityMap.get(ref.customerId);
+        const existingAmount = exactSingle ? exactSingle.amount : existingTotal;
+        const isPostedBatch = (ref.notes ?? "").toLowerCase().includes("batch ");
+        const exactMatch = Boolean(exactSingle || exactTotal);
+
+        matches.push({
+          lineId: line.id,
+          customerId: line.customerId,
+          customerName: cust.fullName,
+          accountNumber: cust.accountNumber,
+          lineAmount: line.amount,
+          existingAmount,
+          exactAmountMatch: exactMatch,
+          source: isPostedBatch ? "posted_batch" : "counter_or_initial_deposit",
+          matchType: crossMatchType,
+          matchedCustomerName: refCust?.fullName,
+          matchedAccountNumber: refCust?.accountNumber,
+          requiresWrittenReason: exactMatch,
+          existingNotes: ref.notes,
+          existingCreatedAt: ref.createdAt
+        });
+      } else if (seenInBatch.has(line.customerId)) {
+        const first = seenInBatch.get(line.customerId)!;
+        matches.push({
+          lineId: line.id,
+          customerId: line.customerId,
+          customerName: cust.fullName,
+          accountNumber: cust.accountNumber,
+          lineAmount: line.amount,
+          existingAmount: first.amount,
+          exactAmountMatch: Math.abs(first.amount - line.amount) < 0.005,
+          source: "same_batch",
+          matchType: "same_account",
+          requiresWrittenReason: false,
+          existingNotes: first.notes ?? "Earlier entry in this same batch",
+          existingCreatedAt: first.createdAt
+        });
+      }
     }
 
     if (!seenInBatch.has(line.customerId)) {
@@ -1153,10 +1591,13 @@ export async function listPendingCollectionBatches(
       if (!agentMatchesBranchFilter(agent.branchId, context, options?.branchId)) {
         continue;
       }
-      const [reportedDifferences, sameDayDuplicates] = await Promise.all([
+      const [reportedDifferences, sameDayDuplicates, initialDepositHandover] = await Promise.all([
         loadReportedDifferencesForBatch(batch),
-        detectSameDayDuplicateLines(context.tenantId, batch)
+        detectSameDayDuplicateLines(context.tenantId, batch),
+        loadAgentInitialDepositHandover(context.tenantId, batch.fieldAgentId, batch.businessDate, batch.id)
       ]);
+      const expectedCashHandover =
+        Math.round((batch.totalAmount + initialDepositHandover.expectedTotal) * 100) / 100;
       results.push({
         ...batch,
         fieldAgentName: agent.name,
@@ -1165,7 +1606,9 @@ export async function listPendingCollectionBatches(
         hasReportedDifferences: reportedDifferences.length > 0,
         reportedDifferences,
         hasSameDayDuplicates: sameDayDuplicates.length > 0,
-        sameDayDuplicates
+        sameDayDuplicates,
+        initialDepositHandover,
+        expectedCashHandover
       });
     }
     return results;
@@ -1182,10 +1625,13 @@ export async function listPendingCollectionBatches(
       if (!agentMatchesBranchFilter(agent.branchId, context, options?.branchId)) {
         continue;
       }
-      const [reportedDifferences, sameDayDuplicates] = await Promise.all([
+      const [reportedDifferences, sameDayDuplicates, initialDepositHandover] = await Promise.all([
         loadReportedDifferencesForBatch(batch),
-        detectSameDayDuplicateLines(context.tenantId, batch)
+        detectSameDayDuplicateLines(context.tenantId, batch),
+        loadAgentInitialDepositHandover(context.tenantId, batch.fieldAgentId, batch.businessDate, batch.id)
       ]);
+      const expectedCashHandover =
+        Math.round((batch.totalAmount + initialDepositHandover.expectedTotal) * 100) / 100;
       results.push({
         ...batch,
         fieldAgentName: agent.name,
@@ -1194,7 +1640,9 @@ export async function listPendingCollectionBatches(
         hasReportedDifferences: reportedDifferences.length > 0,
         reportedDifferences,
         hasSameDayDuplicates: sameDayDuplicates.length > 0,
-        sameDayDuplicates
+        sameDayDuplicates,
+        initialDepositHandover,
+        expectedCashHandover
       });
     }
   }
@@ -1287,11 +1735,21 @@ export async function listPostedCollectionBatches(
     const maxPostedSeq = maxPostedSeqByAgent.get(batch.fieldAgentId) ?? batch.batchSequence;
     const isLatestBatchForAgent = batch.batchSequence >= maxPostedSeq;
     const hasOpenNextBatch = Boolean(openNext);
+    const initialDepositHandover = await loadAgentInitialDepositHandover(
+      context.tenantId,
+      batch.fieldAgentId,
+      batch.businessDate,
+      batch.id
+    );
+    const expectedCashHandover =
+      Math.round((batch.totalAmount + initialDepositHandover.expectedTotal) * 100) / 100;
     results.push({
       ...batch,
       fieldAgentName: agent.name,
       fieldAgentEmail: agent.email,
       branchId: agent.branchId,
+      initialDepositHandover,
+      expectedCashHandover,
       hasOpenNextBatch,
       openNextBatchStatus: openNext?.status,
       openNextBatchSequence: openNext?.batchSequence,
@@ -1418,17 +1876,25 @@ export async function getCollectionBatchById(
     throw new Error("Collection batch not found");
   }
 
-  const [agent, reportedDifferences] = await Promise.all([
+  const [agent, reportedDifferences, sameDayDuplicates, initialDepositHandover] = await Promise.all([
     resolveAgentName(context.tenantId, batch.fieldAgentId),
-    loadReportedDifferencesForBatch(batch)
+    loadReportedDifferencesForBatch(batch),
+    detectSameDayDuplicateLines(context.tenantId, batch),
+    loadAgentInitialDepositHandover(context.tenantId, batch.fieldAgentId, batch.businessDate, batch.id)
   ]);
+  const expectedCashHandover =
+    Math.round((batch.totalAmount + initialDepositHandover.expectedTotal) * 100) / 100;
   return {
     ...batch,
     fieldAgentName: agent.name,
     fieldAgentEmail: agent.email,
     branchId: agent.branchId,
     hasReportedDifferences: reportedDifferences.length > 0,
-    reportedDifferences
+    reportedDifferences,
+    hasSameDayDuplicates: sameDayDuplicates.length > 0,
+    sameDayDuplicates,
+    initialDepositHandover,
+    expectedCashHandover
   };
 }
 
@@ -1456,6 +1922,7 @@ async function postSingleBatch(
     cashReceivedAmount?: number;
     confirmDifferencesReviewed?: boolean;
     confirmDuplicatesReviewed?: boolean;
+    duplicateReviewReason?: string;
   }
 ): Promise<CollectionBatch> {
   return withBatchLock(batch.id, () => postSingleBatchUnlocked(context, batch, options));
@@ -1468,6 +1935,7 @@ async function postSingleBatchUnlocked(
     cashReceivedAmount?: number;
     confirmDifferencesReviewed?: boolean;
     confirmDuplicatesReviewed?: boolean;
+    duplicateReviewReason?: string;
   }
 ): Promise<CollectionBatch> {
   const fresh = await loadBatchById(context.tenantId, batch.id);
@@ -1495,6 +1963,24 @@ async function postSingleBatchUnlocked(
       `Same-day duplicate deposit alert for ${names}. Remove the duplicate line(s) or explicitly confirm they are separate physical payments before posting.`
     );
   }
+  const needsHardDuplicateReason = sameDayDuplicates.some((d) => d.requiresWrittenReason);
+  if (
+    needsHardDuplicateReason &&
+    (!options?.duplicateReviewReason || options.duplicateReviewReason.trim().length < 8)
+  ) {
+    throw new Error(
+      "An exact-amount same-day duplicate (initial deposit / counter / cross-account match) requires a written explanation (at least 8 characters) before posting."
+    );
+  }
+
+  const initialDepositHandover = await loadAgentInitialDepositHandover(
+    context.tenantId,
+    current.fieldAgentId,
+    current.businessDate,
+    current.id
+  );
+  const expectedCashHandover =
+    Math.round((current.totalAmount + initialDepositHandover.expectedTotal) * 100) / 100;
 
   const cashReceived =
     options?.cashReceivedAmount ??
@@ -1503,7 +1989,7 @@ async function postSingleBatchUnlocked(
   if (cashReceived == null || !Number.isFinite(cashReceived) || cashReceived < 0) {
     throw new Error("Enter the cash amount the mobilizer brought to the office before posting");
   }
-  const cashCheck = computeCashVariance(current.totalAmount, cashReceived);
+  const cashCheck = computeCashVariance(expectedCashHandover, cashReceived);
   current.cashReceivedAmount = Math.round(cashReceived * 100) / 100;
   current.cashVariance = cashCheck.variance;
   current.cashVarianceStatus = cashCheck.status;
@@ -1610,12 +2096,25 @@ async function postSingleBatchUnlocked(
     );
   }
 
+  const settledInitialCustomerIds = initialDepositHandover.items
+    .filter((i) => i.cashHolder === "field_agent" && !i.settledByBatchId)
+    .map((i) => i.customerId);
+  if (settledInitialCustomerIds.length > 0) {
+    await markAgentInitialDepositsSettled(context.tenantId, settledInitialCustomerIds, batch.id);
+  }
+
   try {
     const agent = await resolveAgentName(batch.tenantId, batch.fieldAgentId);
     await openCashVarianceFromBatch(
       batch,
       context.userId,
-      agent.branchId ?? context.branchId
+      agent.branchId ?? context.branchId,
+      initialDepositHandover.expectedTotal > 0
+        ? {
+            expectedCash: expectedCashHandover,
+            notes: `Includes GHS ${formatAccountAmount(initialDepositHandover.expectedTotal)} initial savings deposit(s) held by mobilizer`
+          }
+        : undefined
     );
   } catch (error) {
     console.warn(
@@ -1634,6 +2133,7 @@ export async function postCollectionBatch(
     cashReceivedAmount?: number;
     confirmDifferencesReviewed?: boolean;
     confirmDuplicatesReviewed?: boolean;
+    duplicateReviewReason?: string;
   }
 ): Promise<CollectionBatch> {
   const batchView = await getCollectionBatchById(context, batchId);

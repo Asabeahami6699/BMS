@@ -15,10 +15,16 @@ import {
   showDailyContributionForAccountType,
   validateCustomerPhoneNumber
 } from "@bms/shared";
-import type { Branch, Customer, FieldAgentOption } from "../app/api";
+import type {
+  Branch,
+  Customer,
+  FieldAgentOption,
+  RecentDuplicateCustomerMatch
+} from "../app/api";
 import {
   getCustomer,
   getRegistrationFormSetup,
+  isRecentDuplicateCustomerError,
   listFieldAgents,
   resubmitCustomerRegistration,
   submitCustomerRegistration
@@ -483,6 +489,7 @@ export function RegistrationModal({
   const [homeBranchId, setHomeBranchId] = useState("");
   const [assignedFieldAgentId, setAssignedFieldAgentId] = useState("");
   const [agents, setAgents] = useState<FieldAgentOption[]>([]);
+  const [recentDuplicates, setRecentDuplicates] = useState<RecentDuplicateCustomerMatch[]>([]);
 
   const activeBranches = useMemo(
     () => branchesProp.filter((b) => b.status !== "inactive"),
@@ -769,7 +776,7 @@ export function RegistrationModal({
     setStep("preview");
   }
 
-  async function handleSubmit() {
+  async function handleSubmit(allowDuplicateConfirm = false) {
     const error = reviewError();
     if (error) {
       showToast(error, "error");
@@ -836,22 +843,26 @@ export function RegistrationModal({
             }
           : undefined,
         dailyContributionAmount: cleaned.dailyContributionAmount ?? 0,
+        ...(allowDuplicateConfirm ? { allowDuplicateConfirm: true } : {}),
         ...(isOffice
           ? { homeBranchId, assignedFieldAgentId }
           : {})
       };
       if (isEditMode && editCustomer) {
         const customer = await resubmitCustomerRegistration(editCustomer.id, payload);
+        setRecentDuplicates([]);
         showToast("Registration corrected and resubmitted for coordinator approval", "success");
         onSubmitted(customer);
         onClose();
       } else if (isOffice) {
         const customer = await submitCustomerRegistration(payload);
+        setRecentDuplicates([]);
         showToast("Registration submitted for coordinator approval", "success");
         onSubmitted(customer);
         onClose();
       } else {
         const result = await submitRegistrationOnlineOrQueue(payload);
+        setRecentDuplicates([]);
         if (result.mode === "offline") {
           showToast("Saved offline. Will sync when online.", "info");
         } else {
@@ -861,7 +872,10 @@ export function RegistrationModal({
         onClose();
       }
     } catch (error) {
-      if (error instanceof Error && error.message === "PHOTO_TOO_LARGE") {
+      if (isRecentDuplicateCustomerError(error)) {
+        setRecentDuplicates(error.matches);
+        showToast(error.message, "error");
+      } else if (error instanceof Error && error.message === "PHOTO_TOO_LARGE") {
         showToast("Photo is too large after compression. Try another image.", "error");
       } else {
         showToast(toUserFacingError(error, "Failed to submit registration"), "error");
@@ -1585,27 +1599,83 @@ export function RegistrationModal({
       subtitle="Check these details, then confirm. Nothing is sent until you confirm."
       onClose={() => {
         if (!submitting) {
+          setRecentDuplicates([]);
           setStep("form");
         }
       }}
       panelClassName="modal-panel--70 modal-panel--registration"
       footer={
         <>
-          <button type="button" className="button secondary" onClick={() => setStep("form")} disabled={submitting}>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => {
+              setRecentDuplicates([]);
+              setStep("form");
+            }}
+            disabled={submitting}
+          >
             Back
           </button>
-          <button type="button" className="button" onClick={() => void handleSubmit()} disabled={submitting}>
-            {submitting
-              ? isEditMode
-                ? "Resubmitting…"
-                : "Submitting…"
-              : isEditMode
-                ? "Resubmit for approval"
-                : "Confirm and submit"}
-          </button>
+          {recentDuplicates.length > 0 ? (
+            <button
+              type="button"
+              className="button"
+              onClick={() => void handleSubmit(true)}
+              disabled={submitting}
+            >
+              {submitting ? "Submitting…" : "Yes — submit anyway as second account"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button"
+              onClick={() => void handleSubmit(false)}
+              disabled={submitting}
+            >
+              {submitting
+                ? isEditMode
+                  ? "Resubmitting…"
+                  : "Submitting…"
+                : isEditMode
+                  ? "Resubmit for approval"
+                  : "Confirm and submit"}
+            </button>
+          )}
         </>
       }
     >
+      {recentDuplicates.length > 0 ? (
+        <div
+          className="callover-danger-form"
+          role="alert"
+          style={{ marginBottom: "1rem" }}
+        >
+          <p className="callover-danger-form__note" style={{ margin: "0 0 0.5rem" }}>
+            <strong>Possible duplicate registration detected (within the last 60 minutes)</strong>
+          </p>
+          <p style={{ margin: "0 0 0.5rem", fontSize: "0.86rem" }}>
+            A customer with the same phone number or Ghana Card was just registered. Check before
+            creating a second account (if the wrong account type was submitted, ask the coordinator
+            to reject or reverse the earlier one instead):
+          </p>
+          <ul style={{ margin: 0, paddingLeft: "1.1rem", fontSize: "0.84rem" }}>
+            {recentDuplicates.map((m) => (
+              <li key={m.id}>
+                <strong>{m.fullName}</strong> · {m.accountType ?? "account"}
+                {m.accountNumber ? ` (${m.accountNumber})` : ""} · {m.phone} · status:{" "}
+                <strong>{m.status}</strong> (matched{" "}
+                {m.matchedBy === "both"
+                  ? "phone & Ghana Card"
+                  : m.matchedBy === "id_card"
+                    ? "Ghana Card"
+                    : "phone"}
+                )
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <RegistrationPreview
         form={form}
         isOffice={isOffice}

@@ -115,6 +115,18 @@ function buildReceipt(input: {
   return lines.join("\n");
 }
 
+function isSavingsInitialDepositTransaction(tx: Transaction): boolean {
+  return (
+    tx.type === "deposit" &&
+    typeof tx.notes === "string" &&
+    tx.notes.trim().toLowerCase().startsWith("savings initial deposit")
+  );
+}
+
+function isSameUtcDay(iso: string): boolean {
+  return iso.slice(0, 10) === new Date().toISOString().slice(0, 10);
+}
+
 async function loadOriginal(
   tenantId: string,
   transactionId: string
@@ -135,8 +147,10 @@ async function loadOriginal(
     return { original, reversal: found };
   }
 
-  if (found.type !== "daily_susu") {
-    throw new Error("Only a posted susu collection can be reversed");
+  if (found.type !== "daily_susu" && !isSavingsInitialDepositTransaction(found)) {
+    throw new Error(
+      "Only a posted susu collection (or a same-day Savings initial deposit for Admins) can be reversed"
+    );
   }
 
   const reversal = found.reversedByTransactionId
@@ -188,7 +202,11 @@ export async function getSusuCollectionDetail(
     reversedByUserId: original.reversedByUserId,
     reversedByName,
     reversedAt: original.reversedAt ?? reversal?.createdAt,
-    canReverse: !reversed && REVERSAL_ROLES.has(context.role)
+    canReverse:
+      !reversed &&
+      (isSavingsInitialDepositTransaction(original)
+        ? context.role === "admin" && isSameUtcDay(original.createdAt)
+        : REVERSAL_ROLES.has(context.role))
   };
 
   return {
@@ -233,8 +251,17 @@ export async function reverseSusuCollection(
   if (existing.type === "susu_reversal" || existing.reversesTransactionId) {
     throw new Error("A reversal record cannot be reversed");
   }
+  const isSavingsInitial = isSavingsInitialDepositTransaction(existing);
   if (existing.type !== "daily_susu") {
-    throw new Error("Only a posted susu collection can be reversed");
+    if (!isSavingsInitial) {
+      throw new Error("Only a posted susu collection can be reversed");
+    }
+    if (context.role !== "admin") {
+      throw new Error("Only an Admin can reverse an erroneous Savings initial deposit");
+    }
+    if (!isSameUtcDay(existing.createdAt)) {
+      throw new Error("Erroneous Savings initial deposits can only be reversed on the same business day");
+    }
   }
   if (existing.reversedAt || existing.reversedByTransactionId) {
     throw new Error("This collection has already been reversed");
@@ -422,9 +449,10 @@ async function applyMemoryReversal(
   reversalId: string,
   reason: string
 ): Promise<void> {
+  const isSavingsInitial = isSavingsInitialDepositTransaction(original);
   const customer = await getCustomerById(context.tenantId, original.customerId);
   const balance = await computeCustomerBalance(context.tenantId, original.customerId);
-  const locked = customer?.lockedBalance ?? 0;
+  const locked = isSavingsInitial ? 0 : (customer?.lockedBalance ?? 0);
   if (balance - original.amount < locked) {
     throw new Error("Customer balance is not high enough to reverse this collection");
   }
@@ -462,6 +490,17 @@ async function applyMemoryReversal(
     amount: original.amount,
     transactionBranchId: original.transactionBranchId
   });
+  if (isSavingsInitial) {
+    const { updateCustomerSavingsLockInMemory } = await import("./customerService.js");
+    updateCustomerSavingsLockInMemory(context.tenantId, original.customerId, {
+      lockedBalance: 0,
+      initialDepositCreditedAt: undefined,
+      initialDepositCashHolder: undefined,
+      initialDepositSettledBatchId: undefined,
+      savingsOpeningFeeCollected: false,
+      savingsOpeningFeeRecovered: 0
+    });
+  }
 }
 
 export async function listSusuReversals(

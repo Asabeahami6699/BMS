@@ -597,7 +597,7 @@ describe("same-day duplicate deposit guard across Batch #2 and approval/counter 
   it("flags and holds Batch #2 when an agent re-enters a customer already posted in Batch #1, blocks auto-post, and posts cleanly after removing the duplicate line", async () => {
     const customerDupId = await createActiveSusuCustomer(
       "Evans Botwe Susu",
-      "0244300301",
+      "0244300399",
       "GHA-DUP-001",
       dupAgentHeaders()
     );

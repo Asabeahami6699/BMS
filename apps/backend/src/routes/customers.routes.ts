@@ -18,7 +18,7 @@ import { validateBody } from "../middleware/validateBody.js";
 import { setRequestAuditContext } from "../services/auditService.js";
 
 import {
-
+  RecentDuplicateCustomerError,
   approveCustomerRegistration,
 
   assignCustomerFieldAgent,
@@ -176,6 +176,14 @@ customersRouter.post(
       res.status(201).json(customer);
 
     } catch (error) {
+      if (error instanceof RecentDuplicateCustomerError) {
+        res.status(409).json({
+          error: error.message,
+          code: error.code,
+          matches: error.matches
+        });
+        return;
+      }
 
       res.status(400).json({
 
@@ -384,7 +392,10 @@ customersRouter.patch("/:customerId/approve", requireAnyPermission("customers.cr
     const hasOverrideBody =
       req.body &&
       typeof req.body === "object" &&
-      ("routeId" in req.body || "assignedFieldAgentId" in req.body || "reason" in req.body);
+      ("routeId" in req.body ||
+        "assignedFieldAgentId" in req.body ||
+        "reason" in req.body ||
+        "initialDepositCashHolder" in req.body);
     const approveOptions = hasOverrideBody
       ? approveCustomerRegistrationInputSchema.parse(req.body)
       : undefined;

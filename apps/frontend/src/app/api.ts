@@ -507,6 +507,20 @@ export type PriorUnsubmittedBatchSummary = {
   lineCount: number;
 };
 
+export type SameDayCreditEntry = {
+  amount: number;
+  source: "initial_deposit" | "counter_deposit" | "posted_batch" | "cross_account";
+  customerName?: string;
+  accountNumber?: string;
+  notes?: string;
+  createdAt: string;
+};
+
+export type SameDayCustomerCreditSummary = {
+  totalAmount: number;
+  entries: SameDayCreditEntry[];
+};
+
 export type FieldAgentTodayCollections = {
   customerIds: string[];
   totalAmount: number;
@@ -518,6 +532,7 @@ export type FieldAgentTodayCollections = {
   postedTotalToday?: number;
   combinedTotalToday?: number;
   postedCustomerTotalsToday?: Record<string, number>;
+  sameDayCreditsByCustomer?: Record<string, SameDayCustomerCreditSummary>;
   unlockReason?: string;
   priorUnsubmittedBatches?: PriorUnsubmittedBatchSummary[];
 };
@@ -927,7 +942,20 @@ export async function fetchJson<T>(url: string, init?: RequestInit, retried = fa
             systemLockListener(lockBody.lock);
           }
         }
-        throw new Error(formatApiError(body, response.status));
+        const err = new Error(formatApiError(body, response.status)) as Error & {
+          status?: number;
+          code?: string;
+          matches?: RecentDuplicateCustomerMatch[];
+        };
+        err.status = response.status;
+        const extra = body as { code?: string; matches?: RecentDuplicateCustomerMatch[] };
+        if (typeof extra.code === "string") {
+          err.code = extra.code;
+        }
+        if (Array.isArray(extra.matches)) {
+          err.matches = extra.matches;
+        }
+        throw err;
       }
       if (response.status === 204) {
         return undefined as T;
@@ -1614,14 +1642,31 @@ export type MessageLogItem = {
   createdAt: string;
 };
 
+export type MessageLogStatusFilter =
+  | "all"
+  | "unsent"
+  | "unverified_v1"
+  | "pending"
+  | "sent"
+  | "failed"
+  | "logged";
+
 export type MessageLogQuery = {
   limit?: number;
   before?: string;
   from?: string;
   to?: string;
-  status?: "all" | "pending" | "sent" | "failed" | "logged";
+  status?: MessageLogStatusFilter;
   channel?: "all" | "sms" | "email";
   q?: string;
+};
+
+export type MessageLogCounts = {
+  failed: number;
+  unverifiedV1: number;
+  pending: number;
+  logged: number;
+  totalUnsent: number;
 };
 
 export type MessageLogResponse = {
@@ -1629,6 +1674,7 @@ export type MessageLogResponse = {
   storageReady: boolean;
   hasMore: boolean;
   nextBefore?: string;
+  counts?: MessageLogCounts;
 };
 
 export async function getMessageLog(query?: MessageLogQuery): Promise<MessageLogResponse> {
@@ -1660,6 +1706,7 @@ export type RetryAllFailedResult = {
   attempted: number;
   succeeded: number;
   failed: number;
+  remaining?: number;
   errors: Array<{ id: string; recipient: string; error: string }>;
 };
 
@@ -1679,6 +1726,22 @@ export async function retryAllFailedMessages(): Promise<RetryAllFailedResult> {
     {
       method: "POST",
       headers: authHeaders()
+    }
+  );
+}
+
+export async function retryAllUnsentMessages(options?: {
+  from?: string;
+  to?: string;
+  channel?: "all" | "sms" | "email";
+  limit?: number;
+}): Promise<RetryAllFailedResult> {
+  return fetchJson<RetryAllFailedResult>(
+    `${API_BASE_URL}/api/v1/tenant/notifications/log/retry-unsent`,
+    {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify(options ?? {})
     }
   );
 }
@@ -1857,8 +1920,28 @@ export type SameDayDuplicateMatch = {
   existingAmount: number;
   exactAmountMatch: boolean;
   source: "posted_batch" | "counter_or_initial_deposit" | "same_batch";
+  matchType?: "same_account" | "same_phone" | "same_id_card";
+  matchedCustomerName?: string;
+  matchedAccountNumber?: string;
+  requiresWrittenReason?: boolean;
   existingNotes?: string;
   existingCreatedAt: string;
+};
+
+export type AgentInitialDepositItem = {
+  customerId: string;
+  fullName: string;
+  accountNumber?: string;
+  amount: number;
+  creditedAt: string;
+  cashHolder: "office" | "field_agent";
+  settledByBatchId?: string;
+};
+
+export type AgentInitialDepositHandover = {
+  expectedTotal: number;
+  officeTotal: number;
+  items: AgentInitialDepositItem[];
 };
 
 export type PendingCollectionBatch = {
@@ -1891,6 +1974,8 @@ export type PendingCollectionBatch = {
   reportedDifferences?: CalloverReportLine[];
   hasSameDayDuplicates?: boolean;
   sameDayDuplicates?: SameDayDuplicateMatch[];
+  initialDepositHandover?: AgentInitialDepositHandover;
+  expectedCashHandover?: number;
 };
 
 export type PostedCollectionBatch = PendingCollectionBatch & {
@@ -2017,6 +2102,7 @@ export async function postCollectionBatch(
     cashReceivedAmount: number;
     confirmDifferencesReviewed?: boolean;
     confirmDuplicatesReviewed?: boolean;
+    duplicateReviewReason?: string;
   }
 ): Promise<PendingCollectionBatch> {
   return fetchJson<PendingCollectionBatch>(
@@ -4136,6 +4222,27 @@ export async function updateTenantAddons(
   return response.json() as Promise<TenantRecord>;
 }
 
+export type RecentDuplicateCustomerMatch = {
+  id: string;
+  fullName: string;
+  phone: string;
+  accountType?: string;
+  accountNumber?: string;
+  status: string;
+  matchedBy: "phone" | "id_card" | "both";
+  createdAt?: string;
+};
+
+export function isRecentDuplicateCustomerError(
+  error: unknown
+): error is Error & { code: "RECENT_DUPLICATE_CUSTOMER"; matches: RecentDuplicateCustomerMatch[] } {
+  return (
+    error instanceof Error &&
+    (error as { code?: unknown }).code === "RECENT_DUPLICATE_CUSTOMER" &&
+    Array.isArray((error as { matches?: unknown }).matches)
+  );
+}
+
 export async function submitCustomerRegistration(
   payload: CustomerRegistrationInput
 ): Promise<Customer> {
@@ -4219,11 +4326,19 @@ export async function listCustomerAssignmentHistory(
 
 export async function approveCustomer(
   customerId: string,
-  options?: { routeId?: string | null; assignedFieldAgentId?: string | null; reason?: string }
+  options?: {
+    routeId?: string | null;
+    assignedFieldAgentId?: string | null;
+    reason?: string;
+    initialDepositCashHolder?: "office" | "field_agent";
+  }
 ): Promise<Customer> {
   const hasOptions = Boolean(
     options &&
-      ("routeId" in options || "assignedFieldAgentId" in options || "reason" in options)
+      ("routeId" in options ||
+        "assignedFieldAgentId" in options ||
+        "reason" in options ||
+        "initialDepositCashHolder" in options)
   );
   return fetchJson<Customer>(`${API_BASE_URL}/api/v1/customers/${customerId}/approve`, {
     method: "PATCH",

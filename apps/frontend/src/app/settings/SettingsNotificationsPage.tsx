@@ -106,10 +106,12 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
     logLoadingMore,
     logHasMore,
     logItems,
+    logCounts,
     logReady,
     logFilters,
     retryingMessageIds,
     retryingAllFailed,
+    retryingAllUnsent,
     hydrateSection,
     startLiveSync,
     stopLiveSync,
@@ -121,7 +123,8 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
     refreshMessageLog,
     loadMoreMessageLog,
     retryMessageLogItem,
-    retryAllFailedMessages
+    retryAllFailedMessages,
+    retryAllUnsentMessages
   } = useSettingsWorkspaceStore(
     useShallow((s) => ({
       loading: s.section.notifications.loading,
@@ -134,10 +137,12 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
       logLoadingMore: s.messageLogLoadingMore,
       logHasMore: s.messageLogHasMore,
       logItems: s.messageLogItems,
+      logCounts: s.messageLogCounts,
       logReady: s.messageLogReady,
       logFilters: s.messageLogFilters,
       retryingMessageIds: s.retryingMessageIds,
       retryingAllFailed: s.retryingAllFailed,
+      retryingAllUnsent: s.retryingAllUnsent,
       hydrateSection: s.hydrateSection,
       startLiveSync: s.startLiveSync,
       stopLiveSync: s.stopLiveSync,
@@ -149,7 +154,8 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
       refreshMessageLog: s.refreshMessageLog,
       loadMoreMessageLog: s.loadMoreMessageLog,
       retryMessageLogItem: s.retryMessageLogItem,
-      retryAllFailedMessages: s.retryAllFailedMessages
+      retryAllFailedMessages: s.retryAllFailedMessages,
+      retryAllUnsentMessages: s.retryAllUnsentMessages
     }))
   );
 
@@ -257,9 +263,55 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
     }
   }
 
+  async function handleResendAllUnsent() {
+    try {
+      const summary = await retryAllUnsentMessages();
+      if (summary.attempted === 0) {
+        showToast("No unsent or unverified messages found to resend", "info");
+      } else if (summary.failed === 0) {
+        const more = summary.remaining && summary.remaining > 0
+          ? ` (${summary.remaining} more remaining — click again to continue)`
+          : "";
+        showToast(
+          `Resent ${summary.succeeded} unsent message${summary.succeeded === 1 ? "" : "s"} via Arkesel v2${more}`,
+          "success"
+        );
+      } else {
+        const more = summary.remaining && summary.remaining > 0
+          ? ` · ${summary.remaining} more remaining`
+          : "";
+        showToast(
+          `Resent ${summary.succeeded} of ${summary.attempted} (${summary.failed} failed${more})`,
+          summary.succeeded > 0 ? "info" : "error"
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to resend unsent messages", "error");
+    }
+  }
+
+  function applyQuickStatusFilter(target: typeof logFilters.status) {
+    const next = logFilters.status === target ? "all" : target;
+    setMessageLogFilters({ status: next });
+    void refreshMessageLog();
+  }
+
   const smsLoading = hasSms && loading && lastFetchedAt == null;
   const smsSettings = settings ? withSmsChargeDefaults(settings) : null;
-  const failedCount = logItems.filter((item) => item.status === "failed").length;
+  const failedCount = logCounts?.failed ?? logItems.filter((item) => item.status === "failed").length;
+  const unverifiedV1Count =
+    logCounts?.unverifiedV1 ??
+    logItems.filter(
+      (item) => item.channel === "sms" && item.status === "sent" && item.deliveryStatus === "sent_v1"
+    ).length;
+  const pendingCount = logCounts?.pending ?? logItems.filter((item) => item.status === "pending").length;
+  const totalUnsentCount =
+    logCounts?.totalUnsent ??
+    failedCount +
+      unverifiedV1Count +
+      pendingCount +
+      logItems.filter((item) => item.channel === "email" && item.status === "logged").length;
+  const bulkBusy = retryingAllFailed || retryingAllUnsent;
   const hasActiveFilters = Boolean(
     logFilters.from ||
       logFilters.to ||
@@ -443,9 +495,9 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
       </div>
 
       {hasSms || hasEmail ? (
-        <section className="message-log">
+        <section className="message-log message-log--modern">
           <div className="message-log__head">
-            <div>
+            <div className="message-log__title-group">
               <h3>Message log</h3>
               <p className="muted">
                 Recent customer SMS and email. Delivery status is verified live against Arkesel — messages dropped or
@@ -453,11 +505,24 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
               </p>
             </div>
             <div className="message-log__actions">
-              {failedCount > 0 ? (
+              {totalUnsentCount > 0 ? (
+                <button
+                  type="button"
+                  className="button message-log__resend-all-btn"
+                  disabled={bulkBusy || logLoading}
+                  onClick={() => void handleResendAllUnsent()}
+                  title="Resend all failed, waiting, logged, and unverified v1 messages via Arkesel v2"
+                >
+                  {retryingAllUnsent
+                    ? "Resending unsent…"
+                    : `Resend all unsent (${totalUnsentCount})`}
+                </button>
+              ) : null}
+              {failedCount > 0 && failedCount !== totalUnsentCount ? (
                 <button
                   type="button"
                   className="button secondary"
-                  disabled={retryingAllFailed || logLoading}
+                  disabled={bulkBusy || logLoading}
                   onClick={() => void handleRetryAllFailed()}
                 >
                   {retryingAllFailed ? "Retrying failed…" : `Retry failed (${failedCount})`}
@@ -466,7 +531,7 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
               <button
                 type="button"
                 className="button secondary"
-                disabled={logLoading || retryingAllFailed}
+                disabled={logLoading || bulkBusy}
                 onClick={() => void refreshMessageLog()}
               >
                 {logLoading ? "Refreshing…" : "Refresh"}
@@ -474,98 +539,156 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
             </div>
           </div>
 
+          <div className="message-log__kpis" role="group" aria-label="Quick status filters">
+            <button
+              type="button"
+              className={`message-log__kpi${logFilters.status === "unsent" ? " is-active" : ""}${totalUnsentCount > 0 ? " is-warn" : ""}`}
+              onClick={() => applyQuickStatusFilter("unsent")}
+            >
+              <span className="message-log__kpi-label">All unsent</span>
+              <strong className="message-log__kpi-value">{totalUnsentCount}</strong>
+            </button>
+            <button
+              type="button"
+              className={`message-log__kpi${logFilters.status === "failed" ? " is-active" : ""}${failedCount > 0 ? " is-danger" : ""}`}
+              onClick={() => applyQuickStatusFilter("failed")}
+            >
+              <span className="message-log__kpi-label">Failed</span>
+              <strong className="message-log__kpi-value">{failedCount}</strong>
+            </button>
+            {hasSms ? (
+              <button
+                type="button"
+                className={`message-log__kpi${logFilters.status === "unverified_v1" ? " is-active" : ""}${unverifiedV1Count > 0 ? " is-warn" : ""}`}
+                onClick={() => applyQuickStatusFilter("unverified_v1")}
+              >
+                <span className="message-log__kpi-label">Unverified (v1)</span>
+                <strong className="message-log__kpi-value">{unverifiedV1Count}</strong>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={`message-log__kpi${logFilters.status === "pending" ? " is-active" : ""}`}
+              onClick={() => applyQuickStatusFilter("pending")}
+            >
+              <span className="message-log__kpi-label">Waiting</span>
+              <strong className="message-log__kpi-value">{pendingCount}</strong>
+            </button>
+          </div>
+
           <form
-            className="message-log__filters"
+            className="message-log__toolbar"
             onSubmit={(e) => {
               e.preventDefault();
               void refreshMessageLog();
             }}
           >
-            <input
-              type="search"
-              placeholder="Search phone, customer, or text…"
-              value={logFilters.q}
-              onChange={(e) => setMessageLogFilters({ q: e.target.value })}
-            />
-            <select
-              aria-label="Filter by status"
-              value={logFilters.status}
-              onChange={(e) => {
-                setMessageLogFilters({
-                  status: e.target.value as typeof logFilters.status
-                });
-                void refreshMessageLog();
-              }}
-            >
-              <option value="all">All statuses</option>
-              <option value="failed">Failed only</option>
-              <option value="sent">Sent / Delivered</option>
-              <option value="pending">Waiting</option>
-              {hasEmail ? <option value="logged">Not delivered (email)</option> : null}
-            </select>
-            {hasSms && hasEmail ? (
+            <div className="message-log__search-wrap">
+              <input
+                type="search"
+                className="message-log__control"
+                placeholder="Search phone, customer, or message text…"
+                value={logFilters.q}
+                onChange={(e) => setMessageLogFilters({ q: e.target.value })}
+              />
+            </div>
+
+            <div className="message-log__filter-group">
               <select
-                aria-label="Filter by channel"
-                value={logFilters.channel}
+                aria-label="Filter by status"
+                className="message-log__control"
+                value={logFilters.status}
                 onChange={(e) => {
                   setMessageLogFilters({
-                    channel: e.target.value as typeof logFilters.channel
+                    status: e.target.value as typeof logFilters.status
                   });
                   void refreshMessageLog();
                 }}
               >
-                <option value="all">All channels</option>
-                <option value="sms">SMS only</option>
-                <option value="email">Email only</option>
+                <option value="all">All statuses</option>
+                <option value="unsent">All unsent ({totalUnsentCount})</option>
+                <option value="failed">Failed only ({failedCount})</option>
+                {hasSms ? (
+                  <option value="unverified_v1">Unverified v1 ({unverifiedV1Count})</option>
+                ) : null}
+                <option value="sent">Sent / Delivered</option>
+                <option value="pending">Waiting ({pendingCount})</option>
+                {hasEmail ? <option value="logged">Not delivered (email)</option> : null}
               </select>
-            ) : null}
-            <label className="message-log__date-field">
-              <span>From</span>
-              <input
-                type="date"
-                value={logFilters.from}
-                onChange={(e) => setMessageLogFilters({ from: e.target.value })}
-              />
-            </label>
-            <label className="message-log__date-field">
-              <span>To</span>
-              <input
-                type="date"
-                value={logFilters.to}
-                onChange={(e) => setMessageLogFilters({ to: e.target.value })}
-              />
-            </label>
-            <button type="submit" className="button secondary" disabled={logLoading}>
-              Filter
-            </button>
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                className="button secondary"
-                disabled={logLoading}
-                onClick={() => void resetMessageLogFilters()}
-              >
-                Clear
+
+              {hasSms && hasEmail ? (
+                <select
+                  aria-label="Filter by channel"
+                  className="message-log__control"
+                  value={logFilters.channel}
+                  onChange={(e) => {
+                    setMessageLogFilters({
+                      channel: e.target.value as typeof logFilters.channel
+                    });
+                    void refreshMessageLog();
+                  }}
+                >
+                  <option value="all">All channels</option>
+                  <option value="sms">SMS only</option>
+                  <option value="email">Email only</option>
+                </select>
+              ) : null}
+            </div>
+
+            <div className="message-log__date-group">
+              <label className="message-log__date-field">
+                <span>From</span>
+                <input
+                  type="date"
+                  className="message-log__control"
+                  value={logFilters.from}
+                  onChange={(e) => setMessageLogFilters({ from: e.target.value })}
+                />
+              </label>
+              <label className="message-log__date-field">
+                <span>To</span>
+                <input
+                  type="date"
+                  className="message-log__control"
+                  value={logFilters.to}
+                  onChange={(e) => setMessageLogFilters({ to: e.target.value })}
+                />
+              </label>
+            </div>
+
+            <div className="message-log__toolbar-btns">
+              <button type="submit" className="button secondary" disabled={logLoading}>
+                Filter
               </button>
-            ) : null}
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={logLoading}
+                  onClick={() => void resetMessageLogFilters()}
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
           </form>
 
           {logLoading && logItems.length === 0 ? (
-            <p className="muted">Loading message log…</p>
+            <div className="message-log__empty">Loading message log…</div>
           ) : !logReady ? (
-            <p className="muted">
+            <div className="message-log__empty">
               Message history is not ready yet. Apply the SMS and email outbox migrations in Supabase, then refresh.
-            </p>
+            </div>
           ) : logItems.length === 0 ? (
-            <p className="muted">
+            <div className="message-log__empty">
               {hasActiveFilters
                 ? "No messages matched your current filters."
                 : "No customer messages have been recorded yet."}
-            </p>
+            </div>
           ) : (
             <>
-              <div className="admin-table-scroll">
-                <table className="admin-table">
+              <div className="admin-table-scroll message-log__table-wrap">
+                <table className="admin-table message-log__table">
                   <thead>
                     <tr>
                       <th>When</th>
@@ -585,16 +708,25 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                         item.deliveryStatus === "sent_v1";
                       const canRetry =
                         item.status === "failed" ||
+                        item.status === "pending" ||
                         isUnverifiedV1 ||
                         (item.channel === "email" && item.status === "logged");
-                      const isRetrying = retryingAllFailed || retryingMessageIds.includes(item.id);
+                      const isRetrying = bulkBusy || retryingMessageIds.includes(item.id);
                       return (
                         <tr key={item.id}>
-                          <td>{formatWhen(item.createdAt)}</td>
-                          <td>{item.channel === "sms" ? "SMS" : "Email"}</td>
+                          <td className="message-log__when">{formatWhen(item.createdAt)}</td>
+                          <td>
+                            <span
+                              className={`message-log__channel-pill message-log__channel-pill--${item.channel}`}
+                            >
+                              {item.channel === "sms" ? "SMS" : "Email"}
+                            </span>
+                          </td>
                           <td>{eventLabel(item.eventType)}</td>
-                          <td>{item.customerName || "—"}</td>
-                          <td>{item.recipient}</td>
+                          <td>
+                            <strong>{item.customerName || "—"}</strong>
+                          </td>
+                          <td className="message-log__recipient">{item.recipient}</td>
                           <td>
                             <div className="message-log__status-row">
                               <span className={statusClass(item)}>{statusLabel(item)}</span>
@@ -606,14 +738,16 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                                   onClick={() => void handleRetryItem(item)}
                                 >
                                   {isRetrying
-                                    ? "Retrying…"
+                                    ? "Sending…"
                                     : isUnverifiedV1
                                       ? "Resend (v2)"
-                                      : "Retry"}
+                                      : "Resend"}
                                 </button>
                               ) : null}
                             </div>
-                            {item.errorMessage ? <p className="message-log__error">{item.errorMessage}</p> : null}
+                            {item.errorMessage ? (
+                              <p className="message-log__error">{item.errorMessage}</p>
+                            ) : null}
                           </td>
                           <td className="message-log__preview">{item.preview || "—"}</td>
                         </tr>

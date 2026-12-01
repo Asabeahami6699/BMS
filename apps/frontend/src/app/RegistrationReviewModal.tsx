@@ -35,6 +35,15 @@ export function RegistrationReviewModal({
   const [recommendation, setRecommendation] = useState<ApprovalRouteRecommendation | null>(null);
   const [loadingRec, setLoadingRec] = useState(false);
   const [selectedRouteId, setSelectedRouteId] = useState<string>("__auto__");
+  const [initialDepositCashHolder, setInitialDepositCashHolder] = useState<
+    "office" | "field_agent"
+  >("field_agent");
+
+  const hasSavingsInitialDeposit = Boolean(
+    customer &&
+      customer.accountType === "savings" &&
+      Number(customer.initialDepositAmount ?? 0) > 0
+  );
 
   useEffect(() => {
     if (!open || !customer) {
@@ -43,8 +52,12 @@ export function RegistrationReviewModal({
       setSubmitting(false);
       setRecommendation(null);
       setSelectedRouteId("__auto__");
+      setInitialDepositCashHolder("field_agent");
       return;
     }
+    setInitialDepositCashHolder(
+      customer.createdByFieldAgentId || customer.assignedFieldAgentId ? "field_agent" : "office"
+    );
     let cancelled = false;
     setLoadingRec(true);
     setSelectedRouteId("__auto__");
@@ -81,15 +94,33 @@ export function RegistrationReviewModal({
     }
     setSubmitting(true);
     try {
-      const options =
-        selectedRouteId === "__auto__"
-          ? undefined
-          : selectedRouteId === "__none__"
-            ? { routeId: null }
-            : { routeId: selectedRouteId };
-      const approved = await approveCustomer(customer.id, options);
+      const options: {
+        routeId?: string | null;
+        initialDepositCashHolder?: "office" | "field_agent";
+      } = {};
+      if (selectedRouteId === "__none__") {
+        options.routeId = null;
+      } else if (selectedRouteId !== "__auto__") {
+        options.routeId = selectedRouteId;
+      }
+      if (hasSavingsInitialDeposit) {
+        options.initialDepositCashHolder = initialDepositCashHolder;
+      }
+      const approved = await approveCustomer(
+        customer.id,
+        Object.keys(options).length > 0 ? options : undefined
+      );
       void useRoutesStore.getState().refreshSilent();
-      showToast(`Approved — account ${approved.accountNumber}`, "success");
+      showToast(
+        hasSavingsInitialDeposit
+          ? `Approved — account ${approved.accountNumber} (${
+              initialDepositCashHolder === "field_agent"
+                ? "initial deposit added to mobilizer's expected cash at call-over"
+                : "initial deposit marked received at office"
+            })`
+          : `Approved — account ${approved.accountNumber}`,
+        "success"
+      );
       onDecided();
       onClose();
     } catch (error) {
@@ -177,6 +208,116 @@ export function RegistrationReviewModal({
         statusLabel="Pending approval"
         showFinancials={false}
       />
+
+      {!rejectMode && hasSavingsInitialDeposit ? (
+        <section
+          className="approval-route-box"
+          aria-label="Initial savings deposit cash custody"
+          style={{
+            marginTop: "0.75rem",
+            borderColor: "rgba(217, 119, 6, 0.45)",
+            background: "rgba(254, 243, 199, 0.32)"
+          }}
+        >
+          <div className="approval-route-box__head">
+            <div>
+              <strong>
+                Initial savings deposit cash custody (GHS{" "}
+                {Number(customer.initialDepositAmount ?? 0).toLocaleString("en-GH", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2
+                })}
+                )
+              </strong>
+            </div>
+            <span className="route-badge route-badge--primary">Auto-credited on approval</span>
+          </div>
+          <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.84rem", lineHeight: 1.5 }}>
+            Approving this registration will immediately credit{" "}
+            <strong>
+              GHS{" "}
+              {Number(customer.initialDepositAmount ?? 0).toLocaleString("en-GH", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+              })}
+            </strong>{" "}
+            to the customer&apos;s Savings balance. Where is the physical cash right now?
+          </p>
+          <div style={{ display: "grid", gap: "0.45rem" }}>
+            <label
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "0.55rem",
+                padding: "0.55rem 0.7rem",
+                borderRadius: "8px",
+                border:
+                  initialDepositCashHolder === "field_agent"
+                    ? "1.5px solid #b45309"
+                    : "1px solid var(--border, #e2e8f0)",
+                background:
+                  initialDepositCashHolder === "field_agent" ? "rgba(254, 243, 199, 0.65)" : "#fff",
+                cursor: "pointer"
+              }}
+            >
+              <input
+                type="radio"
+                name="initialDepositCashHolder"
+                value="field_agent"
+                checked={initialDepositCashHolder === "field_agent"}
+                onChange={() => setInitialDepositCashHolder("field_agent")}
+                disabled={submitting}
+                style={{ marginTop: "0.2rem" }}
+              />
+              <span>
+                <strong>Cash still with mobilizer — expect at call-over</strong>
+                <span className="muted" style={{ display: "block", fontSize: "0.8rem" }}>
+                  Adds GHS{" "}
+                  {Number(customer.initialDepositAmount ?? 0).toLocaleString("en-GH", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                  })}{" "}
+                  to the mobilizer&apos;s Expected Cash Handover on Call-Over today. Do not re-enter this
+                  deposit in the mobilizer&apos;s daily batch.
+                </span>
+              </span>
+            </label>
+            <label
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "0.55rem",
+                padding: "0.55rem 0.7rem",
+                borderRadius: "8px",
+                border:
+                  initialDepositCashHolder === "office"
+                    ? "1.5px solid #047857"
+                    : "1px solid var(--border, #e2e8f0)",
+                background:
+                  initialDepositCashHolder === "office" ? "rgba(209, 250, 229, 0.55)" : "#fff",
+                cursor: "pointer"
+              }}
+            >
+              <input
+                type="radio"
+                name="initialDepositCashHolder"
+                value="office"
+                checked={initialDepositCashHolder === "office"}
+                onChange={() => setInitialDepositCashHolder("office")}
+                disabled={submitting}
+                style={{ marginTop: "0.2rem" }}
+              />
+              <span>
+                <strong>Cash received at office now</strong>
+                <span className="muted" style={{ display: "block", fontSize: "0.8rem" }}>
+                  Customer or mobilizer already handed the cash to the office/teller. Excluded from
+                  the mobilizer&apos;s call-over handover total.
+                </span>
+              </span>
+            </label>
+          </div>
+        </section>
+      ) : null}
 
       {!rejectMode ? (
         <section className="approval-route-box" aria-label="Route assignment on approval">

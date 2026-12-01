@@ -21,6 +21,7 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
   const { showToast } = useToast();
   const { user } = useAuth();
   const postedCustomerTotalsToday = useAgentCollectionStore((s) => s.postedCustomerTotalsToday);
+  const sameDayCreditsByCustomer = useAgentCollectionStore((s) => s.sameDayCreditsByCustomer);
   const [amountText, setAmountText] = useState("");
   const [notes, setNotes] = useState("");
   const [confirmSecondPayment, setConfirmSecondPayment] = useState(false);
@@ -28,7 +29,12 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
   const submitLock = useRef(false);
 
   const alreadyPostedTodayAmount = customer ? (postedCustomerTotalsToday[customer.id] ?? 0) : 0;
-  const needsDuplicateConfirm = alreadyPostedTodayAmount > 0;
+  const sameDayCreditSummary = customer ? sameDayCreditsByCustomer[customer.id] : undefined;
+  const sameDayAlreadyCreditedTotal = Math.max(
+    alreadyPostedTodayAmount,
+    sameDayCreditSummary?.totalAmount ?? 0
+  );
+  const needsDuplicateConfirm = sameDayAlreadyCreditedTotal > 0;
 
   useEffect(() => {
     if (!open) {
@@ -135,10 +141,32 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
           <div className="callover-danger-form" role="alert">
             <p className="callover-danger-form__note" style={{ margin: "0 0 0.5rem" }}>
               <strong>
-                Already collected GHS {formatAccountAmount(alreadyPostedTodayAmount)} today
+                Already credited GHS {formatAccountAmount(sameDayAlreadyCreditedTotal)} today
               </strong>{" "}
-              for {customer?.fullName} in an earlier posted batch. Do not re-enter an earlier
-              collection — only proceed if the customer handed you new physical cash.
+              for {customer?.fullName}.{" "}
+              {sameDayCreditSummary && sameDayCreditSummary.entries.length > 0 ? (
+                <>
+                  Existing deposit{sameDayCreditSummary.entries.length === 1 ? "" : "s"} today:{" "}
+                  {sameDayCreditSummary.entries
+                    .map((entry) => {
+                      const kind =
+                        entry.source === "initial_deposit"
+                          ? "Savings initial deposit (already credited on approval)"
+                          : entry.source === "counter_deposit"
+                            ? "Office / counter deposit"
+                            : entry.source === "cross_account"
+                              ? `Another account (${entry.customerName ?? ""}${entry.accountNumber ? ` · ${entry.accountNumber}` : ""})`
+                              : "Earlier posted batch";
+                      return `GHS ${formatAccountAmount(entry.amount)} — ${kind}`;
+                    })
+                    .join("; ")}
+                  .
+                </>
+              ) : (
+                "Recorded in an earlier posted batch today."
+              )}{" "}
+              <strong>Do NOT re-enter an initial deposit or earlier payment</strong> — only proceed
+              if the customer handed you brand-new physical cash.
             </p>
             <label className="callover-batch-card__diff-confirm">
               <input

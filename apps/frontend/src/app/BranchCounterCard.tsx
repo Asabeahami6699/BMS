@@ -1162,9 +1162,14 @@ export function BranchCounterCard({ role, permissions, modules, embedded = false
               </span>
             </div>
             {recentLedger.map((entry) => {
-              const susuDetail =
-                entry.transactionType === "daily_susu" || entry.transactionType === "susu_reversal";
               const lowerNotes = (entry.notes ?? "").toLowerCase();
+              const isSavingsInitialDeposit =
+                entry.transactionType === "deposit" &&
+                lowerNotes.startsWith("savings initial deposit");
+              const susuDetail =
+                entry.transactionType === "daily_susu" ||
+                entry.transactionType === "susu_reversal" ||
+                isSavingsInitialDeposit;
               const typeLabel =
                 entry.transactionType === "susu_reversal"
                   ? "Reversal"

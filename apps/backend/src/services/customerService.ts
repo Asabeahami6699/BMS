@@ -130,6 +130,8 @@ function mapKycIntroducerFromRow(row: Record<string, unknown>): KycIntroducerDet
   return undefined;
 }
 
+const memoryCustomerCreatedAt = new Map<string, string>();
+
 const SIMPLIFIED_KYC_COLUMNS = [
   "id_card_type",
   "kyc_tier",
@@ -152,14 +154,62 @@ function stripKycColumns(row: Record<string, unknown>): Record<string, unknown> 
 const SAVINGS_INITIAL_DEPOSIT_COLUMNS = [
   "initial_deposit_amount",
   "initial_deposit_credited_at",
+  "initial_deposit_cash_holder",
+  "initial_deposit_settled_batch_id",
   "savings_lock_timing",
   "savings_lock_target_amount"
 ] as const;
 
 function isMissingSavingsInitialDepositColumn(message: string): boolean {
-  return /initial_deposit_amount|initial_deposit_credited_at|savings_lock_timing|savings_lock_target_amount/i.test(
+  return /initial_deposit_amount|initial_deposit_credited_at|initial_deposit_cash_holder|initial_deposit_settled_batch_id|savings_lock_timing|savings_lock_target_amount/i.test(
     message
   );
+}
+
+/** Normalizes a Ghana phone number to its trailing 9 national digits for duplicate matching. */
+export function normalizePhoneForMatch(phone: string | undefined | null): string {
+  if (!phone) {
+    return "";
+  }
+  const digits = String(phone).replace(/\D/g, "");
+  if (digits.length >= 9) {
+    return digits.slice(-9);
+  }
+  return digits;
+}
+
+/** Normalizes a Ghana Card / ID number by stripping GHA prefix, hyphens, and whitespace. */
+export function normalizeGhanaCardForMatch(idCard: string | undefined | null): string {
+  if (!idCard) {
+    return "";
+  }
+  const cleaned = String(idCard)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  const withoutGha = cleaned.startsWith("GHA") && cleaned.length >= 11 ? cleaned.slice(3) : cleaned;
+  return withoutGha.length >= 6 ? withoutGha : "";
+}
+
+export type RecentDuplicateCustomerMatch = {
+  id: string;
+  fullName: string;
+  phone: string;
+  accountType?: string;
+  accountNumber?: string;
+  status: string;
+  createdAt?: string;
+  matchedBy: "phone" | "id_card" | "both";
+};
+
+export class RecentDuplicateCustomerError extends Error {
+  readonly code = "RECENT_DUPLICATE_CUSTOMER" as const;
+  readonly matches: RecentDuplicateCustomerMatch[];
+
+  constructor(message: string, matches: RecentDuplicateCustomerMatch[]) {
+    super(message);
+    this.name = "RecentDuplicateCustomerError";
+    this.matches = matches;
+  }
 }
 
 function stripSavingsInitialDepositColumns(row: Record<string, unknown>): Record<string, unknown> {
@@ -299,6 +349,13 @@ function mapCustomerRow(row: Record<string, unknown>): Customer {
             )!.initialDepositCreditedAt
           }
         : {}),
+    ...(row.initial_deposit_cash_holder === "office" ||
+    row.initial_deposit_cash_holder === "field_agent"
+      ? { initialDepositCashHolder: row.initial_deposit_cash_holder }
+      : {}),
+    ...(row.initial_deposit_settled_batch_id != null
+      ? { initialDepositSettledBatchId: String(row.initial_deposit_settled_batch_id) }
+      : {}),
     ...(row.savings_lock_timing === "first_collection" ||
     row.savings_lock_timing === "cycle_maturity" ||
     row.savings_lock_timing === "withdrawal"
@@ -431,6 +488,8 @@ export function updateCustomerSavingsLockInMemory(
       | "lockedBalance"
       | "initialDepositAmount"
       | "initialDepositCreditedAt"
+      | "initialDepositCashHolder"
+      | "initialDepositSettledBatchId"
       | "savingsLockTiming"
       | "savingsLockTargetAmount"
       | "savingsOpeningFeeCollected"
@@ -781,6 +840,88 @@ export async function submitCustomerRegistration(
     }
   }
 
+  if (!payload.allowDuplicateConfirm) {
+    const normPhone = normalizePhoneForMatch(payload.phone);
+    const normId = normalizeGhanaCardForMatch(normalized.idCardNumber);
+    const oneHourAgoIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    let recentCandidates: Array<{
+      id: string;
+      fullName: string;
+      phone: string;
+      accountType?: string;
+      accountNumber?: string;
+      idCardNumber?: string;
+      status: string;
+      createdAt?: string;
+    }> = [];
+
+    if (supabase) {
+      const { data: recentRows } = await supabase
+        .from("customers")
+        .select("id, full_name, phone, account_type, account_number, id_card_number, status, created_at")
+        .eq("tenant_id", tenantId)
+        .neq("status", "rejected")
+        .gte("created_at", oneHourAgoIso)
+        .limit(200);
+      recentCandidates = (recentRows ?? []).map((r) => ({
+        id: String(r.id),
+        fullName: String(r.full_name ?? ""),
+        phone: String(r.phone ?? ""),
+        accountType: r.account_type ? String(r.account_type) : undefined,
+        accountNumber: r.account_number ? String(r.account_number) : undefined,
+        idCardNumber: r.id_card_number ? String(r.id_card_number) : undefined,
+        status: String(r.status ?? ""),
+        createdAt: r.created_at ? String(r.created_at) : undefined
+      }));
+    } else {
+      recentCandidates = getTenantCustomers(tenantId)
+        .filter((c) => {
+          if (c.status === "rejected") return false;
+          const ts = memoryCustomerCreatedAt.get(c.id);
+          return !ts || ts >= oneHourAgoIso;
+        })
+        .map((c) => ({
+          id: c.id,
+          fullName: c.fullName,
+          phone: c.phone,
+          accountType: c.accountType,
+          accountNumber: c.accountNumber,
+          idCardNumber: c.idCardNumber,
+          status: c.status,
+          createdAt: memoryCustomerCreatedAt.get(c.id)
+        }));
+    }
+
+    const matches: RecentDuplicateCustomerMatch[] = [];
+    for (const c of recentCandidates) {
+      const phoneMatch = Boolean(normPhone && normalizePhoneForMatch(c.phone) === normPhone);
+      const idMatch = Boolean(normId && normalizeGhanaCardForMatch(c.idCardNumber) === normId);
+      if (phoneMatch || idMatch) {
+        matches.push({
+          id: c.id,
+          fullName: c.fullName,
+          phone: c.phone,
+          accountType: c.accountType,
+          accountNumber: c.accountNumber,
+          status: c.status,
+          createdAt: c.createdAt,
+          matchedBy: phoneMatch && idMatch ? "both" : phoneMatch ? "phone" : "id_card"
+        });
+      }
+    }
+
+    if (matches.length > 0) {
+      const first = matches[0]!;
+      const label = first.accountNumber
+        ? `${first.fullName} (${first.accountType ?? "account"} · ${first.accountNumber})`
+        : `${first.fullName} (${first.accountType ?? "account"}, ${first.status})`;
+      throw new RecentDuplicateCustomerError(
+        `A customer with the same ${first.matchedBy === "both" ? "phone and ID card" : first.matchedBy === "phone" ? "phone number" : "ID card number"} was registered within the last hour: ${label}. Confirm only if you intentionally want a second account.`,
+        matches
+      );
+    }
+  }
+
   const nextCustomer: Customer = customerSchema.parse({
 
     id: randomUUID(),
@@ -903,6 +1044,7 @@ export async function submitCustomerRegistration(
     const stored = offlineClientId
       ? ({ ...nextCustomer, offlineClientId } as Customer & { offlineClientId: string })
       : nextCustomer;
+    memoryCustomerCreatedAt.set(nextCustomer.id, new Date().toISOString());
     setTenantCustomers(tenantId, [...customers, stored]);
 
   }
@@ -938,6 +1080,7 @@ export async function approveCustomerRegistration(
     routeId?: string | null;
     assignedFieldAgentId?: string | null;
     reason?: string;
+    initialDepositCashHolder?: "office" | "field_agent";
   }
 
 ): Promise<Customer> {
@@ -1015,7 +1158,9 @@ export async function approveCustomerRegistration(
       ]).catch(() => undefined);
     }
 
-    await applySavingsInitialDepositOnApproval(tenantId, approved, approvedByUserId);
+    await applySavingsInitialDepositOnApproval(tenantId, approved, approvedByUserId, {
+      cashHolder: options?.initialDepositCashHolder
+    });
 
     const withDeposit = (await getCustomerById(tenantId, customerId)) ?? approved;
 
@@ -1101,7 +1246,9 @@ export async function approveCustomerRegistration(
     ]);
   }
 
-  await applySavingsInitialDepositOnApproval(tenantId, target, approvedByUserId);
+  await applySavingsInitialDepositOnApproval(tenantId, target, approvedByUserId, {
+    cashHolder: options?.initialDepositCashHolder
+  });
 
   await createAgentNotification({
 
@@ -1771,6 +1918,8 @@ const LIGHT_CUSTOMER_COLUMNS = [
   "savings_opening_fee_recovered",
   "initial_deposit_amount",
   "initial_deposit_credited_at",
+  "initial_deposit_cash_holder",
+  "initial_deposit_settled_batch_id",
   "savings_lock_timing",
   "savings_lock_target_amount",
   "next_of_kin_name",

@@ -146,7 +146,8 @@ export type ApprovalRouteRecommendation = z.infer<typeof approvalRouteRecommenda
 export const approveCustomerRegistrationInputSchema = z.object({
   routeId: z.string().uuid().nullable().optional(),
   assignedFieldAgentId: z.string().min(1).nullable().optional(),
-  reason: z.string().trim().max(300).optional()
+  reason: z.string().trim().max(300).optional(),
+  initialDepositCashHolder: z.enum(["office", "field_agent"]).optional()
 });
 
 export type ApproveCustomerRegistrationInput = z.infer<

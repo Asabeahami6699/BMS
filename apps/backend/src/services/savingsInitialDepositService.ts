@@ -37,7 +37,7 @@ function round2(n: number): number {
 }
 
 function isMissingSavingsInitialDepositColumnsError(message: string): boolean {
-  return /initial_deposit_amount|initial_deposit_credited_at|savings_lock_timing|savings_lock_target_amount/i.test(
+  return /initial_deposit_amount|initial_deposit_credited_at|initial_deposit_cash_holder|initial_deposit_settled_batch_id|savings_lock_timing|savings_lock_target_amount/i.test(
     message
   );
 }
@@ -69,7 +69,8 @@ export function resolveSavingsEffectiveLockAmount(customer: Customer): number {
 export async function applySavingsInitialDepositOnApproval(
   tenantId: string,
   customer: Customer,
-  recordedByUserId: string
+  recordedByUserId: string,
+  options?: { cashHolder?: "office" | "field_agent" }
 ): Promise<void> {
   if (customer.accountType !== "savings") {
     return;
@@ -129,6 +130,9 @@ export async function applySavingsInitialDepositOnApproval(
         ? `Savings initial deposit (GHS ${formatAccountAmount(lockedTarget)} locked balance applies on withdrawal)`
         : "Savings initial deposit";
 
+  const resolvedCashHolder: "office" | "field_agent" =
+    options?.cashHolder ?? customer.initialDepositCashHolder ?? "office";
+
   const supabase = getSupabaseAdminClient();
   if (supabase) {
     // 1. Persist lock state & metadata before/around posting so SQL guard matches.
@@ -136,6 +140,7 @@ export async function applySavingsInitialDepositOnApproval(
       locked_balance: lockedNow,
       initial_deposit_amount: depositAmount,
       initial_deposit_credited_at: nowIso,
+      initial_deposit_cash_holder: resolvedCashHolder,
       savings_lock_timing: lockTiming,
       savings_lock_target_amount: lockedTarget,
       savings_opening_fee_collected: lockedNow >= lockedTarget,
@@ -148,16 +153,33 @@ export async function applySavingsInitialDepositOnApproval(
       .eq("id", customer.id);
 
     if (lockError && isMissingSavingsInitialDepositColumnsError(lockError.message)) {
-      const fallback = await supabase
+      // Retry without migration 116 custody columns first (keeps migration 109 columns intact).
+      const retry109 = await supabase
         .from("customers")
         .update({
           locked_balance: lockedNow,
+          initial_deposit_amount: depositAmount,
+          initial_deposit_credited_at: nowIso,
+          savings_lock_timing: lockTiming,
+          savings_lock_target_amount: lockedTarget,
           savings_opening_fee_collected: lockedNow >= lockedTarget,
           savings_opening_fee_recovered: lockedNow
         })
         .eq("tenant_id", tenantId)
         .eq("id", customer.id);
-      lockError = fallback.error;
+      lockError = retry109.error;
+      if (lockError && isMissingSavingsInitialDepositColumnsError(lockError.message)) {
+        const fallback = await supabase
+          .from("customers")
+          .update({
+            locked_balance: lockedNow,
+            savings_opening_fee_collected: lockedNow >= lockedTarget,
+            savings_opening_fee_recovered: lockedNow
+          })
+          .eq("tenant_id", tenantId)
+          .eq("id", customer.id);
+        lockError = fallback.error;
+      }
     }
 
     if (lockError) {
@@ -207,6 +229,7 @@ export async function applySavingsInitialDepositOnApproval(
   const patch = {
     initialDepositAmount: depositAmount,
     initialDepositCreditedAt: nowIso,
+    initialDepositCashHolder: resolvedCashHolder,
     savingsLockTiming: lockTiming,
     savingsLockTargetAmount: lockedTarget,
     lockedBalance: lockedNow,
@@ -216,6 +239,22 @@ export async function applySavingsInitialDepositOnApproval(
   Object.assign(customer, patch);
   const { updateCustomerSavingsLockInMemory } = await import("./customerService.js");
   updateCustomerSavingsLockInMemory(tenantId, customer.id, patch);
+
+  const { upsertMemoryTransaction } = await import("./transactionService.js");
+  upsertMemoryTransaction(tenantId, {
+    id: memoryTxId,
+    tenantId,
+    customerId: customer.id,
+    type: "deposit",
+    amount: depositAmount,
+    homeBranchId: customer.homeBranchId,
+    transactionBranchId: customer.homeBranchId,
+    executionStatus: "completed",
+    recordedByUserId: recordedByUserId ?? "system",
+    fieldAgentId: customer.assignedFieldAgentId ?? recordedByUserId ?? "system",
+    notes,
+    createdAt: nowIso
+  });
 
   await addLedgerEntry({
     tenantId,

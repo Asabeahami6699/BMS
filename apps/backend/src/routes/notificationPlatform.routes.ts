@@ -4,6 +4,7 @@ import { getNotificationPlatformStatus } from "../services/customerNotificationS
 import {
   listMessageLog,
   retryAllFailedMessages,
+  retryAllUnsentMessages,
   retryMessageLogItem,
   type MessageLogQuery
 } from "../services/messageLogService.js";
@@ -47,7 +48,9 @@ notificationPlatformRouter.get(
         rawStatus === "failed" ||
         rawStatus === "sent" ||
         rawStatus === "pending" ||
-        rawStatus === "logged"
+        rawStatus === "logged" ||
+        rawStatus === "unsent" ||
+        rawStatus === "unverified_v1"
           ? rawStatus
           : "all",
       channel: rawChannel === "sms" || rawChannel === "email" ? rawChannel : "all",
@@ -79,6 +82,33 @@ notificationPlatformRouter.post(
     } catch (error) {
       res.status(400).json({
         error: error instanceof Error ? error.message : "Failed to retry messages"
+      });
+    }
+  }
+);
+
+notificationPlatformRouter.post(
+  "/log/retry-unsent",
+  requirePermission("workspace.notifications"),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context?.tenantId || context.tenantId === "platform") {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawChannel = typeof body.channel === "string" ? body.channel.trim() : undefined;
+    try {
+      const summary = await retryAllUnsentMessages(context.tenantId, context.subscribedAddons, {
+        from: typeof body.from === "string" ? body.from : undefined,
+        to: typeof body.to === "string" ? body.to : undefined,
+        channel: rawChannel === "sms" || rawChannel === "email" ? rawChannel : "all",
+        limit: typeof body.limit === "number" ? body.limit : undefined
+      });
+      res.json(summary);
+    } catch (error) {
+      res.status(400).json({
+        error: error instanceof Error ? error.message : "Failed to resend unsent messages"
       });
     }
   }
