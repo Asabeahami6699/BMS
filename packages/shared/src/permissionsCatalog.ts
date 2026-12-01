@@ -742,6 +742,14 @@ export const SUSU_NAV_VISIBILITY: SusuNavVisibilityRow[] = [
     roles: ["admin", "coordinator"]
   },
   {
+    navPath: "susu/field-audit",
+    label: "Field audit",
+    description:
+      "Coordinator workspace for joint mobilizer field audits: customer balances, passbook checks, dormant flags, printable audit sheets, and audit history.",
+    anyPermissions: ["customers.read"],
+    roles: ["admin", "coordinator", "auditor"]
+  },
+  {
     navPath: "susu/commissions",
     label: "Agent commissions",
     description: "Field agent and coordinator payroll commission on collections.",

@@ -117,6 +117,13 @@ export function LoanCustomersPage({ role: _role }: Props) {
           onSearchChange={setSearch}
           searchPlaceholder="Search borrower, phone, account…"
           emptyMessage={loading ? "Loading loan customers…" : "No loan customers yet."}
+          toolbar={
+            <span className="customers-table-count">
+              {search.trim()
+                ? `Showing ${filtered.length.toLocaleString()} of ${rows.length.toLocaleString()} customers`
+                : `Total customers: ${rows.length.toLocaleString()}`}
+            </span>
+          }
         />
       </section>
     </LoansLayout>

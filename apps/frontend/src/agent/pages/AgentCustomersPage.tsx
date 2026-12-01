@@ -153,7 +153,7 @@ export function AgentCustomersPage({
         <div>
           <h2>Customers</h2>
           <p className="muted agent-page-sub">
-            {stats.active || "—"} active
+            Total customers: {stats.total.toLocaleString()} · {stats.active || "—"} active
             {stats.pending ? ` · ${stats.pending} pending` : ""}
             {stats.rejected ? ` · ${stats.rejected} needs fix` : ""}
             {lastUpdatedLabel ? ` · ${lastUpdatedLabel}` : ""}

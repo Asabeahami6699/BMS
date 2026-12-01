@@ -155,8 +155,23 @@ function buildSusuChildren(susuNav?: SusuNavVisibilityRow[]): NavChildDef[] {
       anyPermissions: ["transactions.read"]
     });
   }
+  const FIELD_AUDIT_PATH = "susu/field-audit";
+  if (!byPath.has(FIELD_AUDIT_PATH)) {
+    byPath.set(FIELD_AUDIT_PATH, {
+      navPath: FIELD_AUDIT_PATH,
+      label: "Field audit",
+      description:
+        "Coordinator workspace for joint mobilizer field audits: customer balances, passbook checks, dormant flags, printable audit sheets, and audit history.",
+      roles: ["admin", "coordinator", "auditor"],
+      anyPermissions: ["customers.read"]
+    });
+  }
   const order = [
     ...SUSU_NAV_VISIBILITY.map((r) => r.navPath),
+    ...(byPath.has(FIELD_AUDIT_PATH) &&
+    !SUSU_NAV_VISIBILITY.some((r) => r.navPath === FIELD_AUDIT_PATH)
+      ? [FIELD_AUDIT_PATH]
+      : []),
     ...(byPath.has(ACCOUNT_STATEMENTS_PATH) &&
     !SUSU_NAV_VISIBILITY.some((r) => r.navPath === ACCOUNT_STATEMENTS_PATH)
       ? [ACCOUNT_STATEMENTS_PATH]

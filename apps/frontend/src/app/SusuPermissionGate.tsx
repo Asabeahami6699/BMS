@@ -84,6 +84,16 @@ function canAccessAccountStatementsFallback(
   return hasAnyPermission(permissions, ["customers.read", "transactions.read"]);
 }
 
+function canAccessFieldAuditFallback(
+  role: Role | undefined,
+  permissions: Permission[] | undefined
+): boolean {
+  if (role !== "admin" && role !== "coordinator" && role !== "auditor") {
+    return false;
+  }
+  return hasAnyPermission(permissions, ["customers.read"]);
+}
+
 export function SusuPermissionGate({
   role,
   permissions,
@@ -99,7 +109,8 @@ export function SusuPermissionGate({
     (path === "susu/cycle-commission" && canAccessCycleFeesFallback(role, permissions)) ||
     (path === "susu/income" && canAccessSusuIncomeFallback(role, permissions)) ||
     (path === "susu/teller-callover" && canAccessTellerCalloverFallback(role, permissions)) ||
-    (path === "susu/account-statements" && canAccessAccountStatementsFallback(role, permissions));
+    (path === "susu/account-statements" && canAccessAccountStatementsFallback(role, permissions)) ||
+    (path === "susu/field-audit" && canAccessFieldAuditFallback(role, permissions));
   if (!allowed) {
     return <>{denied}</>;
   }

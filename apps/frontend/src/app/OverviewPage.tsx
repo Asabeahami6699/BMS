@@ -53,8 +53,11 @@ function buildQuickLinks(role: AppRole, canApprove: boolean): QuickLink[] {
     links.push({ to: "/app/susu/customers", label: "Customers" });
     links.push({ to: "/app/susu/agents", label: "Field agents" });
     links.push({ to: "/app/susu/routes", label: "Routes" });
+    links.push({ to: "/app/susu/field-audit", label: "Field audit", hint: "Verify passbooks on route" });
     links.push({ to: "/app/susu/withdrawals", label: "Withdrawals" });
     links.push({ to: "/app/susu/group-savings", label: "Group savings" });
+  } else if (role === "auditor") {
+    links.push({ to: "/app/susu/field-audit", label: "Field audit", hint: "Mobilizer audit workspace" });
   }
   if (role === "admin" || role === "field_agent" || role === "coordinator" || role === "teller") {
     links.push({ to: "/app/susu/collections", label: "Branch counter", hint: "Deposits & withdrawals" });

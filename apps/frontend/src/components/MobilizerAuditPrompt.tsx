@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import type { MobilizerAuditItem } from "@bms/shared";
 import { useMobilizerAuditStore } from "../app/stores/mobilizerAuditStore";
 import { Modal } from "./Modal";
@@ -138,6 +139,12 @@ export function MobilizerAuditPrompt({ enabled, branchId }: Props) {
             </p>
           </div>
           <div className="mobilizer-audit-prompt__head-actions">
+            <Link
+              to="/app/susu/field-audit"
+              className="button primary button--sm"
+            >
+              Open audit workspace →
+            </Link>
             <button
               type="button"
               className="button secondary button--sm"
@@ -167,13 +174,19 @@ export function MobilizerAuditPrompt({ enabled, branchId }: Props) {
                   >
                     {statusBadgeLabel(item)}
                   </span>
+                  <Link
+                    to={`/app/susu/field-audit?agent=${encodeURIComponent(item.agentUserId)}`}
+                    className="button primary button--sm"
+                  >
+                    Start audit
+                  </Link>
                   <button
                     type="button"
-                    className="button primary button--sm"
+                    className="button secondary button--sm"
                     disabled={saving}
                     onClick={() => openLogModal(item)}
                   >
-                    Log field audit
+                    Quick log
                   </button>
                 </div>
               </li>
@@ -252,7 +265,7 @@ export function MobilizerAuditPrompt({ enabled, branchId }: Props) {
             <span>Field observations / notes</span>
             <textarea
               rows={3}
-              maxLength={500}
+              maxLength={2000}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Areas visited, customer feedback, or passbook variance details…"
@@ -317,17 +330,26 @@ export function MobilizerAuditPrompt({ enabled, branchId }: Props) {
                       </span>
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className="button secondary button--sm"
-                        disabled={saving}
-                        onClick={() => {
-                          setRosterOpen(false);
-                          openLogModal(item);
-                        }}
-                      >
-                        Log audit
-                      </button>
+                      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                        <Link
+                          to={`/app/susu/field-audit?agent=${encodeURIComponent(item.agentUserId)}`}
+                          className="button primary button--sm"
+                          onClick={() => setRosterOpen(false)}
+                        >
+                          Audit workspace
+                        </Link>
+                        <button
+                          type="button"
+                          className="button secondary button--sm"
+                          disabled={saving}
+                          onClick={() => {
+                            setRosterOpen(false);
+                            openLogModal(item);
+                          }}
+                        >
+                          Quick log
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

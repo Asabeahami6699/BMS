@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { formatAccountAmount } from "@bms/shared";
@@ -14,6 +14,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { useToast } from "../components/Toast";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
+import { downloadCustomersCsv } from "../lib/customersCsv";
 import { formatFieldAgent } from "../lib/formatFieldAgent";
 import { toUserFacingError } from "../lib/networkError";
 import { RegistrationModal } from "../agent/RegistrationModal";
@@ -50,8 +51,16 @@ const STATUS_LABEL: Record<Customer["status"], string> = {
   closed: "Closed"
 };
 
+const PAGE_SIZE = 50;
+const UNASSIGNED_MOBILIZER = "__unassigned__";
+const NO_LOCATION = "__no_location__";
+
 function branchLabel(branchId: string, branches: Branch[]): string {
   return formatBranchLabel(branchId, branches);
+}
+
+function customerMobilizerId(customer: Customer): string {
+  return (customer.assignedFieldAgentId ?? customer.createdByFieldAgentId ?? "").trim();
 }
 
 export function CustomerOpsCard({ role }: Props) {
@@ -68,7 +77,12 @@ export function CustomerOpsCard({ role }: Props) {
   const canManageStatus = role === "admin" || role === "super_admin";
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState(() => searchParams.get("q") ?? "");
+  const [branchFilter, setBranchFilter] = useState("");
+  const [mobilizerFilter, setMobilizerFilter] = useState("");
+  const [locationFilter, setLocationFilter] = useState("");
+  const [pageIndex, setPageIndex] = useState(0);
   const [purgeBusyId, setPurgeBusyId] = useState<string | null>(null);
+  const tableTopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const q = searchParams.get("q");
@@ -141,17 +155,20 @@ export function CustomerOpsCard({ role }: Props) {
     return map;
   }, [agentsRoster]);
 
-  function fieldAgentLabel(customer: Customer): string {
-    const fromApi = formatFieldAgent(customer);
-    if (fromApi !== "—") {
-      return fromApi;
-    }
-    const id = customer.assignedFieldAgentId ?? customer.createdByFieldAgentId;
-    if (id && agentNameById.has(id)) {
-      return agentNameById.get(id)!;
-    }
-    return "—";
-  }
+  const fieldAgentLabel = useCallback(
+    (customer: Customer): string => {
+      const fromApi = formatFieldAgent(customer);
+      if (fromApi !== "—") {
+        return fromApi;
+      }
+      const id = customerMobilizerId(customer);
+      if (id && agentNameById.has(id)) {
+        return agentNameById.get(id)!;
+      }
+      return "—";
+    },
+    [agentNameById]
+  );
 
   const detailCustomer = useMemo(
     () => (detailCustomerId ? (customers.find((c) => c.id === detailCustomerId) ?? null) : null),
@@ -187,21 +204,207 @@ export function CustomerOpsCard({ role }: Props) {
     [customers]
   );
 
-  const filtered = useMemo(
-    () =>
-      filterRowsBySearch(approvedCustomers, search, [
-        "fullName",
-        "phone",
-        "accountNumber",
-        "location",
-        "houseNumber",
-        "idCardNumber",
-        "status",
-        "createdByFieldAgentName",
-        "assignedFieldAgentName"
-      ] as (keyof Customer)[]),
-    [approvedCustomers, search]
+  const customerSummary = useMemo(() => {
+    let active = 0;
+    let dormant = 0;
+    let inactive = 0;
+    let closed = 0;
+    for (const c of approvedCustomers) {
+      if (c.status === "active") {
+        active += 1;
+      } else if (c.status === "dormant") {
+        dormant += 1;
+      } else if (c.status === "closed") {
+        closed += 1;
+      } else {
+        inactive += 1;
+      }
+    }
+    return {
+      total: approvedCustomers.length,
+      active,
+      dormant,
+      inactive,
+      closed,
+      nonActive: approvedCustomers.length - active
+    };
+  }, [approvedCustomers]);
+
+  const branchOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of approvedCustomers) {
+      if (c.homeBranchId) {
+        counts.set(c.homeBranchId, (counts.get(c.homeBranchId) ?? 0) + 1);
+      }
+    }
+    const ids = new Set<string>([...branches.map((b) => b.id), ...counts.keys()]);
+    return Array.from(ids)
+      .map((id) => ({
+        id,
+        label: branchLabel(id, branches),
+        count: counts.get(id) ?? 0
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [approvedCustomers, branches]);
+
+  const { mobilizerOptions, unassignedMobilizerCount } = useMemo(() => {
+    const map = new Map<string, { label: string; count: number }>();
+    for (const agent of agentsRoster) {
+      const label = (agent.displayName || agent.fullName || agent.email || "").trim();
+      if (label && !/^user[_-]/i.test(label)) {
+        map.set(agent.userId, { label, count: 0 });
+      }
+    }
+    let unassigned = 0;
+    for (const c of approvedCustomers) {
+      const id = customerMobilizerId(c);
+      if (!id) {
+        unassigned += 1;
+        continue;
+      }
+      const existing = map.get(id);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        const resolved = fieldAgentLabel(c);
+        map.set(id, { label: resolved !== "—" ? resolved : id, count: 1 });
+      }
+    }
+    const options = Array.from(map.entries())
+      .map(([id, info]) => ({ id, label: info.label, count: info.count }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    return { mobilizerOptions: options, unassignedMobilizerCount: unassigned };
+  }, [approvedCustomers, agentsRoster, fieldAgentLabel]);
+
+  const { locationOptions, noLocationCount } = useMemo(() => {
+    const map = new Map<string, { label: string; count: number }>();
+    let missing = 0;
+    for (const c of approvedCustomers) {
+      const trimmed = (c.location ?? "").trim();
+      if (!trimmed) {
+        missing += 1;
+        continue;
+      }
+      const key = trimmed.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { label: trimmed, count: 1 });
+      }
+    }
+    const options = Array.from(map.entries())
+      .map(([value, info]) => ({ value, label: info.label, count: info.count }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    return { locationOptions: options, noLocationCount: missing };
+  }, [approvedCustomers]);
+
+  const filtered = useMemo(() => {
+    let rows = approvedCustomers;
+    if (branchFilter) {
+      rows = rows.filter((c) => c.homeBranchId === branchFilter);
+    }
+    if (mobilizerFilter) {
+      rows =
+        mobilizerFilter === UNASSIGNED_MOBILIZER
+          ? rows.filter((c) => !customerMobilizerId(c))
+          : rows.filter((c) => customerMobilizerId(c) === mobilizerFilter);
+    }
+    if (locationFilter) {
+      rows =
+        locationFilter === NO_LOCATION
+          ? rows.filter((c) => !(c.location ?? "").trim())
+          : rows.filter((c) => (c.location ?? "").trim().toLowerCase() === locationFilter);
+    }
+    return filterRowsBySearch(rows, search, [
+      "fullName",
+      "phone",
+      "accountNumber",
+      "location",
+      "houseNumber",
+      "idCardNumber",
+      "status",
+      "createdByFieldAgentName",
+      "assignedFieldAgentName"
+    ] as (keyof Customer)[]);
+  }, [approvedCustomers, branchFilter, mobilizerFilter, locationFilter, search]);
+
+  const hasActiveFilters = Boolean(
+    branchFilter || mobilizerFilter || locationFilter || search.trim()
   );
+
+  useEffect(() => {
+    setPageIndex(0);
+  }, [branchFilter, mobilizerFilter, locationFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePageIndex = Math.min(pageIndex, totalPages - 1);
+  const pageStartIndex = safePageIndex * PAGE_SIZE;
+  const visibleRows = useMemo(
+    () => filtered.slice(pageStartIndex, pageStartIndex + PAGE_SIZE),
+    [filtered, pageStartIndex]
+  );
+  const showingFrom = filtered.length === 0 ? 0 : pageStartIndex + 1;
+  const showingTo = pageStartIndex + visibleRows.length;
+  const remainingAfterPage = Math.max(0, filtered.length - showingTo);
+  const nextBatchCount = Math.min(PAGE_SIZE, remainingAfterPage);
+
+  function goToPage(nextPage: number) {
+    setPageIndex(Math.max(0, Math.min(nextPage, totalPages - 1)));
+    const el = tableTopRef.current;
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < 0) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+  }
+
+  function handleClearFilters() {
+    setBranchFilter("");
+    setMobilizerFilter("");
+    setLocationFilter("");
+    setSearch("");
+    setPageIndex(0);
+  }
+
+  function handleDownloadCsv() {
+    if (filtered.length === 0) {
+      showToast("No customers to download for the current filters", "info");
+      return;
+    }
+    const suffixParts: string[] = [];
+    if (branchFilter) {
+      const match = branchOptions.find((b) => b.id === branchFilter);
+      if (match) suffixParts.push(match.label);
+    }
+    if (mobilizerFilter) {
+      if (mobilizerFilter === UNASSIGNED_MOBILIZER) {
+        suffixParts.push("unassigned");
+      } else {
+        const match = mobilizerOptions.find((m) => m.id === mobilizerFilter);
+        if (match) suffixParts.push(match.label);
+      }
+    }
+    if (locationFilter) {
+      if (locationFilter === NO_LOCATION) {
+        suffixParts.push("no-location");
+      } else {
+        const match = locationOptions.find((l) => l.value === locationFilter);
+        if (match) suffixParts.push(match.label);
+      }
+    }
+    downloadCustomersCsv(filtered, {
+      getMobilizerLabel: fieldAgentLabel,
+      getBranchLabel: (id) => branchLabel(id, branches),
+      getStatusLabel: (status) => STATUS_LABEL[status],
+      filenameSuffix: suffixParts.length > 0 ? suffixParts.join("-") : undefined
+    });
+    showToast(
+      `Downloaded ${filtered.length.toLocaleString()} customer${filtered.length === 1 ? "" : "s"}`,
+      "success"
+    );
+  }
 
   const statusLine = useMemo(() => {
     if (!lastFetchedAt) {
@@ -488,117 +691,299 @@ export function CustomerOpsCard({ role }: Props) {
           </p>
         ) : null}
 
+        <div className="kpi-grid customers-card-kpis" aria-label="Customer totals">
+          <article className="kpi-card kpi-card--primary">
+            <span className="kpi-label">Total customers</span>
+            <p className="kpi-value">
+              {initialLoad ? "…" : customerSummary.total.toLocaleString()}
+            </p>
+            <p className="kpi-meta muted">
+              {hasActiveFilters
+                ? `Showing ${filtered.length.toLocaleString()} matching filters`
+                : "Approved customer accounts"}
+            </p>
+          </article>
+          <article className="kpi-card kpi-card--success">
+            <span className="kpi-label">Active</span>
+            <p className="kpi-value">
+              {initialLoad ? "…" : customerSummary.active.toLocaleString()}
+            </p>
+            <p className="kpi-meta muted">
+              {customerSummary.total > 0
+                ? `${Math.round((customerSummary.active / customerSummary.total) * 100)}% of total`
+                : "No approved accounts yet"}
+            </p>
+          </article>
+          <article className="kpi-card kpi-card--warning">
+            <span className="kpi-label">Dormant / Inactive</span>
+            <p className="kpi-value">
+              {initialLoad ? "…" : customerSummary.nonActive.toLocaleString()}
+            </p>
+            <p className="kpi-meta muted">
+              {customerSummary.dormant} dormant · {customerSummary.inactive} inactive ·{" "}
+              {customerSummary.closed} closed
+            </p>
+          </article>
+          <article className="kpi-card kpi-card--purple">
+            <span className="kpi-label">Pending approval</span>
+            <p className="kpi-value">
+              {initialLoad ? "…" : pendingRegistrationCount.toLocaleString()}
+            </p>
+            <p className="kpi-meta muted">
+              {rejectedRegistrationCount > 0
+                ? `${rejectedRegistrationCount.toLocaleString()} rejected`
+                : "Awaiting coordinator review"}
+            </p>
+          </article>
+        </div>
+
         {initialLoad ? <p className="muted">Loading customers…</p> : null}
 
         {!initialLoad ? (
-          <AdminDataTable
-            columns={[
-              {
-                key: "name",
-                label: "Customer",
-                render: (row) => (
-                  <div className="customers-table-name">
-                    <strong>{row.fullName}</strong>
-                    {row.loanQualificationBadge ? (
-                      <span className="status-pill status-pill--active" style={{ marginLeft: "0.4rem" }}>
-                        {row.loanQualificationBadge}
-                      </span>
-                    ) : null}
-                    <small>{row.phone}</small>
-                  </div>
-                )
-              },
-              {
-                key: "account",
-                label: "Account",
-                render: (row) => (
-                  <div>
-                    <span>{row.accountNumber ?? "—"}</span>
-                    <small className="customers-table-sub">
-                      {row.accountType?.replace(/_/g, " ") ?? "—"}
-                    </small>
-                  </div>
-                )
-              },
-              {
-                key: "agent",
-                label: "Field agent",
-                render: (row) => fieldAgentLabel(row)
-              },
-              {
-                key: "branch",
-                label: "Branch",
-                render: (row) => branchLabel(row.homeBranchId, branches)
-              },
-              {
-                key: "contribution",
-                label: "Daily (GHS)",
-                render: (row) => formatAccountAmount(row.dailyContributionAmount)
-              },
-              {
-                key: "status",
-                label: "Status",
-                render: (row) => (
-                  <span className={`status-pill status-pill--${STATUS_CLASS[row.status]}`}>
-                    {STATUS_LABEL[row.status]}
-                  </span>
-                )
+          <div ref={tableTopRef}>
+            <div className="customers-filters" role="region" aria-label="Filter customers">
+              <label className="field customers-filters__field">
+                <span>Branch</span>
+                <select
+                  value={branchFilter}
+                  onChange={(e) => setBranchFilter(e.target.value)}
+                >
+                  <option value="">All branches</option>
+                  {branchOptions.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.label} ({b.count.toLocaleString()})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="field customers-filters__field">
+                <span>Mobilizer</span>
+                <select
+                  value={mobilizerFilter}
+                  onChange={(e) => setMobilizerFilter(e.target.value)}
+                >
+                  <option value="">All mobilizers</option>
+                  {mobilizerOptions.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label} ({m.count.toLocaleString()})
+                    </option>
+                  ))}
+                  {unassignedMobilizerCount > 0 ? (
+                    <option value={UNASSIGNED_MOBILIZER}>
+                      Unassigned ({unassignedMobilizerCount.toLocaleString()})
+                    </option>
+                  ) : null}
+                </select>
+              </label>
+
+              <label className="field customers-filters__field">
+                <span>Location</span>
+                <select
+                  value={locationFilter}
+                  onChange={(e) => setLocationFilter(e.target.value)}
+                >
+                  <option value="">All locations</option>
+                  {locationOptions.map((loc) => (
+                    <option key={loc.value} value={loc.value}>
+                      {loc.label} ({loc.count.toLocaleString()})
+                    </option>
+                  ))}
+                  {noLocationCount > 0 ? (
+                    <option value={NO_LOCATION}>
+                      No location ({noLocationCount.toLocaleString()})
+                    </option>
+                  ) : null}
+                </select>
+              </label>
+
+              <div className="customers-filters__actions">
+                {hasActiveFilters ? (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={handleClearFilters}
+                  >
+                    Clear filters
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={filtered.length === 0}
+                  onClick={handleDownloadCsv}
+                >
+                  Download CSV ({filtered.length.toLocaleString()})
+                </button>
+              </div>
+            </div>
+
+            <AdminDataTable
+              columns={[
+                {
+                  key: "name",
+                  label: "Customer",
+                  render: (row) => (
+                    <div className="customers-table-name">
+                      <strong>{row.fullName}</strong>
+                      {row.loanQualificationBadge ? (
+                        <span className="status-pill status-pill--active" style={{ marginLeft: "0.4rem" }}>
+                          {row.loanQualificationBadge}
+                        </span>
+                      ) : null}
+                      <small>{row.phone}</small>
+                    </div>
+                  )
+                },
+                {
+                  key: "account",
+                  label: "Account",
+                  render: (row) => (
+                    <div>
+                      <span>{row.accountNumber ?? "—"}</span>
+                      <small className="customers-table-sub">
+                        {row.accountType?.replace(/_/g, " ") ?? "—"}
+                      </small>
+                    </div>
+                  )
+                },
+                {
+                  key: "agent",
+                  label: "Mobilizer",
+                  render: (row) => fieldAgentLabel(row)
+                },
+                {
+                  key: "branch",
+                  label: "Branch",
+                  render: (row) => branchLabel(row.homeBranchId, branches)
+                },
+                {
+                  key: "location",
+                  label: "Location",
+                  render: (row) => (
+                    <div>
+                      <span>{row.location?.trim() || "—"}</span>
+                      {row.houseNumber?.trim() ? (
+                        <small className="customers-table-sub">{row.houseNumber.trim()}</small>
+                      ) : null}
+                    </div>
+                  )
+                },
+                {
+                  key: "contribution",
+                  label: "Daily (GHS)",
+                  render: (row) => formatAccountAmount(row.dailyContributionAmount)
+                },
+                {
+                  key: "status",
+                  label: "Status",
+                  render: (row) => (
+                    <span className={`status-pill status-pill--${STATUS_CLASS[row.status]}`}>
+                      {STATUS_LABEL[row.status]}
+                    </span>
+                  )
+                }
+              ]}
+              rows={visibleRows}
+              rowKey={(row) => row.id}
+              search={search}
+              onSearchChange={setSearch}
+              searchPlaceholder="Search name, phone, account, location, mobilizer…"
+              emptyMessage={
+                hasActiveFilters
+                  ? "No customers match your current filters."
+                  : "No customers found."
               }
-            ]}
-            rows={filtered}
-            rowKey={(row) => row.id}
-            search={search}
-            onSearchChange={setSearch}
-            searchPlaceholder="Search name, phone, account, agent…"
-            emptyMessage="No customers found."
-            onRowClick={(row) => setDetailCustomerId(row.id)}
-            actions={(row) => (
-              <RowActionsMenu
-                items={[
-                  {
-                    label: "View details",
-                    onClick: () => setDetailCustomerId(row.id)
-                  },
-                  ...(canEdit
-                    ? [
-                        {
-                          label: "Update details",
-                          onClick: () => setEditCustomerId(row.id)
-                        }
-                      ]
-                    : []),
-                  {
-                    label: "Account statement",
-                    onClick: () => setStatementCustomerId(row.id)
-                  },
-                  ...statusActions(row),
-                  ...(canPurge
-                    ? [
-                        {
-                          label: purgeBusyId === row.id ? "Working…" : "Reset account",
-                          onClick: () => {
-                            if (purgeBusyId != null) {
-                              return;
-                            }
-                            void handleResetAccount(row);
+              toolbar={
+                <span className="customers-table-count">
+                  {filtered.length === 0
+                    ? `0 of ${customerSummary.total.toLocaleString()} customers`
+                    : `Showing ${showingFrom.toLocaleString()}–${showingTo.toLocaleString()} of ${filtered.length.toLocaleString()}${
+                        hasActiveFilters
+                          ? ` filtered (${customerSummary.total.toLocaleString()} total)`
+                          : " customers"
+                      }`}
+                </span>
+              }
+              onRowClick={(row) => setDetailCustomerId(row.id)}
+              actions={(row) => (
+                <RowActionsMenu
+                  items={[
+                    {
+                      label: "View details",
+                      onClick: () => setDetailCustomerId(row.id)
+                    },
+                    ...(canEdit
+                      ? [
+                          {
+                            label: "Update details",
+                            onClick: () => setEditCustomerId(row.id)
                           }
-                        },
-                        {
-                          label: purgeBusyId === row.id ? "Working…" : "Delete customer",
-                          onClick: () => {
-                            if (purgeBusyId != null) {
-                              return;
+                        ]
+                      : []),
+                    {
+                      label: "Account statement",
+                      onClick: () => setStatementCustomerId(row.id)
+                    },
+                    ...statusActions(row),
+                    ...(canPurge
+                      ? [
+                          {
+                            label: purgeBusyId === row.id ? "Working…" : "Reset account",
+                            onClick: () => {
+                              if (purgeBusyId != null) {
+                                return;
+                              }
+                              void handleResetAccount(row);
                             }
-                            void handleDeleteCustomer(row);
                           },
-                          danger: true
-                        }
-                      ]
-                    : [])
-                ]}
-              />
-            )}
-          />
+                          {
+                            label: purgeBusyId === row.id ? "Working…" : "Delete customer",
+                            onClick: () => {
+                              if (purgeBusyId != null) {
+                                return;
+                              }
+                              void handleDeleteCustomer(row);
+                            },
+                            danger: true
+                          }
+                        ]
+                      : [])
+                  ]}
+                />
+              )}
+            />
+
+            {filtered.length > PAGE_SIZE ? (
+              <div className="customers-pagination" role="navigation" aria-label="Customer list pagination">
+                <span className="customers-pagination__info muted">
+                  Showing {showingFrom.toLocaleString()}–{showingTo.toLocaleString()} of{" "}
+                  {filtered.length.toLocaleString()} · Page {(safePageIndex + 1).toLocaleString()} of{" "}
+                  {totalPages.toLocaleString()}
+                </span>
+                <div className="customers-pagination__actions">
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={safePageIndex === 0}
+                    onClick={() => goToPage(safePageIndex - 1)}
+                  >
+                    ← Previous {PAGE_SIZE}
+                  </button>
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={remainingAfterPage === 0}
+                    onClick={() => goToPage(safePageIndex + 1)}
+                  >
+                    {remainingAfterPage > 0
+                      ? `View next ${nextBatchCount.toLocaleString()} →`
+                      : "End of list"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
         ) : null}
       </section>
 

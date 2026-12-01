@@ -10,7 +10,7 @@ export const createMobilizerFieldAuditSchema = z.object({
   customersVerified: z.number().int().min(0).max(5000).default(0),
   passbooksChecked: z.number().int().min(0).max(5000).default(0),
   discrepancyFound: z.boolean().default(false),
-  notes: z.string().trim().max(500).optional()
+  notes: z.string().trim().max(2000).optional()
 });
 
 export type CreateMobilizerFieldAuditInput = z.infer<typeof createMobilizerFieldAuditSchema>;

@@ -40,6 +40,7 @@ import { SettingsSubscriptionPage } from "./settings/SettingsSubscriptionPage";
 import { SettingsHubPage } from "./SettingsHubPage";
 import { SiteManualPage } from "./SiteManualPage";
 import { FieldAgentsPage } from "./FieldAgentsPage";
+import { FieldAuditWorkspacePage } from "./FieldAuditWorkspacePage";
 import { CoordinatorsPage } from "./CoordinatorsPage";
 import { RoutesPage } from "./RoutesPage";
 import { WithdrawalsPage } from "./WithdrawalsPage";
@@ -477,6 +478,24 @@ export function TenantApp() {
         <Route path="/susu/agents" element={<TenantSusuRoute route="susu/agents" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><FieldAgentsPage role={role} /></TenantSusuRoute>} />
         <Route path="/susu/coordinators" element={<TenantSusuRoute route="susu/coordinators" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><CoordinatorsPage /></TenantSusuRoute>} />
         <Route path="/susu/routes" element={<TenantSusuRoute route="susu/routes" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><RoutesPage role={role} /></TenantSusuRoute>} />
+        <Route
+          path="/susu/field-audit"
+          element={
+            <TenantSusuRoute
+              route="susu/field-audit"
+              modules={modules}
+              role={role}
+              permissions={permissions}
+              susuNavVisibility={user?.susuNavVisibility}
+            >
+              <FieldAuditWorkspacePage
+                role={role}
+                displayName={displayName}
+                companyName={companyName}
+              />
+            </TenantSusuRoute>
+          }
+        />
         <Route path="/susu/withdrawals" element={<TenantSusuRoute route="susu/withdrawals" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><WithdrawalsPage role={role} permissions={permissions} /></TenantSusuRoute>} />
         <Route path="/susu/group-savings" element={<TenantSusuRoute route="susu/group-savings" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><GroupSavingsPage role={role} /></TenantSusuRoute>} />
         <Route path="/susu/performance" element={<TenantSusuRoute route="susu/performance" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><PerformancePage role={role} /></TenantSusuRoute>} />

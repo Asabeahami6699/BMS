@@ -282,6 +282,16 @@ export function computeDashboardPageLoading(pathname: string): boolean {
     return useRoutesStore.getState().loading;
   }
 
+  if (path === "susu/field-audit") {
+    const audit = useMobilizerAuditStore.getState();
+    return any(
+      audit.loading,
+      audit.saving,
+      useCustomersStore.getState().loading,
+      useRoutesStore.getState().loading
+    );
+  }
+
   if (path === "susu/withdrawals") {
     return useWithdrawalsStore.getState().loading;
   }

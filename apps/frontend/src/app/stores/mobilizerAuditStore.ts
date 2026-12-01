@@ -17,6 +17,15 @@ import {
   runHydrate
 } from "./storeSync";
 
+export type AuditCheckStatus = "pending" | "matched" | "discrepancy" | "not_met";
+
+export type CustomerAuditCheck = {
+  status: AuditCheckStatus;
+  passbookBalance: string;
+  note: string;
+  checkedAt: number;
+};
+
 type MobilizerAuditState = {
   tenantId: string | null;
   branchId: string;
@@ -25,11 +34,20 @@ type MobilizerAuditState = {
   saving: boolean;
   error: string | null;
   lastFetchedAt: number | null;
+  selectedAgentId: string;
+  draftByAgent: Record<string, Record<string, CustomerAuditCheck>>;
 
   hydrate: (options?: { force?: boolean; branchId?: string }) => void;
   refresh: (branchId?: string) => Promise<void>;
   refreshSilent: (branchId?: string) => Promise<void>;
   recordAudit: (input: CreateMobilizerFieldAuditInput) => Promise<MobilizerFieldAuditRecord>;
+  setSelectedAgentId: (agentId: string) => void;
+  setCustomerCheck: (
+    agentId: string,
+    customerId: string,
+    patch: Partial<Omit<CustomerAuditCheck, "checkedAt">>
+  ) => void;
+  clearAgentDraft: (agentId: string) => void;
   startLiveSync: () => void;
   stopLiveSync: () => void;
   reset: () => void;
@@ -100,10 +118,13 @@ export const useMobilizerAuditStore = create<MobilizerAuditState>((set, get) => 
     saving: false,
     error: null,
     lastFetchedAt: null,
+    selectedAgentId: "",
+    draftByAgent: {},
 
     hydrate: (options) => {
       const tenantId = getTenantId();
       const targetBranch = options?.branchId !== undefined ? options.branchId : get().branchId;
+      const tenantChanged = get().tenantId !== null && get().tenantId !== tenantId;
       const scopeChanged = get().tenantId !== tenantId || get().branchId !== targetBranch;
       if (scopeChanged) {
         set({
@@ -111,7 +132,8 @@ export const useMobilizerAuditStore = create<MobilizerAuditState>((set, get) => 
           branchId: targetBranch,
           summary: null,
           lastFetchedAt: null,
-          error: null
+          error: null,
+          ...(tenantChanged ? { selectedAgentId: "", draftByAgent: {} } : {})
         });
       }
       runHydrate({
@@ -131,16 +153,67 @@ export const useMobilizerAuditStore = create<MobilizerAuditState>((set, get) => 
       set({ saving: true, error: null });
       try {
         const res = await recordMobilizerFieldAuditApi(input);
-        set({
-          summary: res.summary,
-          saving: false,
-          lastFetchedAt: Date.now()
+        set((state) => {
+          const nextDrafts = { ...state.draftByAgent };
+          delete nextDrafts[input.agentUserId];
+          return {
+            summary: res.summary,
+            saving: false,
+            lastFetchedAt: Date.now(),
+            draftByAgent: nextDrafts
+          };
         });
         return res.record;
       } catch (err) {
         set({ saving: false });
         throw err;
       }
+    },
+
+    setSelectedAgentId: (agentId) => set({ selectedAgentId: agentId }),
+
+    setCustomerCheck: (agentId, customerId, patch) => {
+      if (!agentId || !customerId) return;
+      set((state) => {
+        const prevAgentDraft = state.draftByAgent[agentId] ?? {};
+        const prevEntry = prevAgentDraft[customerId] ?? {
+          status: "pending" as AuditCheckStatus,
+          passbookBalance: "",
+          note: "",
+          checkedAt: Date.now()
+        };
+        const nextEntry: CustomerAuditCheck = {
+          ...prevEntry,
+          ...patch,
+          checkedAt: Date.now()
+        };
+        const isEmpty =
+          nextEntry.status === "pending" &&
+          nextEntry.passbookBalance.trim() === "" &&
+          nextEntry.note.trim() === "";
+        const nextAgentDraft = { ...prevAgentDraft };
+        if (isEmpty) {
+          delete nextAgentDraft[customerId];
+        } else {
+          nextAgentDraft[customerId] = nextEntry;
+        }
+        return {
+          draftByAgent: {
+            ...state.draftByAgent,
+            [agentId]: nextAgentDraft
+          }
+        };
+      });
+    },
+
+    clearAgentDraft: (agentId) => {
+      if (!agentId) return;
+      set((state) => {
+        if (!state.draftByAgent[agentId]) return state;
+        const next = { ...state.draftByAgent };
+        delete next[agentId];
+        return { draftByAgent: next };
+      });
     },
 
     startLiveSync: () => {
@@ -167,7 +240,9 @@ export const useMobilizerAuditStore = create<MobilizerAuditState>((set, get) => 
         loading: false,
         saving: false,
         error: null,
-        lastFetchedAt: null
+        lastFetchedAt: null,
+        selectedAgentId: "",
+        draftByAgent: {}
       });
     }
   };

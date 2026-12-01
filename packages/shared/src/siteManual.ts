@@ -135,7 +135,15 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "simplified kyc",
       "tier 1",
       "introducer",
-      "upgrade kyc"
+      "upgrade kyc",
+      "total customers",
+      "filter",
+      "branch",
+      "location",
+      "download csv",
+      "export",
+      "pagination",
+      "view next"
     ],
     modules: ["susu_management"],
     body: [
@@ -146,7 +154,8 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "Tier 1 · Simplified KYC (BoG-aligned onboarding for foreign residents or applicants without a national ID): selecting No National ID requires the customer’s Nationality (grouped West Africa / global dropdown), a mandatory live Customer Face Photo, and a verified Local Introducer (full name, phone, relationship, and valid Ghana Card number).",
       "Tier 1 · Simplified KYC guardrails: accounts are tagged Simplified KYC, capped at the tenant’s configured maximum balance (default GHS 5,000, configurable in Settings → Form setup), and locked from Loans and Investments until upgraded. By default, Simplified KYC customers withdraw in person at the branch with face verification, or the admin can toggle Allow field agent withdrawal requests in Settings → Form setup.",
       "Upgrade to Full KYC: once a Simplified KYC customer obtains a Non-Citizen Ghana Card, ECOWAS ID, Passport, or other approved ID, an admin, branch manager, or coordinator opens the customer’s profile and clicks Upgrade to Full KYC to lift Tier 1 limits (logged in Audit logs).",
-      "Approved Customers vs Pending & Rejected registrations: Susu → Customers lists approved accounts only (Active, Inactive, Dormant, Suspended, Closed). Pending and rejected registrations stay under Susu → Pending Approvals (separate Registrations and Rejected registrations tabs) and Susu → Customer Onboarding so unapproved sign-ups never mix into approved customers.",
+      "Approved Customers vs Pending & Rejected registrations: Susu → Customers lists approved accounts only (Active, Inactive, Dormant, Suspended, Closed) with a Total customers summary strip (Total, Active, Dormant / Inactive, Pending approval). Pending and rejected registrations stay under Susu → Pending Approvals (separate Registrations and Rejected registrations tabs) and Susu → Customer Onboarding so unapproved sign-ups never mix into approved customers.",
+      "Filtering, CSV download & 50-per-page browsing (Susu → Customers): filter the directory by Branch, Mobilizer, Location, and live search (name, phone, account, location, or mobilizer), and click Clear filters to reset. Click Download CSV to export the full filtered customer list (including balances, daily plan, mobilizer, branch, location, and status). Large rosters display 50 customers at a time with Previous 50 and View next controls through to the end of the list.",
       "Sending rejected accounts back to the mobilizer: open Susu → Pending Approvals → Rejected registrations (or Customer Onboarding) and click Send back to mobilizer with clear instructions on what to fix. The mobilizer receives an alert and taps Fix & resubmit on their Customers or Registrations screen to edit all saved fields/photos and resubmit the exact same record back to Pending Approvals (no duplicate customer created).",
       "Updating customer details: authorized office staff (Admin, Coordinator, Customer Service) can click Update details from a customer’s row menu or detail modal to correct profile, contact, address, ID, next-of-kin, or branch details — every change is recorded with before/after values in Audit logs."
     ]
@@ -770,34 +779,44 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
     ],
     modules: ["susu_management"],
     body: [
-      "Dormant Susu customer alerts (Susu → Customers): active Susu accounts with no posted contribution for 7+, 14+, or 30+ days are flagged automatically at the top of the Customers page. Switch thresholds (7d+ / 14d+ / 30d+) and click View statement on any flagged customer to verify whether collections were missed or unrecorded.",
-      "Zero-collection agent alerts (Susu → Agents): active field agents who have assigned Susu customers yet have GHS 0 recorded today are highlighted at the top of the Agents page so coordinators can follow up on route activity or pending offline syncs before end of day."
+      "Dormant Susu customer alerts (Susu → Customers & Field audit): active Susu accounts with no posted contribution for 7+, 14+, or 30+ days are flagged automatically at the top of the Customers page and prioritized at the top of each mobilizer’s Field Audit checklist. Switch thresholds (7d+ / 14d+ / 30d+) and open the customer’s statement or passbook to verify whether collections were missed or unrecorded.",
+      "Zero-collection agent alerts (Susu → Agents & Field audit): active field agents who have assigned Susu customers yet have GHS 0 recorded today are highlighted at the top of the Agents page and flagged inside the Coordinator Field Audit Workspace so coordinators can follow up on route activity or pending offline syncs before end of day."
     ]
   },
   {
     id: "susu-mobilizer-field-audits",
     department: "susu",
-    title: "Coordinator–mobilizer joint field audit prompt & tracker (Weekly / Monthly)",
-    howTo: "How to run and log scheduled joint field audits with mobilizers",
+    title: "Coordinator Field Audit Workspace, scheduled prompts, passbook verification & printable sheets",
+    howTo: "How coordinators prepare, run, and log joint field audits with mobilizers",
     keywords: [
       "mobilizer",
       "field audit",
+      "field audit workspace",
       "coordinator",
       "prompt",
       "weekly",
       "monthly",
       "passbook verification",
+      "passbook balance",
+      "variance",
+      "print audit sheet",
+      "download csv",
+      "checklist",
+      "dormant",
+      "zero collection",
       "overdue",
       "discrepancy",
+      "audit history",
       "skip",
       "fraud prevention"
     ],
     modules: ["susu_management"],
     body: [
-      "Coordinators see a live Mobilizer Field Audit alert card at the top of Susu Overview and Workspace Dashboard whenever any active mobilizer is overdue or due soon for a joint route audit.",
-      "Overdue and never-audited mobilizers always appear first so no mobilizer can be skipped or escape passbook verification.",
-      "Click Log field audit next to a mobilizer after accompanying them on route, enter the Audit date, Customers visited/verified, Passbooks checked, and notes, and tick Discrepancy found if any passbook does not match the system (which immediately notifies Admin and Auditor and flags a High-risk entry in Audit logs).",
-      "Click View all & log to review every active mobilizer’s last audit date, next due date, and recent field audit history. Company Admins choose Weekly (every 7 days, recommended) or Monthly (every 30 days) under Settings → Approval Workflows."
+      "Open Susu Management → Field audit (or click Open audit workspace / Start audit from the Mobilizer Field Audit alert card on Susu Overview or Workspace Dashboard) to access everything needed for a joint field audit in one workspace — no need to pull customer rosters, balances, or statements from other screens.",
+      "Mobilizer priority queue & briefing: the left queue lists every active mobilizer sorted by priority (never-audited and overdue mobilizers first, then due soon, then up to date) with branch, status, and search filters plus badges for GHS 0 collected today, dormant saver counts, and prior discrepancies. Selecting a mobilizer displays their assigned routes & communities, total assigned/active customers, total system balances, expected daily Susu plan, and dormant alerts (7d / 14d / 30d).",
+      "Interactive passbook verification checklist: view every approved customer assigned to the selected mobilizer (50 per page, with Risk / Dormant first ordering plus Route, Location, Verification Status, and Search filters). Tap any phone number to call on the spot, enter the customer’s physical Passbook balance to calculate live Variance (Passbook minus System), mark each account Match, Discrepancy, or Not met with optional remarks, and click Passbook or Details on any row to inspect the full 31-box Susu passbook, ledger history, or KYC without losing checklist progress.",
+      "Printable Field Audit Sheet & CSV Export: click Print audit sheet for a branded A4 landscape clipboard verification sheet (including system balances, daily plans, dormant flags, any checks already entered or blank passbook/variance columns, and Coordinator, Mobilizer, and Manager sign-off lines), or click Download CSV to export the filtered audit roster with variances and notes.",
+      "Completing the audit & history trail: the Log & complete field audit panel automatically syncs Customers visited / verified, Passbooks checked, and Discrepancy found from your checklist (with manual override and an Insert checklist summary into notes button that formats customer-by-customer variances up to 2,000 characters). Flagging a discrepancy immediately alerts Admin and Auditor and writes a High-risk entry to Audit logs. All completed audits are preserved in the Field audit history table (filterable by selected mobilizer, all mobilizers, or discrepancies only). Company Admins set Weekly (7d, recommended) or Monthly (30d) cadence under Settings → Approval Workflows."
     ]
   },
   {
@@ -1104,7 +1123,7 @@ const SITE_MANUAL_ROLE_ACCESS: Record<string, ArticleRoleAccess> = {
   },
   "susu-mobilizer-field-audits": {
     roles: ["super_admin", "admin", "coordinator", "auditor"],
-    anyPermissions: ["audit.read"]
+    anyPermissions: ["customers.read", "audit.read"]
   },
   "susu-agent-commissions-payroll": {
     roles: ["super_admin", "admin", "accountant", "auditor"],

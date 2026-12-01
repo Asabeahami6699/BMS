@@ -72,6 +72,7 @@ const iconByPath: Record<string, string> = {
   "susu/agents": "🚶",
   "susu/coordinators": "👥",
   "susu/routes": "↝",
+  "susu/field-audit": "📋",
   "susu/commissions": "%",
   "susu/cycle-commission": "📅",
   "susu/income": "📈",
