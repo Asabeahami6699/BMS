@@ -1658,8 +1658,10 @@ async function enrichCustomersWithAccountBalances(
   tenantId: string,
   customers: Customer[]
 ): Promise<Customer[]> {
-  const active = customers.filter((c) => c.status === "active");
-  if (active.length === 0) {
+  const eligible = customers.filter(
+    (c) => c.status !== "pending_activation" && c.status !== "rejected"
+  );
+  if (eligible.length === 0) {
     return customers;
   }
 
@@ -1667,31 +1669,45 @@ async function enrichCustomersWithAccountBalances(
   const supabase = getSupabaseAdminClient();
 
   if (supabase) {
-    const activeIds = active.map((c) => c.id);
-    if (activeIds.length === 0) {
-      return customers;
-    }
-    const { data, error } = await supabase
-      .from("ledger_entries")
-      .select("customer_id, entry_type, amount")
-      .eq("tenant_id", tenantId)
-      .in("customer_id", activeIds);
+    const eligibleIds = eligible.map((c) => c.id);
+    const CHUNK_SIZE = 100;
+    const PAGE_SIZE = 1000;
 
-    if (error) {
-      if (isMissingSupabaseResource(error.message)) {
-        return customers;
+    for (let i = 0; i < eligibleIds.length; i += CHUNK_SIZE) {
+      const idChunk = eligibleIds.slice(i, i + CHUNK_SIZE);
+      let offset = 0;
+      while (true) {
+        const { data, error } = await supabase
+          .from("ledger_entries")
+          .select("customer_id, entry_type, amount")
+          .eq("tenant_id", tenantId)
+          .in("customer_id", idChunk)
+          .order("id", { ascending: true })
+          .range(offset, offset + PAGE_SIZE - 1);
+
+        if (error) {
+          if (isMissingSupabaseResource(error.message)) {
+            return customers;
+          }
+          throw new Error(`Failed to load customer balances: ${error.message}`);
+        }
+
+        const rows = data ?? [];
+        for (const row of rows) {
+          const customerId = String(row.customer_id);
+          const amount = Number(row.amount);
+          const delta = row.entry_type === "credit" ? amount : -amount;
+          totals.set(customerId, (totals.get(customerId) ?? 0) + delta);
+        }
+
+        if (rows.length < PAGE_SIZE) {
+          break;
+        }
+        offset += PAGE_SIZE;
       }
-      throw new Error(`Failed to load customer balances: ${error.message}`);
-    }
-
-    for (const row of data ?? []) {
-      const customerId = String(row.customer_id);
-      const amount = Number(row.amount);
-      const delta = row.entry_type === "credit" ? amount : -amount;
-      totals.set(customerId, (totals.get(customerId) ?? 0) + delta);
     }
   } else {
-    for (const customer of active) {
+    for (const customer of eligible) {
       totals.set(customer.id, await computeCustomerBalance(tenantId, customer.id));
     }
   }
@@ -1701,17 +1717,17 @@ async function enrichCustomersWithAccountBalances(
     const { getLoanInstallmentReservesByCustomer } = await import("./loanReserveService.js");
     reservesByCustomer = await getLoanInstallmentReservesByCustomer(
       tenantId,
-      active.map((c) => c.id)
+      eligible.map((c) => c.id)
     );
   } catch {
     reservesByCustomer = new Map();
   }
 
   const withBalances = customers.map((customer) => {
-    if (customer.status !== "active") {
+    if (customer.status === "pending_activation" || customer.status === "rejected") {
       return customer;
     }
-    const accountBalance = totals.get(customer.id) ?? 0;
+    const accountBalance = Math.round((totals.get(customer.id) ?? 0) * 100) / 100;
     const locked = resolveSavingsEffectiveLockAmount(customer);
     const collateral = customer.loanCollateralLocked ?? 0;
     const loanReserveAmount = reservesByCustomer.get(customer.id) ?? 0;
@@ -1721,10 +1737,10 @@ async function enrichCustomersWithAccountBalances(
       loanCollateralLocked: collateral > 0 ? collateral : undefined,
       loanReserveAmount: loanReserveAmount > 0 ? loanReserveAmount : undefined,
       loanQualificationSuggestedMaxGhs: undefined,
-      withdrawableBalance: Math.max(
-        0,
-        accountBalance - locked - collateral - loanReserveAmount
-      )
+      withdrawableBalance:
+        Math.round(
+          Math.max(0, accountBalance - locked - collateral - loanReserveAmount) * 100
+        ) / 100
     });
   });
   return withBalances;

@@ -3,6 +3,8 @@ import {
   createMobilizerFieldAuditSchema,
   mobilizerAuditCadenceDays,
   mobilizerAuditDueSoonWindowDays,
+  type MobilizerAuditBalancesResponse,
+  type MobilizerAuditCustomerBalance,
   type MobilizerAuditItem,
   type MobilizerAuditStatus,
   type MobilizerFieldAuditRecord,
@@ -12,6 +14,7 @@ import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { getApprovalWorkflow } from "./approvalWorkflowService.js";
 import { listUsersByTenant } from "./authStore.js";
 import { listBranches } from "./branchService.js";
+import { listCustomers } from "./customerService.js";
 import { notifyTenantStaff } from "./notificationService.js";
 import { fetchTenantUserNameMap } from "./userNameResolver.js";
 
@@ -392,4 +395,57 @@ export async function recordMobilizerFieldAudit(
 
   const summary = await getMobilizerFieldAuditSummary(tenantId, context, branchId ?? undefined);
   return { record, summary };
+}
+
+export async function getMobilizerAuditCustomerBalances(
+  tenantId: string,
+  context: AuditRoleContext,
+  agentUserId: string,
+  branchFilter?: string
+): Promise<MobilizerAuditBalancesResponse> {
+  if (
+    context.role !== "coordinator" &&
+    context.role !== "admin" &&
+    context.role !== "auditor" &&
+    context.role !== "super_admin"
+  ) {
+    throw new Error("Coordinator, admin, or auditor access required");
+  }
+
+  const cleanAgentId = agentUserId.trim();
+  if (!cleanAgentId) {
+    throw new Error("Mobilizer ID is required");
+  }
+
+  const effectiveBranchId =
+    context.scopeType === "branch" && context.branchId
+      ? context.branchId
+      : branchFilter?.trim() || undefined;
+
+  const customers = await listCustomers(tenantId, {
+    agentId: cleanAgentId,
+    branchId: effectiveBranchId,
+    includePhotos: false,
+    includeBalances: true
+  });
+
+  const balances: Record<string, MobilizerAuditCustomerBalance> = {};
+  for (const c of customers) {
+    if (c.status === "pending_activation" || c.status === "rejected") {
+      continue;
+    }
+    balances[c.id] = {
+      customerId: c.id,
+      accountBalance: Math.round(Number(c.accountBalance ?? 0) * 100) / 100,
+      withdrawableBalance: Math.round(Number(c.withdrawableBalance ?? 0) * 100) / 100,
+      ...(c.lockedBalance != null ? { lockedBalance: c.lockedBalance } : {}),
+      ...(c.loanReserveAmount != null ? { loanReserveAmount: c.loanReserveAmount } : {})
+    };
+  }
+
+  return {
+    agentUserId: cleanAgentId,
+    asOf: new Date().toISOString(),
+    balances
+  };
 }

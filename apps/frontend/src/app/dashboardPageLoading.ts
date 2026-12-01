@@ -284,9 +284,11 @@ export function computeDashboardPageLoading(pathname: string): boolean {
 
   if (path === "susu/field-audit") {
     const audit = useMobilizerAuditStore.getState();
+    const anyBalancesLoading = Object.values(audit.balancesLoadingByAgent).some(Boolean);
     return any(
       audit.loading,
       audit.saving,
+      anyBalancesLoading,
       useCustomersStore.getState().loading,
       useRoutesStore.getState().loading
     );

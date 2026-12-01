@@ -62,6 +62,20 @@ export type MobilizerFieldAuditSummary = {
   recentAudits: MobilizerFieldAuditRecord[];
 };
 
+export type MobilizerAuditCustomerBalance = {
+  customerId: string;
+  accountBalance: number;
+  withdrawableBalance: number;
+  lockedBalance?: number;
+  loanReserveAmount?: number;
+};
+
+export type MobilizerAuditBalancesResponse = {
+  agentUserId: string;
+  asOf: string;
+  balances: Record<string, MobilizerAuditCustomerBalance>;
+};
+
 export function mobilizerAuditCadenceDays(cadence: MobilizerAuditCadence): number {
   return cadence === "monthly" ? 30 : 7;
 }

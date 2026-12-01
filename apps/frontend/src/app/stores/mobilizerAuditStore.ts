@@ -1,10 +1,12 @@
 import { create } from "zustand";
 import type {
   CreateMobilizerFieldAuditInput,
+  MobilizerAuditCustomerBalance,
   MobilizerFieldAuditRecord,
   MobilizerFieldAuditSummary
 } from "@bms/shared";
 import {
+  getMobilizerAuditBalancesApi,
   getMobilizerFieldAuditSummaryApi,
   getTenantId,
   recordMobilizerFieldAuditApi
@@ -36,10 +38,15 @@ type MobilizerAuditState = {
   lastFetchedAt: number | null;
   selectedAgentId: string;
   draftByAgent: Record<string, Record<string, CustomerAuditCheck>>;
+  balancesByAgent: Record<string, Record<string, MobilizerAuditCustomerBalance>>;
+  balancesLoadingByAgent: Record<string, boolean>;
+  balancesFetchedAtByAgent: Record<string, number>;
+  balancesErrorByAgent: Record<string, string | null>;
 
   hydrate: (options?: { force?: boolean; branchId?: string }) => void;
   refresh: (branchId?: string) => Promise<void>;
   refreshSilent: (branchId?: string) => Promise<void>;
+  ensureAgentBalances: (agentUserId: string, options?: { force?: boolean; silent?: boolean }) => Promise<void>;
   recordAudit: (input: CreateMobilizerFieldAuditInput) => Promise<MobilizerFieldAuditRecord>;
   setSelectedAgentId: (agentId: string) => void;
   setCustomerCheck: (
@@ -54,6 +61,7 @@ type MobilizerAuditState = {
 };
 
 let inFlight: Promise<void> | null = null;
+const balanceInFlightByAgent = new Map<string, Promise<void>>();
 const liveSync = createLiveSyncManager();
 const hydrateScheduler = createSilentRefreshScheduler(200);
 
@@ -120,6 +128,10 @@ export const useMobilizerAuditStore = create<MobilizerAuditState>((set, get) => 
     lastFetchedAt: null,
     selectedAgentId: "",
     draftByAgent: {},
+    balancesByAgent: {},
+    balancesLoadingByAgent: {},
+    balancesFetchedAtByAgent: {},
+    balancesErrorByAgent: {},
 
     hydrate: (options) => {
       const tenantId = getTenantId();
@@ -133,6 +145,10 @@ export const useMobilizerAuditStore = create<MobilizerAuditState>((set, get) => 
           summary: null,
           lastFetchedAt: null,
           error: null,
+          balancesByAgent: {},
+          balancesLoadingByAgent: {},
+          balancesFetchedAtByAgent: {},
+          balancesErrorByAgent: {},
           ...(tenantChanged ? { selectedAgentId: "", draftByAgent: {} } : {})
         });
       }
@@ -148,6 +164,57 @@ export const useMobilizerAuditStore = create<MobilizerAuditState>((set, get) => 
 
     refresh: (branchId) => load(false, branchId),
     refreshSilent: (branchId) => load(true, branchId),
+
+    ensureAgentBalances: async (agentUserId, options) => {
+      const cleanId = agentUserId.trim();
+      if (!cleanId) return;
+      const tenantId = getTenantId();
+      if (!tenantId || tenantId === "platform") return;
+
+      const existingPromise = balanceInFlightByAgent.get(cleanId);
+      if (existingPromise) {
+        return existingPromise;
+      }
+
+      const fetchedAt = get().balancesFetchedAtByAgent[cleanId];
+      if (!options?.force && fetchedAt && isFresh(fetchedAt)) {
+        return;
+      }
+
+      if (!options?.silent) {
+        set((state) => ({
+          balancesLoadingByAgent: { ...state.balancesLoadingByAgent, [cleanId]: true },
+          balancesErrorByAgent: { ...state.balancesErrorByAgent, [cleanId]: null }
+        }));
+      }
+
+      const promise = (async () => {
+        try {
+          const branchId = get().branchId;
+          const res = await getMobilizerAuditBalancesApi(cleanId, branchId || undefined);
+          if (getTenantId() !== tenantId) return;
+          set((state) => ({
+            balancesByAgent: { ...state.balancesByAgent, [cleanId]: res.balances },
+            balancesLoadingByAgent: { ...state.balancesLoadingByAgent, [cleanId]: false },
+            balancesFetchedAtByAgent: { ...state.balancesFetchedAtByAgent, [cleanId]: Date.now() },
+            balancesErrorByAgent: { ...state.balancesErrorByAgent, [cleanId]: null }
+          }));
+        } catch (err) {
+          set((state) => ({
+            balancesLoadingByAgent: { ...state.balancesLoadingByAgent, [cleanId]: false },
+            balancesErrorByAgent: {
+              ...state.balancesErrorByAgent,
+              [cleanId]: toUserFacingError(err, "Failed to load customer balances")
+            }
+          }));
+        } finally {
+          balanceInFlightByAgent.delete(cleanId);
+        }
+      })();
+
+      balanceInFlightByAgent.set(cleanId, promise);
+      return promise;
+    },
 
     recordAudit: async (input) => {
       set({ saving: true, error: null });
@@ -219,8 +286,14 @@ export const useMobilizerAuditStore = create<MobilizerAuditState>((set, get) => 
     startLiveSync: () => {
       liveSync.start({
         getTenantId,
-        tables: ["mobilizer_field_audits", "users"],
-        onRefresh: () => void get().refreshSilent(),
+        tables: ["mobilizer_field_audits", "users", "ledger_entries"],
+        onRefresh: () => {
+          void get().refreshSilent();
+          const activeId = get().selectedAgentId;
+          if (activeId) {
+            void get().ensureAgentBalances(activeId, { force: true, silent: true });
+          }
+        },
         isStale: () => !isFresh(get().lastFetchedAt)
       });
     },
@@ -233,6 +306,7 @@ export const useMobilizerAuditStore = create<MobilizerAuditState>((set, get) => 
     reset: () => {
       hydrateScheduler.clear();
       liveSync.stop();
+      balanceInFlightByAgent.clear();
       set({
         tenantId: null,
         branchId: "",
@@ -242,7 +316,11 @@ export const useMobilizerAuditStore = create<MobilizerAuditState>((set, get) => 
         error: null,
         lastFetchedAt: null,
         selectedAgentId: "",
-        draftByAgent: {}
+        draftByAgent: {},
+        balancesByAgent: {},
+        balancesLoadingByAgent: {},
+        balancesFetchedAtByAgent: {},
+        balancesErrorByAgent: {}
       });
     }
   };

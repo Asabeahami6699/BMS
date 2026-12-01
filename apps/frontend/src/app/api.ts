@@ -6100,3 +6100,16 @@ export async function recordMobilizerFieldAuditApi(
     body: JSON.stringify(input)
   });
 }
+
+export async function getMobilizerAuditBalancesApi(
+  agentUserId: string,
+  branchId?: string
+): Promise<import("@bms/shared").MobilizerAuditBalancesResponse> {
+  const qs = branchId?.trim() ? `?branchId=${encodeURIComponent(branchId.trim())}` : "";
+  return fetchJson<import("@bms/shared").MobilizerAuditBalancesResponse>(
+    `${API_BASE_URL}/api/v1/field-agents/mobilizer-audits/${encodeURIComponent(agentUserId)}/balances${qs}`,
+    {
+      headers: authHeaders()
+    }
+  );
+}

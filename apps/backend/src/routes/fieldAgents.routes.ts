@@ -21,6 +21,7 @@ import { listMyCashVariances } from "../services/cashVarianceService.js";
 import { resolveRequestBranchFilter } from "../middleware/branchScope.js";
 import { setRequestAuditContext } from "../services/auditService.js";
 import {
+  getMobilizerAuditCustomerBalances,
   getMobilizerFieldAuditSummary,
   recordMobilizerFieldAudit
 } from "../services/mobilizerFieldAuditService.js";
@@ -536,6 +537,49 @@ fieldAgentsRouter.post(
     } catch (error) {
       res.status(400).json({
         error: error instanceof Error ? error.message : "Failed to save mobilizer field audit"
+      });
+    }
+  }
+);
+
+fieldAgentsRouter.get(
+  "/mobilizer-audits/:agentUserId/balances",
+  requirePermission("customers.read"),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context || context.tenantId === "platform") {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (
+      context.role !== "coordinator" &&
+      context.role !== "admin" &&
+      context.role !== "auditor" &&
+      context.role !== "super_admin"
+    ) {
+      res.status(403).json({ error: "Coordinator, admin, or auditor access required" });
+      return;
+    }
+
+    const agentUserId = String(req.params.agentUserId ?? "").trim();
+    const branchId = resolveRequestBranchFilter(req);
+    try {
+      const payload = await getMobilizerAuditCustomerBalances(
+        context.tenantId,
+        {
+          userId: context.userId,
+          role: context.role,
+          scopeType: context.scopeType as "head_office" | "branch",
+          branchId: context.branchId
+        },
+        agentUserId,
+        branchId
+      );
+      res.json(payload);
+    } catch (error) {
+      res.status(500).json({
+        error:
+          error instanceof Error ? error.message : "Failed to load mobilizer customer balances"
       });
     }
   }

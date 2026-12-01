@@ -78,8 +78,12 @@ export function FieldAuditWorkspacePage({ displayName, companyName }: Props) {
     lastFetchedAt,
     selectedAgentId,
     draftByAgent,
+    balancesByAgent,
+    balancesLoadingByAgent,
+    balancesErrorByAgent,
     hydrate: hydrateAudits,
     refresh: refreshAudits,
+    ensureAgentBalances,
     recordAudit,
     setSelectedAgentId,
     setCustomerCheck,
@@ -95,8 +99,12 @@ export function FieldAuditWorkspacePage({ displayName, companyName }: Props) {
       lastFetchedAt: s.lastFetchedAt,
       selectedAgentId: s.selectedAgentId,
       draftByAgent: s.draftByAgent,
+      balancesByAgent: s.balancesByAgent,
+      balancesLoadingByAgent: s.balancesLoadingByAgent,
+      balancesErrorByAgent: s.balancesErrorByAgent,
       hydrate: s.hydrate,
       refresh: s.refresh,
+      ensureAgentBalances: s.ensureAgentBalances,
       recordAudit: s.recordAudit,
       setSelectedAgentId: s.setSelectedAgentId,
       setCustomerCheck: s.setCustomerCheck,
@@ -302,6 +310,16 @@ export function FieldAuditWorkspacePage({ displayName, companyName }: Props) {
     () => (activeAgentId ? draftByAgent[activeAgentId] ?? {} : {}),
     [activeAgentId, draftByAgent]
   );
+  const activeBalances = activeAgentId ? balancesByAgent[activeAgentId] : undefined;
+  const activeBalancesLoading = activeAgentId ? Boolean(balancesLoadingByAgent[activeAgentId]) : false;
+  const activeBalancesError = activeAgentId ? balancesErrorByAgent[activeAgentId] ?? null : null;
+  const balancesReady = activeBalances !== undefined;
+
+  // Fetch exact live ledger balances for the selected mobilizer (customer bootstrap uses light mode without balances)
+  useEffect(() => {
+    if (!activeAgentId) return;
+    void ensureAgentBalances(activeAgentId);
+  }, [activeAgentId, ensureAgentBalances]);
 
   // Reset per-mobilizer filter/form state when switching mobilizers
   useEffect(() => {
@@ -317,8 +335,20 @@ export function FieldAuditWorkspacePage({ displayName, companyName }: Props) {
 
   const mobilizerCustomers = useMemo(() => {
     if (!activeAgentId) return [];
-    return approvedCustomers.filter((c) => customerMobilizerId(c) === activeAgentId);
-  }, [approvedCustomers, activeAgentId]);
+    return approvedCustomers
+      .filter((c) => customerMobilizerId(c) === activeAgentId)
+      .map((c) => {
+        const live = activeBalances?.[c.id];
+        if (!live) return c;
+        return {
+          ...c,
+          accountBalance: live.accountBalance,
+          withdrawableBalance: live.withdrawableBalance,
+          ...(live.lockedBalance != null ? { lockedBalance: live.lockedBalance } : {}),
+          ...(live.loanReserveAmount != null ? { loanReserveAmount: live.loanReserveAmount } : {})
+        };
+      });
+  }, [approvedCustomers, activeAgentId, activeBalances]);
 
   const mobilizerRoutes = useMemo(() => {
     if (!activeAgentId) return [];
@@ -695,12 +725,18 @@ export function FieldAuditWorkspacePage({ displayName, companyName }: Props) {
   }
 
   function handleRefreshAll() {
-    void Promise.allSettled([
+    const tasks: Promise<unknown>[] = [
       refreshAudits(),
       refreshCustomers(),
       refreshRoutesSilent(),
       refreshRiskAlerts()
-    ]).then(() => showToast("Field audit workspace refreshed", "success"));
+    ];
+    if (activeAgentId) {
+      tasks.push(ensureAgentBalances(activeAgentId, { force: true }));
+    }
+    void Promise.allSettled(tasks).then(() =>
+      showToast("Field audit workspace refreshed", "success")
+    );
   }
 
   function goToPage(nextPage: number) {
@@ -747,7 +783,7 @@ export function FieldAuditWorkspacePage({ displayName, companyName }: Props) {
           <button
             type="button"
             className="button secondary"
-            disabled={!selectedMobilizer}
+            disabled={!selectedMobilizer || (activeBalancesLoading && !balancesReady)}
             onClick={handlePrintSheet}
           >
             Print audit sheet
@@ -755,7 +791,11 @@ export function FieldAuditWorkspacePage({ displayName, companyName }: Props) {
           <button
             type="button"
             className="button secondary"
-            disabled={!selectedMobilizer || filteredCustomers.length === 0}
+            disabled={
+              !selectedMobilizer ||
+              filteredCustomers.length === 0 ||
+              (activeBalancesLoading && !balancesReady)
+            }
             onClick={handleDownloadCsv}
           >
             Download CSV
@@ -1010,8 +1050,18 @@ export function FieldAuditWorkspacePage({ displayName, companyName }: Props) {
                     </div>
                     <div className="field-audit-stat">
                       <span>Total system balances</span>
-                      <strong>GHS {formatAccountAmount(mobilizerSnapshot.totalBalance)}</strong>
-                      <small className="muted">Across assigned accounts</small>
+                      <strong>
+                        {activeBalancesLoading && !balancesReady
+                          ? "Loading…"
+                          : `GHS ${formatAccountAmount(mobilizerSnapshot.totalBalance)}`}
+                      </strong>
+                      <small className="muted">
+                        {activeBalancesError
+                          ? activeBalancesError
+                          : activeBalancesLoading && !balancesReady
+                            ? "Fetching live ledger balances…"
+                            : "Live ledger balances across assigned accounts"}
+                      </small>
                     </div>
                     <div className="field-audit-stat">
                       <span>Daily Susu plan</span>
@@ -1245,7 +1295,7 @@ export function FieldAuditWorkspacePage({ displayName, companyName }: Props) {
                               : undefined;
                             const sysBal = Number(customer.accountBalance ?? 0) || 0;
                             const pbBal = parsePassbookBalance(check?.passbookBalance);
-                            const variance = pbBal !== null ? pbBal - sysBal : null;
+                            const variance = balancesReady && pbBal !== null ? pbBal - sysBal : null;
                             const hasVariance = variance !== null && Math.abs(variance) >= 0.01;
 
                             return (
@@ -1299,12 +1349,18 @@ export function FieldAuditWorkspacePage({ displayName, companyName }: Props) {
                                   </div>
                                 </td>
                                 <td className="field-audit-num-col">
-                                  <strong>GHS {formatAccountAmount(sysBal)}</strong>
-                                  {customer.withdrawableBalance != null ? (
-                                    <small className="customers-table-sub">
-                                      Avail: {formatAccountAmount(customer.withdrawableBalance)}
-                                    </small>
-                                  ) : null}
+                                  {activeBalancesLoading && !balancesReady ? (
+                                    <span className="muted">Loading…</span>
+                                  ) : (
+                                    <>
+                                      <strong>GHS {formatAccountAmount(sysBal)}</strong>
+                                      {customer.withdrawableBalance != null ? (
+                                        <small className="customers-table-sub">
+                                          Avail: {formatAccountAmount(customer.withdrawableBalance)}
+                                        </small>
+                                      ) : null}
+                                    </>
+                                  )}
                                 </td>
                                 <td>
                                   <div className="field-audit-passbook-cell">
