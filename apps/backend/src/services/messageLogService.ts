@@ -81,8 +81,6 @@ const MAX_LIMIT = 200;
 const BULK_RETRY_LIMIT = 20;
 const BULK_RESEND_UNSENT_LIMIT = 100;
 const BULK_RETRY_CONCURRENCY = 4;
-/** Only mark a missing v2 message as dropped once it is at least 45s old (avoid in-flight races). */
-const MIN_AGE_FOR_MISSING_MS = 45_000;
 
 function isMissingRelation(message: string): boolean {
   return /does not exist|schema cache|could not find the table/i.test(message);
@@ -235,41 +233,9 @@ async function readOutbox(
   };
 
   if (query.status === "unsent") {
-    if (channel === "sms") {
-      // Run two separate filtered queries so `.or(...)` search clauses never collide
-      const [failedOrPending, unverifiedV1] = await Promise.all([
-        buildBase()
-          .in("status", ["failed", "pending"])
-          .order("created_at", { ascending: false })
-          .limit(fetchLimit),
-        buildBase()
-          .eq("status", "sent")
-          .like("provider_message_id", "v1:%")
-          .order("created_at", { ascending: false })
-          .limit(fetchLimit)
-      ]);
-      if (failedOrPending.error) {
-        return { data: null, error: failedOrPending.error };
-      }
-      if (unverifiedV1.error) {
-        return { data: null, error: unverifiedV1.error };
-      }
-      const seen = new Set<string>();
-      const merged: RawRow[] = [];
-      for (const row of [...(failedOrPending.data ?? []), ...(unverifiedV1.data ?? [])] as RawRow[]) {
-        const id = typeof row.id === "string" ? row.id : "";
-        if (id && !seen.has(id)) {
-          seen.add(id);
-          merged.push(row);
-        }
-      }
-      merged.sort(
-        (a, b) => Date.parse(String(b.created_at ?? "")) - Date.parse(String(a.created_at ?? ""))
-      );
-      return { data: merged.slice(0, fetchLimit), error: null };
-    }
+    const statuses = channel === "sms" ? ["failed", "pending"] : ["failed", "pending", "logged"];
     const result = await buildBase()
-      .in("status", ["failed", "pending", "logged"])
+      .in("status", statuses)
       .order("created_at", { ascending: false })
       .limit(fetchLimit);
     return { data: result.data, error: result.error };
@@ -342,7 +308,8 @@ async function loadMessageLogCounts(
     unverifiedV1,
     pending,
     logged,
-    totalUnsent: failed + unverifiedV1 + pending + logged
+    // Legacy v1 SMS were accepted and delivered by Arkesel — never lump them into unsent!
+    totalUnsent: failed + pending + logged
   };
 }
 
@@ -389,11 +356,23 @@ async function customerNames(tenantId: string, ids: string[]): Promise<Map<strin
   return names;
 }
 
+function isLegacyFalseMissingFailure(row: RawRow): boolean {
+  if (row.status !== "failed") return false;
+  const providerId =
+    typeof row.provider_message_id === "string" ? row.provider_message_id.trim() : "";
+  if (!providerId || providerId.startsWith("v1:")) return false;
+  const err = typeof row.error_message === "string" ? row.error_message : "";
+  return /message does not exist|dropped by arkesel/i.test(err);
+}
+
 /**
- * Verifies recently-sent Arkesel v2 SMS rows against Arkesel's live delivery-report API.
- * If Arkesel dropped a message (`message does not exist`) or carrier delivery failed
- * (`NOT_DELIVERED` / `FAILED`), flips `sms_outbox.status` to `failed` with the real reason
- * so Message Logs never falsely show dropped messages as "Sent".
+ * Verifies Arkesel v2 SMS rows against Arkesel's live delivery-report API.
+ * - Marks `status = "failed"` ONLY when Arkesel explicitly reports a terminal carrier failure
+ *   (`NOT_DELIVERED`, `FAILED`, `REJECTED`, `EXPIRED`, `UNDELIVERED`).
+ * - Leaves queued messages (where Arkesel has not indexed the report yet) as `sent` / `Submitted`.
+ * - Self-heals any historical rows that were previously falsely marked `failed` with
+ *   "Dropped by Arkesel gateway (message does not exist)" back to `sent` once Arkesel
+ *   reports `DELIVERED` or `SUBMITTED`.
  */
 async function reconcileSmsDeliveryStatus(
   tenantId: string,
@@ -401,7 +380,8 @@ async function reconcileSmsDeliveryStatus(
 ): Promise<Map<string, ArkeselDeliveryReportEntry>> {
   const idsToCheck: string[] = [];
   for (const row of smsRows) {
-    if (row.status !== "sent") continue;
+    const shouldCheck = row.status === "sent" || isLegacyFalseMissingFailure(row);
+    if (!shouldCheck) continue;
     const providerId =
       typeof row.provider_message_id === "string" ? row.provider_message_id.trim() : "";
     if (!providerId || providerId.startsWith("v1:")) continue;
@@ -417,38 +397,18 @@ async function reconcileSmsDeliveryStatus(
   }
 
   const supabase = getSupabaseAdminClient();
-  const now = Date.now();
   const updates: PromiseLike<unknown>[] = [];
 
   for (const row of smsRows) {
-    if (row.status !== "sent") continue;
     const rowId = typeof row.id === "string" ? row.id : "";
     const providerId =
       typeof row.provider_message_id === "string" ? row.provider_message_id.trim() : "";
-    if (!rowId || !providerId) continue;
+    if (!rowId || !providerId || providerId.startsWith("v1:")) continue;
     const report = reports.get(providerId);
     if (!report) continue;
 
-    // Prefer sent_at (which updates on retry) over created_at so freshly retried messages aren't prematurely marked missing.
-    const refIso =
-      typeof row.sent_at === "string" && row.sent_at
-        ? row.sent_at
-        : typeof row.created_at === "string"
-          ? row.created_at
-          : "";
-    const sentMs = refIso ? Date.parse(refIso) : NaN;
-    const ageMs = Number.isFinite(sentMs) ? now - sentMs : MIN_AGE_FOR_MISSING_MS;
-
-    const shouldMarkFailed =
-      report.state === "failed" ||
-      (report.state === "missing" && ageMs >= MIN_AGE_FOR_MISSING_MS);
-
-    if (shouldMarkFailed) {
-      const errorMessage =
-        report.detail ||
-        (report.state === "missing"
-          ? "Dropped by Arkesel gateway (message does not exist)"
-          : "SMS delivery failed");
+    if (row.status === "sent" && report.state === "failed") {
+      const errorMessage = report.detail || "SMS delivery failed";
       row.status = "failed";
       row.error_message = errorMessage;
 
@@ -457,6 +417,29 @@ async function reconcileSmsDeliveryStatus(
           supabase
             .from("sms_outbox")
             .update({ status: "failed", error_message: errorMessage })
+            .eq("tenant_id", tenantId)
+            .eq("id", rowId)
+            .then(
+              () => undefined,
+              () => undefined
+            )
+        );
+      }
+      continue;
+    }
+
+    if (
+      isLegacyFalseMissingFailure(row) &&
+      (report.state === "delivered" || report.state === "submitted")
+    ) {
+      row.status = "sent";
+      row.error_message = null;
+
+      if (supabase) {
+        updates.push(
+          supabase
+            .from("sms_outbox")
+            .update({ status: "sent", error_message: null })
             .eq("tenant_id", tenantId)
             .eq("id", rowId)
             .then(
@@ -642,11 +625,8 @@ export async function retryMessageLogItem(
     if (!data) {
       throw new Error("Message not found");
     }
-    const providerId =
-      typeof data.provider_message_id === "string" ? data.provider_message_id.trim() : "";
-    const isUnverifiedV1 = data.status === "sent" && providerId.startsWith("v1:");
-    if (data.status !== "failed" && data.status !== "pending" && !isUnverifiedV1) {
-      throw new Error("Only failed, pending, or unverified v1 messages can be retried");
+    if (data.status !== "failed" && data.status !== "pending") {
+      throw new Error("Only failed or pending SMS messages can be retried");
     }
 
     const phone = String(data.phone ?? "").trim();
@@ -859,11 +839,11 @@ export async function retryAllFailedMessages(
 }
 
 /**
- * Resends all unsent/undelivered messages for the tenant:
+ * Resends all genuinely unsent/undelivered messages for the tenant:
  * - Failed SMS / Email
  * - Pending SMS / Email
  * - Logged-only Email
- * - Unverified legacy Arkesel v1 SMS (`provider_message_id LIKE 'v1:%'`)
+ * Legacy `v1:` SMS rows are intentionally excluded because Arkesel v1 already sent and delivered them.
  */
 export async function retryAllUnsentMessages(
   tenantId: string,
@@ -904,27 +884,15 @@ export async function retryAllUnsentMessages(
   };
 
   if (wantSms) {
-    const buildSms = () => {
-      let b = supabase
-        .from("sms_outbox")
-        .select("id, phone, created_at")
-        .eq("tenant_id", tenantId);
-      if (fromIso) b = b.gte("created_at", fromIso);
-      if (toIso) b = b.lte("created_at", toIso);
-      return b;
-    };
-    const [failedOrPending, v1Rows] = await Promise.all([
-      buildSms()
-        .in("status", ["failed", "pending"])
-        .order("created_at", { ascending: false })
-        .limit(fetchCap),
-      buildSms()
-        .eq("status", "sent")
-        .like("provider_message_id", "v1:%")
-        .order("created_at", { ascending: false })
-        .limit(fetchCap)
-    ]);
-    for (const row of [...(failedOrPending.data ?? []), ...(v1Rows.data ?? [])] as RawRow[]) {
+    let b = supabase
+      .from("sms_outbox")
+      .select("id, phone, created_at")
+      .eq("tenant_id", tenantId)
+      .in("status", ["failed", "pending"]);
+    if (fromIso) b = b.gte("created_at", fromIso);
+    if (toIso) b = b.lte("created_at", toIso);
+    const { data } = await b.order("created_at", { ascending: false }).limit(fetchCap);
+    for (const row of (data ?? []) as RawRow[]) {
       if (typeof row.id === "string") {
         addTarget(
           `sms:${row.id}`,

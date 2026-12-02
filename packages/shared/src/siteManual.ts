@@ -997,8 +997,8 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "Enable customer SMS alerts using the master switch, then toggle individual events (Deposit credited, Withdrawal debited, Daily susu collection posted). Loan qualification and lifecycle notices also use this channel when enabled.",
       "Optional monthly SMS charges: enable monthly SMS billing (capped at the platform maximum per active customer) and configure your Arkesel-approved Sender ID (max 11 characters). Use Send test SMS to verify live Arkesel v2 delivery before enabling for all customers.",
       "Live Arkesel delivery verification: the Message log checks recent Arkesel v2 SMS delivery reports live — carrier-delivered messages show Delivered, while dropped or carrier-rejected messages are automatically updated to Failed with the real reason.",
-      "Quick KPI filters & search: click All unsent, Failed, Unverified (v1), or Waiting KPI cards at the top of the Message log to jump straight to messages needing attention, or filter by phone/customer/text, status, channel (SMS/Email), and From/To date range with Load older messages pagination.",
-      "Resend all unsent: click Resend all unsent (N) to bulk-resend all failed, waiting, undelivered email, and unverified legacy v1 SMS messages through Arkesel v2 in one action (honoring any active date or channel filter), or click Resend / Resend (v2) on an individual row."
+      "Quick KPI filters & search: click All unsent, Failed, or Waiting KPI cards at the top of the Message log to jump straight to messages needing attention, or filter by phone/customer/text, status, channel (SMS/Email), and From/To date range with Load older messages pagination.",
+      "Resend all unsent: click Resend all unsent (N) to bulk-resend only genuinely failed, waiting, or undelivered email messages through Arkesel v2 in one action (honoring any active date or channel filter), or click Resend on an individual failed/waiting row. Queued v2 SMS remain Submitted until the carrier confirms delivery, and historical Sent (v1) SMS are not duplicated."
     ]
   },
   {

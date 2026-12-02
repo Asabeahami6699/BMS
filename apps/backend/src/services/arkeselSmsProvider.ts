@@ -298,9 +298,13 @@ export async function fetchArkeselDeliveryReports(
         const entryResponse = String(entry.response ?? "");
 
         if (entryStatus === "error" && /does not exist|no record/i.test(entryResponse)) {
+          // Arkesel v2 accepts SMS via `/api/v2/sms/send` into its dispatch queue and only
+          // indexes them in `/message-reports` once the carrier worker processes them (which
+          // can take minutes to hours under carrier load). Treat this as queued/submitted,
+          // NEVER as dropped/failed.
           result.set(id, {
-            state: "missing",
-            detail: "Dropped by Arkesel gateway (message does not exist)"
+            state: "submitted",
+            providerStatus: "QUEUED"
           });
           continue;
         }

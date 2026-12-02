@@ -51,9 +51,6 @@ function statusLabel(item: MessageLogItem): string {
 
 function statusClass(item: MessageLogItem): string {
   if (item.status === "sent") {
-    if (item.deliveryStatus === "sent_v1") {
-      return "status-pill status-pill--pending";
-    }
     return "status-pill status-pill--active";
   }
   if (item.status === "failed") {
@@ -308,7 +305,6 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
   const totalUnsentCount =
     logCounts?.totalUnsent ??
     failedCount +
-      unverifiedV1Count +
       pendingCount +
       logItems.filter((item) => item.channel === "email" && item.status === "logged").length;
   const bulkBusy = retryingAllFailed || retryingAllUnsent;
@@ -537,8 +533,8 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
             <div className="message-log__title-group">
               <h3>Message log</h3>
               <p className="muted">
-                Recent customer SMS and email. Delivery status is verified live against Arkesel — messages dropped or
-                rejected by the carrier are automatically marked Failed with the reason.
+                Recent customer SMS and email. Delivery status is verified live against Arkesel v2 — messages rejected
+                by the carrier are marked Failed with the reason, while queued messages stay Submitted until confirmed.
               </p>
             </div>
             <div className="message-log__actions">
@@ -548,7 +544,7 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                   className="button message-log__resend-all-btn"
                   disabled={bulkBusy || logLoading}
                   onClick={() => void handleResendAllUnsent()}
-                  title="Resend all failed, waiting, logged, and unverified v1 messages via Arkesel v2"
+                  title="Resend all failed, waiting, and undelivered messages via Arkesel v2"
                 >
                   {retryingAllUnsent
                     ? "Resending unsent…"
@@ -593,13 +589,14 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
               <span className="message-log__kpi-label">Failed</span>
               <strong className="message-log__kpi-value">{failedCount}</strong>
             </button>
-            {hasSms ? (
+            {hasSms && unverifiedV1Count > 0 ? (
               <button
                 type="button"
-                className={`message-log__kpi${logFilters.status === "unverified_v1" ? " is-active" : ""}${unverifiedV1Count > 0 ? " is-warn" : ""}`}
+                className={`message-log__kpi${logFilters.status === "unverified_v1" ? " is-active" : ""}`}
                 onClick={() => applyQuickStatusFilter("unverified_v1")}
+                title="Historical SMS sent via Arkesel v1 (already sent to carrier; v1 does not expose live v2 delivery receipts)"
               >
-                <span className="message-log__kpi-label">Unverified (v1)</span>
+                <span className="message-log__kpi-label">Sent (v1)</span>
                 <strong className="message-log__kpi-value">{unverifiedV1Count}</strong>
               </button>
             ) : null}
@@ -645,8 +642,8 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                 <option value="all">All statuses</option>
                 <option value="unsent">All unsent ({totalUnsentCount})</option>
                 <option value="failed">Failed only ({failedCount})</option>
-                {hasSms ? (
-                  <option value="unverified_v1">Unverified v1 ({unverifiedV1Count})</option>
+                {hasSms && unverifiedV1Count > 0 ? (
+                  <option value="unverified_v1">Sent via v1 ({unverifiedV1Count})</option>
                 ) : null}
                 <option value="sent">Sent / Delivered</option>
                 <option value="pending">Waiting ({pendingCount})</option>
@@ -739,14 +736,9 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                   </thead>
                   <tbody>
                     {logItems.map((item) => {
-                      const isUnverifiedV1 =
-                        item.channel === "sms" &&
-                        item.status === "sent" &&
-                        item.deliveryStatus === "sent_v1";
                       const canRetry =
                         item.status === "failed" ||
                         item.status === "pending" ||
-                        isUnverifiedV1 ||
                         (item.channel === "email" && item.status === "logged");
                       const isRetrying = bulkBusy || retryingMessageIds.includes(item.id);
                       return (
@@ -774,11 +766,7 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                                   disabled={isRetrying}
                                   onClick={() => void handleRetryItem(item)}
                                 >
-                                  {isRetrying
-                                    ? "Sending…"
-                                    : isUnverifiedV1
-                                      ? "Resend (v2)"
-                                      : "Resend"}
+                                  {isRetrying ? "Sending…" : "Resend"}
                                 </button>
                               ) : null}
                             </div>

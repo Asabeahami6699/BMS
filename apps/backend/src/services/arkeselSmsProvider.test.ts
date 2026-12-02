@@ -119,7 +119,7 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("classifies delivered, failed, submitted, and dropped (missing) SMS via fetchArkeselDeliveryReports", async () => {
+  it("classifies delivered, failed, submitted, and queued (not-yet-indexed) SMS via fetchArkeselDeliveryReports", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as { msg_ids?: string[] };
       // Ensure synthetic v1 IDs are never sent to v2 message-reports
@@ -130,7 +130,7 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
           "id-delivered": { status: "success", message_status: "DELIVERED" },
           "id-failed": { status: "success", message_status: "NOT_DELIVERED" },
           "id-submitted": { status: "success", message_status: "SUBMITTED" },
-          "id-dropped": { status: "error", response: "message does not exist" }
+          "id-queued": { status: "error", response: "message does not exist" }
         }
       });
     });
@@ -139,7 +139,7 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
       "id-delivered",
       "id-failed",
       "id-submitted",
-      "id-dropped",
+      "id-queued",
       "v1:synthetic-1"
     ]);
 
@@ -148,8 +148,10 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
     expect(reports.get("id-failed")?.state).toBe("failed");
     expect(reports.get("id-failed")?.detail).toContain("NOT_DELIVERED");
     expect(reports.get("id-submitted")?.state).toBe("submitted");
-    expect(reports.get("id-dropped")?.state).toBe("missing");
-    expect(reports.get("id-dropped")?.detail).toContain("Dropped by Arkesel");
+    // Arkesel returns "message does not exist" while an accepted v2 SMS is still in the carrier queue;
+    // it must stay "submitted" (QUEUED), NEVER falsely failed.
+    expect(reports.get("id-queued")?.state).toBe("submitted");
+    expect(reports.get("id-queued")?.providerStatus).toBe("QUEUED");
   });
 
   it("sendTestCustomerSms throws instead of returning sent: true when Arkesel fails", async () => {
@@ -248,7 +250,7 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
     expect(typeof updates[0].sent_at).toBe("string");
   });
 
-  it("retryMessageLogItem rejects retrying a v2 message that is already sent", async () => {
+  it("retryMessageLogItem rejects retrying a message that is already sent (both v2 and legacy v1)", async () => {
     const mockSupabase = {
       from: () => ({
         select: () => ({
@@ -260,7 +262,7 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
                   phone: "233248031924",
                   message_body: "Already sent",
                   status: "sent",
-                  provider_message_id: "real-v2-uuid-123"
+                  provider_message_id: "v1:afcfb024-3231-42c5-8173-bd5077adb670"
                 },
                 error: null
               })
@@ -275,72 +277,85 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
 
     await expect(
       retryMessageLogItem("tenant-test-1", "sms:row-sent-1", ["sms_notifications"])
-    ).rejects.toThrow(/Only failed, pending, or unverified v1 messages can be retried/i);
+    ).rejects.toThrow(/Only failed or pending SMS messages can be retried/i);
   });
 
-  it("retryMessageLogItem allows resending an unverified v1 SMS via v2", async () => {
-    vi.spyOn(tenantSmsSettingsService, "getTenantSmsSettings").mockResolvedValue({
-      tenantId: "tenant-test-1",
-      enabled: true,
-      notifyDeposit: true,
-      notifyWithdrawal: true,
-      notifyDailySusu: true,
-      smsChargesEnabled: false,
-      smsChargeAmountGhs: 0,
-      senderId: "Evans Susu"
-    });
+  it("listMessageLog self-heals rows previously falsely marked 'Dropped by Arkesel gateway (message does not exist)' once Arkesel confirms DELIVERED", async () => {
+    const healedUpdates: Array<{ id: string; payload: Record<string, unknown> }> = [];
+    const rows = [
+      {
+        id: "row-healed-1",
+        customer_id: null,
+        event_type: "daily_susu",
+        phone: "233545276368",
+        message_body: "A sum of GHS 300.00 has been credited",
+        status: "failed",
+        error_message: "Dropped by Arkesel gateway (message does not exist)",
+        provider_message_id: "a7724ed0-90e6-457b-a638-fcb5057abfbf",
+        created_at: "2026-12-01T22:35:00.000Z",
+        sent_at: "2026-12-01T22:35:01.000Z"
+      }
+    ];
 
-    const updates: Array<Record<string, unknown>> = [];
-    const mockSupabase = {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({
-                data: {
-                  id: "row-v1-1",
-                  phone: "233536157902",
-                  message_body: "EVANS SUSU ENT: Mary Baidoo, your account has been created successfully.",
-                  status: "sent",
-                  provider_message_id: "v1:afcfb024-3231-42c5-8173-bd5077adb670"
-                },
-                error: null
-              })
-            })
-          })
-        }),
-        update: (payload: Record<string, unknown>) => {
-          updates.push(payload);
-          return {
-            eq: () => ({
-              eq: async () => ({ error: null })
-            })
-          };
-        }
+    const makeCountBuilder = () => {
+      const b: Record<string, unknown> = {
+        eq: () => b,
+        like: () => b,
+        gte: () => b,
+        lte: () => b,
+        then: (resolve: (val: unknown) => unknown) =>
+          Promise.resolve({ count: 0, error: null }).then(resolve)
+      };
+      return b;
+    };
+
+    const builder: Record<string, unknown> = {
+      select: (_cols?: string, opts?: { head?: boolean }) =>
+        opts?.head ? makeCountBuilder() : builder,
+      eq: () => builder,
+      like: () => builder,
+      lt: () => builder,
+      gte: () => builder,
+      lte: () => builder,
+      order: () => builder,
+      limit: async () => ({ data: rows, error: null }),
+      update: (payload: Record<string, unknown>) => ({
+        eq: () => ({
+          eq: async (_col: string, id: string) => {
+            healedUpdates.push({ id, payload });
+            return { error: null };
+          }
+        })
       })
     };
-    vi.spyOn(supabaseClientModule, "getSupabaseAdminClient").mockReturnValue(
-      mockSupabase as unknown as ReturnType<typeof supabaseClientModule.getSupabaseAdminClient>
+
+    vi.spyOn(supabaseClientModule, "getSupabaseAdminClient").mockReturnValue({
+      from: () => builder
+    } as unknown as ReturnType<typeof supabaseClientModule.getSupabaseAdminClient>);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      jsonResponse({
+        status: "success",
+        data: {
+          "a7724ed0-90e6-457b-a638-fcb5057abfbf": {
+            status: "success",
+            message_status: "DELIVERED"
+          }
+        }
+      })
     );
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      expect(url).toContain("/api/v2/sms/send");
-      return jsonResponse({
-        status: "success",
-        data: [{ recipient: "233536157902", id: "real-v2-resend-uuid" }]
-      });
-    });
-
-    const res = await retryMessageLogItem("tenant-test-1", "sms:row-v1-1", [
-      "sms_notifications"
+    const page = await listMessageLog("tenant-test-1", ["sms_notifications"], { limit: 10 });
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0].status).toBe("sent");
+    expect(page.items[0].deliveryStatus).toBe("delivered");
+    expect(page.items[0].errorMessage).toBeUndefined();
+    expect(healedUpdates).toEqual([
+      {
+        id: "row-healed-1",
+        payload: { status: "sent", error_message: null }
+      }
     ]);
-
-    expect(res.status).toBe("sent");
-    expect(res.transport).toBe("v2");
-    expect(res.messageId).toBe("real-v2-resend-uuid");
-    expect(updates).toHaveLength(1);
-    expect(updates[0].provider_message_id).toBe("real-v2-resend-uuid");
   });
 
   it("listMessageLog supports cursor pagination (hasMore / nextBefore) and date/status filters", async () => {
@@ -416,10 +431,11 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
     expect(appliedFilters).toContainEqual({ op: "gte", col: "created_at", val: "2026-11-01T00:00:00.000Z" });
     expect(appliedFilters).toContainEqual({ op: "lte", col: "created_at", val: "2026-11-29T23:59:59.999Z" });
     expect(appliedFilters).toContainEqual({ op: "lt", col: "created_at", val: "2026-11-30T00:00:00.000Z" });
-    expect(page.counts?.totalUnsent).toBe(6);
+    // totalUnsent = failed (2) + pending (2) + logged (0) = 4 (legacy v1 SMS are excluded)
+    expect(page.counts?.totalUnsent).toBe(4);
   });
 
-  it("retryAllUnsentMessages resends failed, pending, and unverified v1 SMS messages via Arkesel v2", async () => {
+  it("retryAllUnsentMessages resends only failed and pending SMS via Arkesel v2 (never duplicates legacy v1 SMS)", async () => {
     vi.spyOn(tenantSmsSettingsService, "getTenantSmsSettings").mockResolvedValue({
       tenantId: "tenant-test-1",
       enabled: true,
@@ -440,12 +456,12 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
         provider_message_id: null,
         created_at: "2026-12-01T16:00:00.000Z"
       },
-      "row-v1-2": {
-        id: "row-v1-2",
+      "row-pend-2": {
+        id: "row-pend-2",
         phone: "233240000102",
-        message_body: "Unverified v1 SMS body",
-        status: "sent",
-        provider_message_id: "v1:legacy-id-2",
+        message_body: "Pending SMS body",
+        status: "pending",
+        provider_message_id: null,
         created_at: "2026-12-01T16:05:00.000Z"
       }
     };
@@ -455,25 +471,17 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
       from: () => ({
         select: () => {
           let targetId: string | null = null;
-          let mode: "in" | "v1" | "single" = "single";
           const q: Record<string, unknown> = {
             eq: (col: string, val: unknown) => {
               if (col === "id") targetId = String(val);
               return q;
             },
-            in: () => {
-              mode = "in";
-              return q;
-            },
-            like: () => {
-              mode = "v1";
-              return q;
-            },
+            in: () => q,
             gte: () => q,
             lte: () => q,
             order: () => q,
             limit: async () => ({
-              data: mode === "in" ? [rowMap["row-fail-1"]] : [rowMap["row-v1-2"]],
+              data: [rowMap["row-fail-1"], rowMap["row-pend-2"]],
               error: null
             }),
             maybeSingle: async () => ({
@@ -512,6 +520,6 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
     expect(summary.succeeded).toBe(2);
     expect(summary.failed).toBe(0);
     expect(summary.remaining).toBe(0);
-    expect(updatedIds.sort()).toEqual(["row-fail-1", "row-v1-2"]);
+    expect(updatedIds.sort()).toEqual(["row-fail-1", "row-pend-2"]);
   });
 });
