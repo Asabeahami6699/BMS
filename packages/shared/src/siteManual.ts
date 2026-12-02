@@ -117,6 +117,11 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "account type",
       "savings",
       "initial deposit",
+      "cash custody",
+      "with mobilizer",
+      "received at office",
+      "duplicate customer",
+      "duplicate registration",
       "locked balance",
       "opening fee",
       "daily contribution",
@@ -149,7 +154,8 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
     body: [
       "New customers can be registered in the office under Susu → Customer Onboarding or in the field via the Field agent mobile app.",
       "Supported account types include Susu, Savings, Group, and Meba Daakye. Daily contribution amount is captured for Susu / Group / Meba Daakye accounts only and is automatically hidden on Normal Savings accounts.",
-      "Normal Savings initial deposit & locked minimum balance: Savings registrations require an Initial deposit at least equal to your company’s configured locked minimum balance (e.g. GHS 20). On coordinator approval, the full initial deposit is credited to the customer’s Savings account, the minimum balance is locked automatically per your commission timing policy (keeping only the excess withdrawable), and the customer receives two ordered SMS/email alerts — Account Approved first, followed by Deposit Confirmed.",
+      "Normal Savings initial deposit, cash custody & locked minimum balance: Savings registrations require an Initial deposit at least equal to your company’s configured locked minimum balance (e.g. GHS 20). On coordinator approval, the full initial deposit is credited immediately to the customer’s Savings account, the minimum balance is locked automatically per your commission timing policy (keeping only the excess withdrawable), and the customer receives two ordered SMS/email alerts — Account Approved first, followed by Deposit Confirmed. During approval, the coordinator explicitly selects physical cash custody: “Cash still with mobilizer — expect at call-over” (default for field-agent sign-ups; automatically adds that amount to the mobilizer’s Expected Cash Handover on Call-Over) or “Cash received at office now” (excluded from the mobilizer’s call-over handover).",
+      "Duplicate customer registration guard (60-minute window): phone numbers and Ghana Card numbers (normalizing GHA- prefixes, hyphens, and spaces) are checked automatically on submission. If an account with the same phone or Ghana Card was registered within the last 60 minutes, the system stops and displays the existing matching account(s) so staff do not accidentally create a duplicate account; proceeding requires explicit confirmation that a second account is intentional.",
       "Supported ID card types under Identity & KYC: Ghana Card, Non-Citizen Ghana Card, ECOWAS National ID, Voter's ID, Health Insurance (NHIS), Driver's Licence, Passport, and No National ID (Tier 1 · Simplified KYC + Local Introducer).",
       "Tier 1 · Simplified KYC (BoG-aligned onboarding for foreign residents or applicants without a national ID): selecting No National ID requires the customer’s Nationality (grouped West Africa / global dropdown), a mandatory live Customer Face Photo, and a verified Local Introducer (full name, phone, relationship, and valid Ghana Card number).",
       "Tier 1 · Simplified KYC guardrails: accounts are tagged Simplified KYC, capped at the tenant’s configured maximum balance (default GHS 5,000, configurable in Settings → Form setup), and locked from Loans and Investments until upgraded. By default, Simplified KYC customers withdraw in person at the branch with face verification, or the admin can toggle Allow field agent withdrawal requests in Settings → Form setup.",
@@ -214,6 +220,11 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "cancel batch",
       "remove line",
       "duplicate",
+      "cross-account duplicate",
+      "ghana card",
+      "written reason",
+      "initial deposit handover",
+      "expected cash",
       "daily susu",
       "field agent",
       "coordinator",
@@ -230,33 +241,40 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "Overdue batch guard: any submitted batch from an earlier date that was not posted yet is automatically pinned at the top of the queue with an Overdue badge so it is never hidden behind today’s date.",
       "If a field agent forgot to submit yesterday’s draft collections, their Field agent Home screen highlights the overdue batch with a 1-tap Submit button so they can send it without losing a single collection.",
       "Removing a mistaken line or canceling an unposted batch: while a batch is still pending (unposted), no customer has been credited and no customer SMS/email has fired. Click View lines → Remove on an individual duplicate/mistaken line (with a required audit reason) to drop just that line and recalculate the batch total — or click Cancel batch to discard the entire unposted batch so the agent can start fresh. Removing the only line in a batch automatically cancels the empty unposted batch. Already-posted batches cannot be canceled or edited (use ledger Reversal for posted errors).",
-      "Count the physical cash handed over by the agent and compare it against the batch total.",
-      "Approve and post the batch: each customer’s account is credited, their Susu passbook boxes check off automatically, Susu cycle commission is applied per policy, and customer SMS receipts fire if enabled.",
-      "If physical cash handed over differs from the submitted batch total, the difference automatically creates a Field agent case under Susu → Overages/Shortages.",
+      "Initial Savings Deposits Collected Today breakdown: whenever a field agent registered or owns same-day Savings initial deposits, the Callover card shows a dedicated breakdown listing each customer and custody status (With mobilizer · Expect in handover vs Received at office) and computes Expected Cash Handover = Batch collections + Initial Savings Deposits held by mobilizer. Cash brought to the office is checked against this combined expected handover so missing initial-deposit cash is caught immediately during call-over rather than hours later at vault close. Once posted, those initial deposits are linked and marked settled by the batch.",
+      "Same-day & cross-account duplicate deposit guard: before posting, the system automatically checks every batch line against earlier posted batches, office/counter deposits, and Savings initial deposits from the same day — matching not only the same customer account, but also any other account sharing the same normalized phone number or Ghana Card (stripping GHA-, hyphens, and spaces). Flagged batches are held from auto-posting with a Remove line shortcut. Exact-amount duplicates against a same-day initial deposit, counter deposit, or cross-account credit require both the verification checkbox AND an explicit written explanation (minimum 8 characters, permanently recorded in Audit logs) before posting.",
+      "Count the physical cash handed over by the agent and compare it against Expected Cash Handover (batch total plus any mobilizer-held Savings initial deposits).",
+      "Approve and post the batch: each customer’s account is credited, their Susu passbook boxes check off automatically, Susu cycle commission is applied per policy, mobilizer-held initial deposits are marked settled, and customer SMS receipts fire if enabled.",
+      "If physical cash handed over differs from Expected Cash Handover, the difference automatically creates a Field agent case under Susu → Overages/Shortages.",
       "Coordinator-unlocked extra batches (Batch #2+): if a field agent accidentally submitted and posted call-over early in the day, scroll to Posted batches on Susu → Callover batches and click Allow extra batch (Batch #2) with a required audit reason. Batch #1 stays locked and audited, the agent can continue collecting into Batch #2 and submit it separately, and today’s combined totals add up automatically."
     ]
   },
   {
     id: "susu-reversal",
     department: "susu",
-    title: "Reversing a Daily Susu collection (and unchecking passbook boxes)",
-    howTo: "How to reverse a Susu collection",
+    title: "Reversing a Daily Susu collection or same-day Savings initial deposit",
+    howTo: "How to reverse a Susu collection or erroneous Savings initial deposit",
     keywords: [
       "reverse",
       "reversal",
       "undo",
       "mistake",
       "wrong amount",
+      "wrong account type",
+      "savings initial deposit",
+      "initial deposit reversal",
+      "admin reversal",
       "uncheck",
       "passbook",
       "daily susu"
     ],
     modules: ["susu_management"],
     body: [
-      "If a posted Daily Susu collection had the wrong amount or customer, authorized staff can reverse it from Susu → Customers → open customer details → find the Daily Susu entry in the ledger → Reverse.",
+      "If a posted Daily Susu collection had the wrong amount or customer, authorized staff can reverse it from Susu → Customers → open customer details (or Branch counter recent ledger) → click the Daily Susu entry → Reverse transaction.",
       "Enter a clear reason for the reversal. The system posts an auditable reversal entry rather than deleting history.",
       "Reversing a Daily Susu transaction automatically reverses any institutional Susu commission tied to it and unchecks the exact boxes that payment filled on the customer’s Susu passbook.",
-      "If the reversed payment had overflowed into a new page (e.g. Page #2), the passbook rolls back cleanly to the prior open page."
+      "If the reversed payment had overflowed into a new page (e.g. Page #2), the passbook rolls back cleanly to the prior open page.",
+      "Admin same-day reversal of erroneous Savings initial deposits: if a mobilizer mistakenly opened a Savings account (auto-crediting an initial deposit) when the customer meant to open a Susu account, an Admin (only) can click the same-day Savings initial deposit row in Customer Details or Branch Counter and reverse it with a mandatory audit reason. The atomic reversal debits the customer ledger and clears the Savings locked balance, initial-deposit credit timestamp, and call-over cash-custody metadata."
     ]
   },
   {
@@ -708,6 +726,9 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "returned registration",
       "passbook",
       "susu passbook",
+      "already credited",
+      "duplicate warning",
+      "initial deposit",
       "unsubmitted batch",
       "prior day"
     ],
@@ -715,6 +736,8 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
     body: [
       "Open the Field agent app → Collect.",
       "Select the customer, enter the daily Susu amount (single day, multi-day, or partial payment), and save. (Branch counter does not post Daily Susu.)",
+      "Same-day already-credited warning: if a customer already received a Savings initial deposit on approval, an office/counter deposit, an earlier posted batch payment, or a deposit on another account sharing the same phone or Ghana Card today, an amber warning banner appears directly on their card (“Already credited GHS X today — do not re-enter”). Tapping the customer also displays a confirmation blocker inside the collection modal so you only proceed if the customer handed you brand-new physical cash.",
+      "Duplicate registration check: when registering a new customer, if an account with the same phone number or Ghana Card (ignoring GHA- prefix/hyphens) was just created within the last 60 minutes, the review screen pauses with the matching account details so you avoid accidental duplicate sign-ups.",
       "Offline collections queue on the device and sync automatically when the phone is back online. Whenever items are queued offline, an Offline sync queue inspector card appears on the Home screen showing every pending collection/registration with a manual Retry sync now button.",
       "Use Call over to submit the day's batch for coordinator approval and posting. If a previous day’s draft batch was never submitted, an amber reminder card appears at the top of the Home screen with a 1-tap Submit button.",
       "Extra batches (Batch #2+): if you accidentally submitted call-over early and your coordinator unlocks Batch #2, a Batch #2 unlocked banner appears on your Home screen and Collect page so you can keep recording remaining collections for the day separately from Batch #1.",
@@ -951,14 +974,31 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
   {
     id: "settings-sms",
     department: "settings",
-    title: "Turn on customer SMS alerts",
-    howTo: "How to configure SMS",
-    keywords: ["sms", "arkesel", "sender id", "notifications"],
+    title: "Customer SMS alerts, live Arkesel delivery log & resending unsent messages",
+    howTo: "How to configure SMS, check delivery logs, and resend unsent messages",
+    keywords: [
+      "sms",
+      "arkesel",
+      "arkesel v2",
+      "sender id",
+      "notifications",
+      "message log",
+      "delivery report",
+      "failed sms",
+      "unverified v1",
+      "resend",
+      "resend all unsent",
+      "retry failed",
+      "monthly sms charge",
+      "test sms"
+    ],
     body: [
-      "Settings → Notification Settings.",
-      "Enable SMS and choose deposit, withdrawal, and daily Susu events.",
-      "Sender ID must be Arkesel-approved before messages deliver.",
-      "Loan qualification and lifecycle warnings also use this channel when enabled."
+      "Go to Settings → Notification Settings (automatically styled to match your light or dark workspace theme).",
+      "Enable customer SMS alerts using the master switch, then toggle individual events (Deposit credited, Withdrawal debited, Daily susu collection posted). Loan qualification and lifecycle notices also use this channel when enabled.",
+      "Optional monthly SMS charges: enable monthly SMS billing (capped at the platform maximum per active customer) and configure your Arkesel-approved Sender ID (max 11 characters). Use Send test SMS to verify live Arkesel v2 delivery before enabling for all customers.",
+      "Live Arkesel delivery verification: the Message log checks recent Arkesel v2 SMS delivery reports live — carrier-delivered messages show Delivered, while dropped or carrier-rejected messages are automatically updated to Failed with the real reason.",
+      "Quick KPI filters & search: click All unsent, Failed, Unverified (v1), or Waiting KPI cards at the top of the Message log to jump straight to messages needing attention, or filter by phone/customer/text, status, channel (SMS/Email), and From/To date range with Load older messages pagination.",
+      "Resend all unsent: click Resend all unsent (N) to bulk-resend all failed, waiting, undelivered email, and unverified legacy v1 SMS messages through Arkesel v2 in one action (honoring any active date or channel filter), or click Resend / Resend (v2) on an individual row."
     ]
   },
   {
