@@ -10479,6 +10479,65 @@ select:disabled {
   color: var(--primary);
 }
 
+.agent-customer-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.25rem;
+}
+
+.agent-customer-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.agent-customer-card-row > .agent-customer-location,
+.agent-customer-card-row > .agent-customer-meta {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.agent-customer-card-row-action {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.agent-customer-requests--inline {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+
+.agent-customer-requests--inline .agent-customer-request-actions {
+  margin: 0;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.agent-customer-requests--inline .agent-customer-balance {
+  margin: 0;
+  text-align: right;
+  font-size: 0.78rem;
+}
+
+.agent-customer-requests--inline .agent-customer-balance-btn,
+.agent-customer-requests--inline .agent-customer-request-btn,
+.agent-customer-requests--inline .agent-customer-updates-btn,
+.agent-customer-card-row-action .agent-customer-passbook-btn {
+  margin: 0;
+  white-space: nowrap;
+  padding: 0.28rem 0.65rem;
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+
 .agent-customer-location {
   margin: 0 0 0.25rem;
   font-size: 0.9rem;

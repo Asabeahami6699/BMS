@@ -21,6 +21,7 @@ type Props = {
   customerId: string;
   customerName?: string;
   compact?: boolean;
+  inline?: boolean;
 };
 
 function canRequestType(
@@ -50,7 +51,7 @@ function formatMoney(amount: number): string {
   return `GHS ${formatAccountAmount(amount)}`;
 }
 
-export function CustomerRequestsRow({ customerId, customerName, compact }: Props) {
+export function CustomerRequestsRow({ customerId, customerName, compact, inline }: Props) {
   const { online } = useNetworkStatus();
   const { showToast } = useToast();
   const { canRequestBalance, canRequestWithdrawals } = useFieldAgentCapabilities();
@@ -121,9 +122,13 @@ export function CustomerRequestsRow({ customerId, customerName, compact }: Props
   }
 
   const compactClass = compact ? " agent-customer-requests--compact" : "";
+  const inlineClass = inline ? " agent-customer-requests--inline" : "";
 
   return (
-    <div className={`agent-customer-requests${compactClass}`} onClick={(e) => e.stopPropagation()}>
+    <div
+      className={`agent-customer-requests${compactClass}${inlineClass}`}
+      onClick={(e) => e.stopPropagation()}
+    >
       {balanceVisible ? (
         <p className="agent-customer-balance agent-customer-balance--visible">
           <span className="agent-customer-balance-label">Approved balance</span>
@@ -151,7 +156,7 @@ export function CustomerRequestsRow({ customerId, customerName, compact }: Props
         {hasUpdates ? (
           <button
             type="button"
-            className="button secondary agent-customer-updates-btn"
+            className="button secondary agent-customer-balance-btn agent-customer-updates-btn"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();

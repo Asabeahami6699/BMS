@@ -277,24 +277,49 @@ export function AgentCustomersPage({
                   </span>
                 </div>
               </div>
-              {customer.status === "active" ? (
-                <CustomerRequestsRow customerId={customer.id} customerName={customer.fullName} />
-              ) : null}
-              <p className="agent-customer-location">
-                <span aria-hidden>📍</span> {formatCustomerAddress(customer)}
-              </p>
-              <p className="agent-customer-meta muted">{customer.phone}</p>
-              {customer.accountType !== "savings" && customer.dailyContributionAmount > 0 ? (
-                <p className="agent-customer-amount muted">
-                  Daily plan: GHS {formatAccountAmount(customer.dailyContributionAmount)}
-                </p>
-              ) : customer.accountType === "savings" ? (
-                <p className="agent-customer-amount muted">Savings account</p>
-              ) : (
-                <p className="agent-customer-amount muted">
-                  Daily plan: GHS {formatAccountAmount(customer.dailyContributionAmount)}
-                </p>
-              )}
+              <div className="agent-customer-card-body">
+                <div className="agent-customer-card-row">
+                  <p className="agent-customer-location">
+                    <span aria-hidden>📍</span> {formatCustomerAddress(customer)}
+                  </p>
+                  {customer.status === "active" ? (
+                    <div className="agent-customer-card-row-action">
+                      <CustomerRequestsRow
+                        customerId={customer.id}
+                        customerName={customer.fullName}
+                        inline
+                      />
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="agent-customer-card-row">
+                  <p className="agent-customer-meta muted">{customer.phone}</p>
+                  {customer.status === "active" && customer.accountType === "susu" ? (
+                    <div className="agent-customer-card-row-action">
+                      <button
+                        type="button"
+                        className="button secondary agent-customer-balance-btn agent-customer-passbook-btn"
+                        onClick={() => setPassbookCustomer(customer)}
+                      >
+                        Susu passbook
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {customer.accountType !== "savings" && customer.dailyContributionAmount > 0 ? (
+                  <p className="agent-customer-amount muted">
+                    Daily plan: GHS {formatAccountAmount(customer.dailyContributionAmount)}
+                  </p>
+                ) : customer.accountType === "savings" ? (
+                  <p className="agent-customer-amount muted">Savings account</p>
+                ) : (
+                  <p className="agent-customer-amount muted">
+                    Daily plan: GHS {formatAccountAmount(customer.dailyContributionAmount)}
+                  </p>
+                )}
+              </div>
               {customer.status === "rejected" && customer.rejectionReason ? (
                 <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.82rem" }}>
                   <strong>Coordinator note:</strong> {customer.rejectionReason}
@@ -315,17 +340,6 @@ export function AgentCustomersPage({
                     onClick={() => setDeleteTarget(customer)}
                   >
                     Delete
-                  </button>
-                </div>
-              ) : null}
-              {customer.status === "active" && customer.accountType === "susu" ? (
-                <div className="agent-customer-card-actions">
-                  <button
-                    type="button"
-                    className="button secondary btn-sm"
-                    onClick={() => setPassbookCustomer(customer)}
-                  >
-                    Susu passbook
                   </button>
                 </div>
               ) : null}
