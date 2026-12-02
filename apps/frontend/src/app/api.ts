@@ -6228,3 +6228,32 @@ export async function getMobilizerAuditBalancesApi(
     }
   );
 }
+
+export async function getMobilizerActivityReportApi(params: {
+  period: import("@bms/shared").MobilizerActivityPeriod;
+  date?: string;
+  from?: string;
+  to?: string;
+  branchId?: string;
+  agentId?: string;
+  activityType?: string;
+  limit?: number;
+}): Promise<import("@bms/shared").MobilizerActivityReport> {
+  const qs = new URLSearchParams();
+  qs.set("period", params.period);
+  if (params.date) qs.set("date", params.date);
+  if (params.from) qs.set("from", params.from);
+  if (params.to) qs.set("to", params.to);
+  if (params.branchId) qs.set("branchId", params.branchId);
+  if (params.agentId) qs.set("agentId", params.agentId);
+  if (params.activityType && params.activityType !== "all") {
+    qs.set("activityType", params.activityType);
+  }
+  if (params.limit) qs.set("limit", String(params.limit));
+  return fetchJson<import("@bms/shared").MobilizerActivityReport>(
+    `${API_BASE_URL}/api/v1/field-agents/mobilizer-activity?${qs.toString()}`,
+    {
+      headers: authHeaders()
+    }
+  );
+}

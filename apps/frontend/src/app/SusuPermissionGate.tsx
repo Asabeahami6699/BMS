@@ -94,6 +94,36 @@ function canAccessFieldAuditFallback(
   return hasAnyPermission(permissions, ["customers.read"]);
 }
 
+function canAccessMobilizerActivityFallback(
+  role: Role | undefined,
+  permissions: Permission[] | undefined
+): boolean {
+  if (
+    role !== "admin" &&
+    role !== "coordinator" &&
+    role !== "auditor" &&
+    role !== "accountant"
+  ) {
+    return false;
+  }
+  return hasAnyPermission(permissions, ["customers.read", "transactions.read"]);
+}
+
+function canAccessAgentsFallback(
+  role: Role | undefined,
+  permissions: Permission[] | undefined
+): boolean {
+  if (
+    role !== "admin" &&
+    role !== "coordinator" &&
+    role !== "auditor" &&
+    role !== "accountant"
+  ) {
+    return false;
+  }
+  return hasAnyPermission(permissions, ["customers.read", "users.read", "transactions.read"]);
+}
+
 export function SusuPermissionGate({
   role,
   permissions,
@@ -110,7 +140,9 @@ export function SusuPermissionGate({
     (path === "susu/income" && canAccessSusuIncomeFallback(role, permissions)) ||
     (path === "susu/teller-callover" && canAccessTellerCalloverFallback(role, permissions)) ||
     (path === "susu/account-statements" && canAccessAccountStatementsFallback(role, permissions)) ||
-    (path === "susu/field-audit" && canAccessFieldAuditFallback(role, permissions));
+    (path === "susu/field-audit" && canAccessFieldAuditFallback(role, permissions)) ||
+    (path === "susu/agents" && canAccessAgentsFallback(role, permissions)) ||
+    (path === "susu/mobilizer-activity" && canAccessMobilizerActivityFallback(role, permissions));
   if (!allowed) {
     return <>{denied}</>;
   }

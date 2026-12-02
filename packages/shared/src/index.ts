@@ -45,3 +45,4 @@ export * from "./routeManagement.js";
 export * from "./announcements.js";
 export * from "./systemLock.js";
 export * from "./mobilizerAudit.js";
+export * from "./mobilizerActivity.js";

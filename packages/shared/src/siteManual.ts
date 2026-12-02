@@ -843,6 +843,32 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
     ]
   },
   {
+    id: "susu-mobilizer-activity",
+    department: "susu",
+    title: "Mobilizer daily activity & performance tracking",
+    howTo: "How admins, coordinators, auditors, and accountants monitor daily, weekly, monthly, and yearly mobilizer performance",
+    keywords: [
+      "mobilizer",
+      "daily activity",
+      "performance",
+      "collection times",
+      "hourly",
+      "new accounts",
+      "withdrawals",
+      "net mobilization",
+      "rapid burst",
+      "field agent"
+    ],
+    modules: ["susu_management"],
+    body: [
+      "Open Susu Management → Agents and switch to the Daily activity & performance tab (or click Activity on any agent row in the Roster tab) to view live field performance across your branch or the entire institution.",
+      "Switch between Day, Week, Month, Year, or Custom date ranges, step backwards/forwards with the arrows, and filter by Branch or click any mobilizer row in the Performance Scorecard to focus exclusively on that mobilizer.",
+      "Collection timing & field discipline: review the Hourly Collection Rhythm chart (06:00–20:00) and each mobilizer’s First–Last collection window. Any mobilizer who logs 60% or more of a day’s collections inside a single 15-minute window is automatically flagged with a Rapid-burst warning so supervisors can spot end-of-day notebook dumping.",
+      "Account growth vs. withdrawals: track New Accounts Created (with active/pending/rejected breakdown and approval rate %), Withdrawals on accounts created by that mobilizer, Portfolio Coverage % (unique customers collected vs. assigned active customers), and Net Mobilization (Collections + Initial Deposits minus Created-Account Withdrawals).",
+      "Complete Activity Log & CSV Export: filter the chronological timeline by Collections, New accounts, Withdrawals, Batches, Requests, Variances & Audits, Attendance, or System actions, search by customer name or account number, and click Export CSV to download both the scorecard and activity log."
+    ]
+  },
+  {
     id: "hr-staff-payroll",
     department: "getting_started",
     title: "Staff directory, payroll & team announcements",
@@ -1164,6 +1190,10 @@ const SITE_MANUAL_ROLE_ACCESS: Record<string, ArticleRoleAccess> = {
   "susu-mobilizer-field-audits": {
     roles: ["super_admin", "admin", "coordinator", "auditor"],
     anyPermissions: ["customers.read", "audit.read"]
+  },
+  "susu-mobilizer-activity": {
+    roles: ["super_admin", "admin", "coordinator", "auditor", "accountant"],
+    anyPermissions: ["customers.read", "transactions.read"]
   },
   "susu-agent-commissions-payroll": {
     roles: ["super_admin", "admin", "accountant", "auditor"],

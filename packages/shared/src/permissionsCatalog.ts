@@ -723,9 +723,10 @@ export const SUSU_NAV_VISIBILITY: SusuNavVisibilityRow[] = [
   {
     navPath: "susu/agents",
     label: "Agents",
-    description: "Field agent roster and performance.",
-    anyPermissions: ["customers.read", "users.read"],
-    roles: ["admin", "coordinator"]
+    description:
+      "Field agent roster, customer assignments, and daily mobilizer activity & performance.",
+    anyPermissions: ["customers.read", "users.read", "transactions.read"],
+    roles: ["admin", "coordinator", "auditor", "accountant"]
   },
   {
     navPath: "susu/coordinators",

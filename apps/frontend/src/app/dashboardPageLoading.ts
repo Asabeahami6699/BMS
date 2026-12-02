@@ -48,6 +48,7 @@ import { useSubscriptionBillingStore } from "./stores/subscriptionBillingStore";
 import { useSiteAnnouncementsStore } from "./stores/siteAnnouncementsStore";
 import { useSystemLockStore } from "./stores/systemLockStore";
 import { useMobilizerAuditStore } from "./stores/mobilizerAuditStore";
+import { useMobilizerActivityStore } from "./stores/mobilizerActivityStore";
 
 function appPath(pathname: string): string {
   if (pathname.startsWith("/platform")) {
@@ -271,7 +272,11 @@ export function computeDashboardPageLoading(pathname: string): boolean {
   }
 
   if (path === "susu/agents") {
-    return useAgentsStore.getState().loading;
+    return any(
+      useAgentsStore.getState().loading,
+      useMobilizerActivityStore.getState().loading,
+      useBranchesStore.getState().loading
+    );
   }
 
   if (path === "susu/coordinators") {
@@ -291,6 +296,13 @@ export function computeDashboardPageLoading(pathname: string): boolean {
       anyBalancesLoading,
       useCustomersStore.getState().loading,
       useRoutesStore.getState().loading
+    );
+  }
+
+  if (path === "susu/mobilizer-activity") {
+    return any(
+      useMobilizerActivityStore.getState().loading,
+      useBranchesStore.getState().loading
     );
   }
 
@@ -536,6 +548,7 @@ const WATCHED_STORES: StoreLike[] = [
   useSusuClosingBalancesStore,
   useCalloverBatchesStore,
   useMobilizerAuditStore,
+  useMobilizerActivityStore,
   useOveragesShortagesStore,
   useTillFloatAdminStore,
   useTellerTillDaybookStore,

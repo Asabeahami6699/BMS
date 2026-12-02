@@ -184,6 +184,10 @@ const addLineSchema = z.object({
 
 const memoryBatches = new Map<string, CollectionBatch>();
 
+export function listMemoryCollectionBatchesForTenant(tenantId: string): CollectionBatch[] {
+  return [...memoryBatches.values()].filter((b) => b.tenantId === tenantId);
+}
+
 function todayDate(): string {
   return new Date().toISOString().slice(0, 10);
 }

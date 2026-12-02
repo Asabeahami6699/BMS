@@ -235,6 +235,27 @@ function buildSusuChildren(susuNav?: SusuNavVisibilityRow[]): NavChildDef[] {
         ]
       };
     }
+    if (row.navPath === "susu/agents") {
+      return {
+        to: row.navPath,
+        label: row.label || "Agents",
+        roleCheck: (r) =>
+          !isBuiltinRole(r) ||
+          r === "admin" ||
+          r === "coordinator" ||
+          r === "auditor" ||
+          r === "accountant" ||
+          row.roles.includes(r as AppRole),
+        anyPermissions: [
+          ...new Set<Permission>([
+            ...(row.anyPermissions ?? []),
+            "customers.read",
+            "users.read",
+            "transactions.read"
+          ])
+        ]
+      };
+    }
     return {
       to: row.navPath,
       label: row.label,

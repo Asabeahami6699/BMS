@@ -25,6 +25,7 @@ import {
   getMobilizerFieldAuditSummary,
   recordMobilizerFieldAudit
 } from "../services/mobilizerFieldAuditService.js";
+import { getMobilizerActivityReport } from "../services/mobilizerActivityService.js";
 import { listZeroCollectionFieldAgentsToday } from "../services/susuRiskAlertsService.js";
 import {
   getFieldAgentDashboard,
@@ -437,6 +438,60 @@ fieldAgentsRouter.get(
     } catch (error) {
       res.status(400).json({
         error: error instanceof Error ? error.message : "Failed to verify MoMo number"
+      });
+    }
+  }
+);
+
+fieldAgentsRouter.get(
+  "/mobilizer-activity",
+  requirePermission("customers.read"),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context || context.tenantId === "platform") {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (
+      context.role !== "admin" &&
+      context.role !== "coordinator" &&
+      context.role !== "auditor" &&
+      context.role !== "accountant" &&
+      context.role !== "super_admin"
+    ) {
+      res.status(403).json({
+        error: "Admin, coordinator, auditor, or accountant access required"
+      });
+      return;
+    }
+
+    const branchId = resolveRequestBranchFilter(req);
+    try {
+      const report = await getMobilizerActivityReport(
+        context.tenantId,
+        {
+          userId: context.userId,
+          role: context.role,
+          scopeType: context.scopeType as "head_office" | "branch",
+          branchId: context.branchId
+        },
+        {
+          period: typeof req.query.period === "string" ? req.query.period : undefined,
+          date: typeof req.query.date === "string" ? req.query.date : undefined,
+          from: typeof req.query.from === "string" ? req.query.from : undefined,
+          to: typeof req.query.to === "string" ? req.query.to : undefined,
+          branchId,
+          agentId: typeof req.query.agentId === "string" ? req.query.agentId : undefined,
+          activityType:
+            typeof req.query.activityType === "string" ? req.query.activityType : undefined,
+          limit: typeof req.query.limit === "string" ? Number(req.query.limit) : undefined
+        }
+      );
+      res.json(report);
+    } catch (error) {
+      res.status(500).json({
+        error:
+          error instanceof Error ? error.message : "Failed to load mobilizer activity report"
       });
     }
   }

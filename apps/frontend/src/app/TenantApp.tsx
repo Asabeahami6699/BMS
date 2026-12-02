@@ -475,7 +475,7 @@ export function TenantApp() {
           }
         />
         <Route path="/susu/payroll" element={<TenantSusuRoute route="susu/payroll" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><PayslipCard role={role} /></TenantSusuRoute>} />
-        <Route path="/susu/agents" element={<TenantSusuRoute route="susu/agents" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><FieldAgentsPage role={role} /></TenantSusuRoute>} />
+        <Route path="/susu/agents" element={<TenantSusuRoute route="susu/agents" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><FieldAgentsPage role={role} scopeType={user?.scopeType} /></TenantSusuRoute>} />
         <Route path="/susu/coordinators" element={<TenantSusuRoute route="susu/coordinators" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><CoordinatorsPage /></TenantSusuRoute>} />
         <Route path="/susu/routes" element={<TenantSusuRoute route="susu/routes" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><RoutesPage role={role} /></TenantSusuRoute>} />
         <Route
@@ -495,6 +495,10 @@ export function TenantApp() {
               />
             </TenantSusuRoute>
           }
+        />
+        <Route
+          path="/susu/mobilizer-activity"
+          element={<Navigate to="/app/susu/agents?tab=activity" replace />}
         />
         <Route path="/susu/withdrawals" element={<TenantSusuRoute route="susu/withdrawals" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><WithdrawalsPage role={role} permissions={permissions} /></TenantSusuRoute>} />
         <Route path="/susu/group-savings" element={<TenantSusuRoute route="susu/group-savings" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><GroupSavingsPage role={role} /></TenantSusuRoute>} />
