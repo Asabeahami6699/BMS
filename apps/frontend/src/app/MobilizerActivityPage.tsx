@@ -138,12 +138,12 @@ function exportReportToCsv(
   activities: MobilizerActivityEvent[]
 ): void {
   const lines: string[] = [];
-  lines.push(`Mobilizer Activity & Performance Report,${csvCell(periodLabel)}`);
+  lines.push(`Field Agent Activity & Performance Report,${csvCell(periodLabel)}`);
   lines.push("");
   lines.push("PERFORMANCE SCORECARD");
   lines.push(
     [
-      "Mobilizer",
+      "Agent",
       "Branch",
       "Total Collected (GHS)",
       "Collections",
@@ -208,7 +208,7 @@ function exportReportToCsv(
     [
       "Timestamp",
       "Business Date",
-      "Mobilizer",
+      "Agent",
       "Branch",
       "Category",
       "Activity",
@@ -419,7 +419,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
               className="button secondary"
               disabled={loading}
               onClick={() => {
-                void refresh().then(() => showToast("Mobilizer activity refreshed", "success"));
+                void refresh().then(() => showToast("Agent activity refreshed", "success"));
               }}
             >
               {loading ? "Refreshing…" : "↻ Refresh activity"}
@@ -433,7 +433,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
               onClick={() => {
                 if (!report) return;
                 exportReportToCsv(report.period.label, report.mobilizers, filteredActivities);
-                showToast("Mobilizer activity CSV downloaded", "success");
+                showToast("Agent activity CSV downloaded", "success");
               }}
             >
               ↓ Export CSV
@@ -453,9 +453,9 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
               </span>
               <span className="muted">{updatedLabel}</span>
             </div>
-            <h2>Mobilizer daily activity &amp; performance</h2>
+            <h2>Field agent activity &amp; performance</h2>
             <p className="muted">
-              Monitor exact collection times, new accounts opened, withdrawals on mobilizer-created
+              Monitor exact collection times, new accounts opened, withdrawals on agent-created
               accounts, net mobilization, and every system action across days, weeks, months, or
               years.
             </p>
@@ -467,7 +467,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
               className="button secondary"
               disabled={loading}
               onClick={() => {
-                void refresh().then(() => showToast("Mobilizer activity refreshed", "success"));
+                void refresh().then(() => showToast("Agent activity refreshed", "success"));
               }}
             >
               {loading ? "Refreshing…" : "↻ Refresh data"}
@@ -481,7 +481,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
               onClick={() => {
                 if (!report) return;
                 exportReportToCsv(report.period.label, report.mobilizers, filteredActivities);
-                showToast("Mobilizer activity CSV downloaded", "success");
+                showToast("Agent activity CSV downloaded", "success");
               }}
             >
               ↓ Export CSV
@@ -595,12 +595,12 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
 
             <select
               className="mob-act-select"
-              aria-label="Filter by mobilizer"
+              aria-label="Filter by agent"
               value={agentId}
               onChange={(e) => setFilters({ agentId: e.target.value })}
             >
               <option value="">
-                All mobilizers ({report?.mobilizers.length ?? 0})
+                All agents ({report?.mobilizers.length ?? 0})
               </option>
               {(report?.mobilizers ?? []).map((m) => (
                 <option key={m.agentId} value={m.agentId}>
@@ -646,7 +646,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
       ) : null}
 
       {/* App-Native Executive KPI Grid */}
-      <section className="kpi-grid mob-act-kpi-grid" aria-label="Mobilizer performance summary">
+      <section className="kpi-grid mob-act-kpi-grid" aria-label="Field agent performance summary">
         <article className="kpi-card kpi-card--primary">
           <div className="kpi-card-head">
             <span className="kpi-label">Total collected</span>
@@ -657,7 +657,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
           </p>
           <p className="kpi-meta muted">
             {kpis?.collectionCount ?? 0} collections · {kpis?.activeMobilizers ?? 0}/
-            {kpis?.totalMobilizers ?? 0} active mobilizers
+            {kpis?.totalMobilizers ?? 0} active agents
           </p>
         </article>
 
@@ -755,7 +755,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
         <section className="card mob-act-panel">
           <div className="mob-act-panel-head">
             <div>
-              <h3>When mobilizers collect (hourly rhythm)</h3>
+              <h3>When agents collect (hourly rhythm)</h3>
               <p className="muted mob-act-panel-desc">
                 Time-of-day spread of field collections — distinguishes active route visits from
                 end-of-day bulk notebook logging.
@@ -871,32 +871,32 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
         )}
       </div>
 
-      {/* Mobilizer Performance Scorecard */}
+      {/* Agent Performance Scorecard */}
       <section className="card mob-act-panel">
         <div className="mob-act-panel-head">
           <div>
-            <h3>Mobilizer performance scorecard</h3>
+            <h3>Performance scorecard</h3>
             <p className="muted mob-act-panel-desc">
-              Ranked by total collected. Click any mobilizer row to focus their hourly rhythm,
-              metrics, and full activity timeline.
+              Ranked by total collected. Click any agent row to focus their hourly rhythm, metrics,
+              and full activity timeline.
             </p>
           </div>
           <span className="mob-act-meta-badge">
-            {report?.mobilizers.length ?? 0} mobilizer
+            {report?.mobilizers.length ?? 0} agent
             {(report?.mobilizers.length ?? 0) === 1 ? "" : "s"}
           </span>
         </div>
 
         {(report?.mobilizers.length ?? 0) === 0 ? (
           <div className="mob-act-empty-inline muted">
-            {loading ? "Loading mobilizer metrics…" : "No mobilizers found for this branch scope."}
+            {loading ? "Loading agent metrics…" : "No field agents found for this branch scope."}
           </div>
         ) : (
           <div className="mob-act-table-wrap">
             <table className="mob-act-table">
               <thead>
                 <tr>
-                  <th>Mobilizer</th>
+                  <th>Agent</th>
                   <th>Collections</th>
                   <th>Field hours</th>
                   <th>Portfolio coverage</th>
@@ -1055,7 +1055,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
             <input
               type="search"
               className="mob-act-search"
-              placeholder="Search customer, account #, mobilizer, notes…"
+              placeholder="Search customer, account #, agent, notes…"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
             />
@@ -1080,7 +1080,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
           <div className="mob-act-empty-inline muted">
             {loading
               ? "Loading activities…"
-              : "No matching mobilizer activities found for this filter and time period."}
+              : "No matching agent activities found for this filter and time period."}
           </div>
         ) : (
           <>
@@ -1090,7 +1090,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                   <tr>
                     <th>Time</th>
                     <th>Activity</th>
-                    <th>Mobilizer</th>
+                    <th>Agent</th>
                     <th>Customer / Account</th>
                     <th>Details</th>
                     <th>Amount</th>
@@ -1187,7 +1187,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
             {report?.activitiesTruncated && (
               <p className="mob-act-truncated-note muted">
                 Showing the latest {report.activities.length} of {report.activitiesTotalCount} total
-                activities for this range. Narrow the date range or select a specific mobilizer to
+                activities for this range. Narrow the date range or select a specific agent to
                 inspect earlier events.
               </p>
             )}

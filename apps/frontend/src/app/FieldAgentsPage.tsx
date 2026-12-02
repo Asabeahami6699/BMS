@@ -267,11 +267,11 @@ export function FieldAgentsPage({ role, scopeType }: Props) {
     <div className="agents-page">
       <header className="agents-page__header">
         <div>
-          <h2>Field agents &amp; mobilizer activity</h2>
+          <h2>Field agents</h2>
           <p className="muted">
             {activeTab === "roster"
               ? `Roster, customer assignments, collections, and pending work — ${updatedLabel}`
-              : "Track exact collection timing, new accounts created, withdrawals on created accounts, net mobilization, and full system activity."}
+              : "Track collection timing, new accounts created, withdrawals on created accounts, net mobilization, and full system activity."}
           </p>
         </div>
         <div className="agents-page__header-actions">
