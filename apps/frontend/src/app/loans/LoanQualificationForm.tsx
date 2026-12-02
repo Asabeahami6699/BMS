@@ -1,4 +1,4 @@
-import type { LoanQualification } from "@bms/shared";
+import { formatGhanaCardOrIdInput, type LoanQualification } from "@bms/shared";
 import { LOAN_INCOME_SOURCE_OPTIONS, LOAN_PURPOSE_OPTIONS, formatMoneyInput } from "./loanUi";
 import { LoanMoneyInput } from "./LoanMoneyInput";
 
@@ -217,7 +217,10 @@ export function LoanQualificationForm({ value, onChange }: Props) {
             <span>Ghana Card / ID number</span>
             <input
               value={value.guarantor.idCardNumber ?? ""}
-              onChange={(e) => patchGuarantor({ idCardNumber: e.target.value })}
+              placeholder="e.g. GHA-123456789-0"
+              onChange={(e) =>
+                patchGuarantor({ idCardNumber: formatGhanaCardOrIdInput(e.target.value) })
+              }
             />
           </label>
         </div>

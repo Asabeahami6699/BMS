@@ -1,4 +1,4 @@
-import type { LoanBorrowerRegistration } from "@bms/shared";
+import { formatGhanaCardOrIdInput, type LoanBorrowerRegistration } from "@bms/shared";
 import type { Branch } from "../api";
 import { AgentPhotoField } from "../../agent/components/AgentPhotoField";
 
@@ -76,7 +76,8 @@ export function LoanBorrowerForm({ value, onChange, branches, branchLocked }: Pr
         <input
           required
           value={value.idCardNumber}
-          onChange={(e) => patch({ idCardNumber: e.target.value })}
+          placeholder="e.g. GHA-123456789-0"
+          onChange={(e) => patch({ idCardNumber: formatGhanaCardOrIdInput(e.target.value) })}
         />
       </label>
       <label className="field">

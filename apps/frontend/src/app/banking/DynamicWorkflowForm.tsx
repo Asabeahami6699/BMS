@@ -140,7 +140,7 @@ export function DynamicWorkflowForm({ fields, values, disabled, onChange }: Prop
               inputMode={isPhoneField ? "numeric" : isGhanaCardField ? "numeric" : isCommissionField ? "decimal" : undefined}
               min={isCommissionField ? 0 : undefined}
               step={isCommissionField ? 0.01 : undefined}
-              maxLength={isPhoneField ? 10 : isGhanaCardField ? 14 : undefined}
+              maxLength={isPhoneField ? 10 : isGhanaCardField ? 20 : undefined}
               pattern={isPhoneField ? "[0-9]{10}" : undefined}
               placeholder={isGhanaCardField ? "GHA-123456789-0" : field.placeholder}
               value={value != null ? String(value) : ""}

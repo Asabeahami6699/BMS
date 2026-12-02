@@ -6,6 +6,7 @@ import {
   SUSU_COMMISSION_DEBIT_TAG,
   SUSU_COMMISSION_REFUND_TAG,
   formatAccountAmount,
+  formatGhanaCardInput,
   formatIdCardTypeLabel,
   ledgerDisplayReason,
   type CustomerAssignmentHistory
@@ -759,9 +760,13 @@ export function CustomerDetailsView({
                     <span>ID card type</span>
                     <select
                       value={upgradeIdType}
-                      onChange={(e) =>
-                        setUpgradeIdType(e.target.value as typeof upgradeIdType)
-                      }
+                      onChange={(e) => {
+                        const nextType = e.target.value as typeof upgradeIdType;
+                        setUpgradeIdType(nextType);
+                        if (nextType === "ghana_card" && upgradeIdNumber) {
+                          setUpgradeIdNumber(formatGhanaCardInput(upgradeIdNumber));
+                        }
+                      }}
                     >
                       {CUSTOMER_ID_CARD_TYPE_OPTIONS.filter((o) => !o.isSimplifiedKyc).map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -774,7 +779,14 @@ export function CustomerDetailsView({
                     <span>ID number</span>
                     <input
                       value={upgradeIdNumber}
-                      onChange={(e) => setUpgradeIdNumber(e.target.value)}
+                      inputMode={upgradeIdType === "ghana_card" ? "numeric" : undefined}
+                      onChange={(e) =>
+                        setUpgradeIdNumber(
+                          upgradeIdType === "ghana_card"
+                            ? formatGhanaCardInput(e.target.value)
+                            : e.target.value
+                        )
+                      }
                       placeholder={
                         CUSTOMER_ID_CARD_TYPE_OPTIONS.find((o) => o.value === upgradeIdType)
                           ?.placeholder ?? "Enter ID number"

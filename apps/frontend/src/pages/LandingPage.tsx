@@ -518,28 +518,35 @@ export function LandingPage() {
           </p>
         </div>
 
-        {/* Modern Live Workspace Preview Bento */}
-        <div className="landing-hero-panel landing-animate-in--panel" aria-hidden>
-          <div className="landing-mock-card landing-animate-in landing-animate-in--6">
-            <div className="landing-mock-card__top">
+        {/* Editorial Banking Photography + Live Telemetry */}
+        <div className="landing-hero-panel landing-animate-in--panel">
+          <figure className="landing-hero-photo-card landing-animate-in landing-animate-in--6">
+            <img
+              src="/images/landing/hero-banking.jpg"
+              alt="Banking advisors reviewing cooperative branch performance and financial reports together"
+              className="landing-hero-photo"
+              fetchPriority="high"
+            />
+            <div className="landing-hero-photo-scrim" aria-hidden />
+            <div className="landing-hero-photo-top">
+              <span className="landing-hero-live-pill">
+                <span className="landing-hero-live-dot" aria-hidden />
+                Vault Balanced · 100% Call-over Verified
+              </span>
+            </div>
+            <figcaption className="landing-hero-photo-caption">
               <div>
-                <p className="landing-mock-label">Unified Teller Counter &amp; EOD</p>
-                <p className="landing-mock-value">100% Call-over Verified</p>
+                <p className="landing-hero-photo-kicker">Unified Teller Counter &amp; EOD</p>
+                <p className="landing-hero-photo-title">
+                  Till float, slip call-over &amp; instant owner oversight
+                </p>
               </div>
-              <span className="landing-mock-pill landing-mock-pill--success">Vault Balanced</span>
-            </div>
-            <div className="landing-mock-bars">
-              <span className="landing-mock-bar" style={{ height: "48%" }} />
-              <span className="landing-mock-bar" style={{ height: "74%" }} />
-              <span className="landing-mock-bar" style={{ height: "62%" }} />
-              <span className="landing-mock-bar" style={{ height: "92%" }} />
-              <span className="landing-mock-bar" style={{ height: "70%" }} />
-              <span className="landing-mock-bar" style={{ height: "86%" }} />
-            </div>
-            <p className="landing-mock-meta">
-              Till float · Slip checklist · Expected drawer reconciliation
-            </p>
-          </div>
+              <div className="landing-hero-photo-pills">
+                <span>SHA-256 Audit</span>
+                <span>Paystack Verified</span>
+              </div>
+            </figcaption>
+          </figure>
 
           <div className="landing-mock-card landing-mock-card--small landing-mock-card--accent landing-animate-in landing-animate-in--7">
             <p className="landing-mock-label">Owner Security SMS</p>
@@ -548,35 +555,9 @@ export function LandingPage() {
           </div>
 
           <div className="landing-mock-card landing-mock-card--small landing-animate-in landing-animate-in--8">
-            <p className="landing-mock-label">Paystack Agency Lookup</p>
-            <p className="landing-mock-value">Auto-Verified</p>
-            <p className="landing-mock-meta">Partner bank lookup &amp; depositor fill</p>
-          </div>
-
-          <div className="landing-mock-card landing-mock-card--small landing-animate-in landing-animate-in--8">
-            <p className="landing-mock-label">Loans &amp; Investments</p>
-            <p className="landing-mock-value">Full Lifecycle</p>
-            <p className="landing-mock-meta">Solidarity credit · T-bills · PDF CIF</p>
-          </div>
-
-          <div className="landing-mock-card landing-mock-card--small landing-animate-in landing-animate-in--8">
-            <p className="landing-mock-label">Field Oversight</p>
+            <p className="landing-mock-label">Paystack &amp; Field Oversight</p>
             <p className="landing-mock-value">Zero Drift</p>
-            <p className="landing-mock-meta">Weekly/monthly mobilizer audits</p>
-          </div>
-
-          <div className="landing-mock-card landing-mock-card--wide landing-animate-in landing-animate-in--8">
-            <div className="landing-mock-row">
-              <span className="landing-mock-pill landing-mock-pill--success">
-                SHA-256 Audit Chain
-              </span>
-              <span className="landing-mock-pill">System Locks</span>
-              <span className="landing-mock-pill landing-mock-pill--warn">High-Risk Filter</span>
-              <span className="landing-mock-pill">Nightly Backups</span>
-            </div>
-            <p className="landing-mock-caption">
-              Actor name &amp; email · Resolved branch · Normalized client IP
-            </p>
+            <p className="landing-mock-meta">Bank lookup · Solidarity credit · Weekly audits</p>
           </div>
         </div>
       </section>
@@ -651,6 +632,18 @@ export function LandingPage() {
             </button>
           </RevealOnScroll>
           <div className="landing-loans-flow">
+            <RevealOnScroll as="figure" className="landing-spotlight-media">
+              <img
+                src="/images/landing/teller-desk.jpg"
+                alt="Branch operations specialist reviewing daily ledger charts and teller reconciliation"
+                className="landing-spotlight-media__img landing-spotlight-media__img--top"
+                loading="lazy"
+              />
+              <figcaption className="landing-spotlight-media__cap">
+                <span className="landing-spotlight-media__badge">Branch Desk &amp; EOD</span>
+                <span>Supervised till float, Paystack lookup &amp; daily drawer close</span>
+              </figcaption>
+            </RevealOnScroll>
             {tellerWorkflowSteps.map((item, index) => (
               <RevealOnScroll
                 key={item.title}
@@ -697,14 +690,28 @@ export function LandingPage() {
 
       {/* Agency Banking Desks */}
       <section className="landing-section" id="banking">
-        <RevealOnScroll className="landing-section-head">
-          <p className="landing-eyebrow">Role-based workspaces</p>
-          <h2>Purpose-built desks for every department</h2>
-          <p className="muted landing-section-sub">
-            Clean, collapsible navigation keeps each role focused—from unified counter posting and
-            CS approvals to accountant trial balances, SHA-256 auditor queues, and HR payroll.
-          </p>
-        </RevealOnScroll>
+        <div className="landing-split-header">
+          <RevealOnScroll className="landing-section-head">
+            <p className="landing-eyebrow">Role-based workspaces</p>
+            <h2>Purpose-built desks for every department</h2>
+            <p className="muted landing-section-sub">
+              Clean, collapsible navigation keeps each role focused—from unified counter posting and
+              CS approvals to accountant trial balances, SHA-256 auditor queues, and HR payroll.
+            </p>
+          </RevealOnScroll>
+          <RevealOnScroll as="figure" className="landing-spotlight-media landing-split-header__media" delay={80}>
+            <img
+              src="/images/landing/advisory-meeting.jpg"
+              alt="Financial advisor consulting with a cooperative member across an office desk"
+              className="landing-spotlight-media__img landing-spotlight-media__img--mid"
+              loading="lazy"
+            />
+            <figcaption className="landing-spotlight-media__cap">
+              <span className="landing-spotlight-media__badge">Front &amp; Back Office</span>
+              <span>Coordinated customer service, approvals &amp; branch accounting</span>
+            </figcaption>
+          </RevealOnScroll>
+        </div>
         <div className="landing-feature-grid">
           {bankingDesks.map((desk, index) => (
             <RevealOnScroll
@@ -789,6 +796,18 @@ export function LandingPage() {
             </button>
           </RevealOnScroll>
           <div className="landing-loans-flow">
+            <RevealOnScroll as="figure" className="landing-spotlight-media">
+              <img
+                src="/images/landing/loans-group.jpg"
+                alt="Credit officer reviewing solidarity group loan applications with cooperative members"
+                className="landing-spotlight-media__img landing-spotlight-media__img--top"
+                loading="lazy"
+              />
+              <figcaption className="landing-spotlight-media__cap">
+                <span className="landing-spotlight-media__badge">Solidarity Credit</span>
+                <span>Group onboarding, guarantor review &amp; repayment schedules</span>
+              </figcaption>
+            </RevealOnScroll>
             {loanSpotlight.map((item, index) => (
               <RevealOnScroll
                 key={item.title}
@@ -841,6 +860,18 @@ export function LandingPage() {
             </button>
           </RevealOnScroll>
           <div className="landing-loans-flow">
+            <RevealOnScroll as="figure" className="landing-spotlight-media">
+              <img
+                src="/images/landing/investments-growth.png"
+                alt="Growing stacks of coins and a savings jar with green shoots representing compounding investments"
+                className="landing-spotlight-media__img landing-spotlight-media__img--center"
+                loading="lazy"
+              />
+              <figcaption className="landing-spotlight-media__cap">
+                <span className="landing-spotlight-media__badge">Compounding Wealth</span>
+                <span>Fixed deposits, T-bills, maturity tracking &amp; printable CIFs</span>
+              </figcaption>
+            </RevealOnScroll>
             {investmentSpotlight.map((item, index) => (
               <RevealOnScroll
                 key={item.title}
@@ -957,16 +988,30 @@ export function LandingPage() {
 
       {/* Final CTA Band */}
       <RevealOnScroll as="section" className="landing-section landing-cta-band">
-        <div>
+        <div className="landing-cta-band__copy">
+          <p className="landing-eyebrow">Grow with discipline</p>
           <h2>Start with savings. Scale with bank-grade cash controls.</h2>
           <p className="muted">
             Sign in with credentials from your administrator, or contact us to onboard and migrate
             your cooperative onto aabanker.
           </p>
+          <div className="landing-cta-band__actions">
+            <Link to="/login" className="button landing-cta-primary">
+              {session?.accessToken && user ? "Open dashboard" : "Sign in"}
+            </Link>
+            <a href="#contact" className="button secondary">
+              Talk to our team
+            </a>
+          </div>
         </div>
-        <Link to="/login" className="button landing-cta-primary">
-          {session?.accessToken && user ? "Open dashboard" : "Sign in"}
-        </Link>
+        <figure className="landing-cta-band__media">
+          <img
+            src="/images/landing/savings-scale.png"
+            alt="Hand adding coins to growing stacks with a flourishing tree symbolizing steady savings growth"
+            className="landing-cta-band__img"
+            loading="lazy"
+          />
+        </figure>
       </RevealOnScroll>
 
       <footer className="landing-footer">

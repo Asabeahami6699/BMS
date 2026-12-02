@@ -8,6 +8,7 @@ import {
   CUSTOMER_ID_CARD_TYPE_OPTIONS,
   defaultRegistrationFormSetup,
   formatAccountAmount,
+  formatGhanaCardInput,
   formatGhs,
   formatIdCardTypeLabel,
   registrationFormIssue,
@@ -1236,7 +1237,13 @@ export function RegistrationModal({
               <span>ID card type</span>
               <select
                 value={form.idCardType}
-                onChange={(e) => updateField("idCardType", e.target.value as CustomerIdCardType)}
+                onChange={(e) => {
+                  const nextType = e.target.value as CustomerIdCardType;
+                  updateField("idCardType", nextType);
+                  if (nextType === "ghana_card" && form.idCardNumber) {
+                    updateField("idCardNumber", formatGhanaCardInput(form.idCardNumber));
+                  }
+                }}
               >
                 {CUSTOMER_ID_CARD_TYPE_OPTIONS.filter(
                   (opt) => !opt.isSimplifiedKyc || formSetup.simplifiedKyc.enabled
@@ -1255,7 +1262,15 @@ export function RegistrationModal({
                 </span>
                 <input
                   value={form.idCardNumber}
-                  onChange={(e) => updateField("idCardNumber", e.target.value)}
+                  inputMode={form.idCardType === "ghana_card" ? "numeric" : undefined}
+                  onChange={(e) =>
+                    updateField(
+                      "idCardNumber",
+                      form.idCardType === "ghana_card"
+                        ? formatGhanaCardInput(e.target.value)
+                        : e.target.value
+                    )
+                  }
                   placeholder={
                     CUSTOMER_ID_CARD_TYPE_OPTIONS.find((o) => o.value === form.idCardType)
                       ?.placeholder ?? "Enter ID number"
@@ -1384,7 +1399,10 @@ export function RegistrationModal({
                   </span>
                   <input
                     value={form.introducerGhanaCard}
-                    onChange={(e) => updateField("introducerGhanaCard", e.target.value)}
+                    inputMode="numeric"
+                    onChange={(e) =>
+                      updateField("introducerGhanaCard", formatGhanaCardInput(e.target.value))
+                    }
                     placeholder="e.g. GHA-123456789-0"
                     required
                   />

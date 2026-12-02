@@ -1,5 +1,6 @@
 import {
   CUSTOMER_ID_CARD_TYPE_OPTIONS,
+  formatGhanaCardInput,
   validateCustomerPhoneNumber,
   type CustomerIdCardType,
   type UpdateCustomerDetailsInput
@@ -397,7 +398,13 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
               <span>ID card type</span>
               <select
                 value={form.idCardType}
-                onChange={(e) => updateField("idCardType", e.target.value as CustomerIdCardType)}
+                onChange={(e) => {
+                  const nextType = e.target.value as CustomerIdCardType;
+                  updateField("idCardType", nextType);
+                  if (nextType === "ghana_card" && form.idCardNumber) {
+                    updateField("idCardNumber", formatGhanaCardInput(form.idCardNumber));
+                  }
+                }}
               >
                 {CUSTOMER_ID_CARD_TYPE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -412,7 +419,19 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
                 <span>ID card number</span>
                 <input
                   value={form.idCardNumber}
-                  onChange={(e) => updateField("idCardNumber", e.target.value)}
+                  inputMode={form.idCardType === "ghana_card" ? "numeric" : undefined}
+                  placeholder={
+                    CUSTOMER_ID_CARD_TYPE_OPTIONS.find((o) => o.value === form.idCardType)
+                      ?.placeholder ?? "Enter ID number"
+                  }
+                  onChange={(e) =>
+                    updateField(
+                      "idCardNumber",
+                      form.idCardType === "ghana_card"
+                        ? formatGhanaCardInput(e.target.value)
+                        : e.target.value
+                    )
+                  }
                 />
               </label>
             ) : null}

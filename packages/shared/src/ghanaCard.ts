@@ -12,6 +12,21 @@ export function formatGhanaCardInput(raw: string): string {
   return `GHA-${digits.slice(0, 9)}-${digits.slice(9)}`;
 }
 
+/**
+ * Formats Ghana Card entries (`GHA-XXXXXXXXX-X`) as the user types digits or a `GHA` prefix,
+ * while still allowing alternative ID numbers (e.g. passports starting with other letters).
+ */
+export function formatGhanaCardOrIdInput(raw: string): string {
+  const trimmed = raw.trimStart();
+  if (!trimmed) {
+    return "";
+  }
+  if (/^(?:\d|gha(?:-|\s|\d|$))/i.test(trimmed)) {
+    return formatGhanaCardInput(trimmed);
+  }
+  return raw;
+}
+
 export function normalizeGhanaCardNumber(raw: string): string | null {
   const trimmed = raw.trim().toUpperCase();
   if (!trimmed) {
