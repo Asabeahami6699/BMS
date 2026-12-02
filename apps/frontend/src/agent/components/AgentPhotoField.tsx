@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { CameraCaptureModal } from "../../components/CameraCaptureModal";
+import { ImageCropModal } from "../../components/ImageCropModal";
 import { useToast } from "../../components/Toast";
 import { compressImageDataUrl, isDataUrlWithinLimit } from "../../lib/imageCompress";
 
@@ -41,6 +42,14 @@ export function AgentPhotoField({
 }: Props) {
   const { showToast } = useToast();
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [cropDraft, setCropDraft] = useState<{
+    src: string;
+    name: string;
+    fromExisting: boolean;
+  } | null>(null);
+  const originalSourceRef = useRef<{ src: string; name: string; committedUrl?: string } | null>(
+    null
+  );
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement>(null);
 
@@ -77,23 +86,39 @@ export function AgentPhotoField({
     }
     const reader = new FileReader();
     reader.onload = () => {
-      void (async () => {
-        if (typeof reader.result !== "string") {
-          return;
-        }
-        try {
-          const compressed = await compressImageDataUrl(reader.result);
-          if (!isDataUrlWithinLimit(compressed)) {
-            showToast("Could not compress image enough. Try another photo.", "error");
-            return;
-          }
-          onPhotoChange(compressed, file.name);
-        } catch {
-          showToast("Could not process image.", "error");
-        }
-      })();
+      if (typeof reader.result !== "string") {
+        return;
+      }
+      originalSourceRef.current = { src: reader.result, name: file.name };
+      setCropDraft({ src: reader.result, name: file.name, fromExisting: false });
     };
     reader.readAsDataURL(file);
+  }
+
+  async function commitFullUnedited(src: string, name: string) {
+    try {
+      const compressed = await compressImageDataUrl(src);
+      if (!isDataUrlWithinLimit(compressed)) {
+        showToast("Could not compress image enough. Try cropping or another photo.", "error");
+        return;
+      }
+      if (originalSourceRef.current) {
+        originalSourceRef.current.committedUrl = compressed;
+      }
+      onPhotoChange(compressed, name);
+      setCropDraft(null);
+    } catch {
+      showToast("Could not process image.", "error");
+    }
+  }
+
+  function openReCrop() {
+    if (!photoUrl) return;
+    const saved = originalSourceRef.current;
+    const matchesCurrent = saved && saved.committedUrl === photoUrl;
+    const baseSrc = matchesCurrent ? saved.src : photoUrl;
+    const baseName = matchesCurrent ? saved.name : photoName ?? "cropped-photo.jpg";
+    setCropDraft({ src: baseSrc, name: baseName, fromExisting: true });
   }
 
   return (
@@ -158,13 +183,21 @@ export function AgentPhotoField({
             <span className="muted agent-photo-preview__name" title={photoName ?? "Photo attached"}>
               {photoName ?? "Photo attached"}
             </span>
-            <button
-              type="button"
-              className="button-link button-link--danger"
-              onClick={() => onPhotoChange(undefined)}
-            >
-              Remove
-            </button>
+            <div className="agent-photo-preview-meta__actions">
+              <button type="button" className="button-link" onClick={openReCrop}>
+                Crop
+              </button>
+              <button
+                type="button"
+                className="button-link button-link--danger"
+                onClick={() => {
+                  originalSourceRef.current = null;
+                  onPhotoChange(undefined);
+                }}
+              >
+                Remove
+              </button>
+            </div>
           </div>
         </div>
       ) : (
@@ -235,10 +268,35 @@ export function AgentPhotoField({
       <CameraCaptureModal
         open={cameraOpen}
         onClose={() => setCameraOpen(false)}
-        onCapture={(dataUrl, name) => onPhotoChange(dataUrl, name)}
+        onCapture={(dataUrl, name) => {
+          originalSourceRef.current = { src: dataUrl, name };
+          setCropDraft({ src: dataUrl, name, fromExisting: false });
+        }}
         guide={captureGuide}
         initialFacingMode={resolvedFacing}
         onFallbackNativeCamera={() => nativeCameraInputRef.current?.click()}
+      />
+      <ImageCropModal
+        open={cropDraft !== null}
+        imageSrc={cropDraft?.src ?? null}
+        fileName={cropDraft?.name}
+        kind={resolvedKind}
+        allowSkip={cropDraft !== null && !cropDraft.fromExisting}
+        onCancel={() => setCropDraft(null)}
+        onApply={(croppedDataUrl, name) => {
+          if (originalSourceRef.current) {
+            originalSourceRef.current.committedUrl = croppedDataUrl;
+          }
+          onPhotoChange(croppedDataUrl, name);
+          setCropDraft(null);
+        }}
+        onUseFull={
+          cropDraft
+            ? () => {
+                void commitFullUnedited(cropDraft.src, cropDraft.name);
+              }
+            : undefined
+        }
       />
       <input
         ref={nativeCameraInputRef}
