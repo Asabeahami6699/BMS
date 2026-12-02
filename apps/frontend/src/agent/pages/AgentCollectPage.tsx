@@ -421,15 +421,20 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
             notCollected.map((customer) => {
               const sameDayCredit = sameDayCreditsByCustomer[customer.id];
-              const creditKind = sameDayCredit?.entries[0]?.source;
+              // Only show the "Already credited" card banner for credits on THIS customer's own account.
+              // Cross-account phone/ID matches are checked inside CollectionModal only if the same amount is entered.
+              const directEntries = (sameDayCredit?.entries ?? []).filter(
+                (entry) => entry.source !== "cross_account"
+              );
+              const directTotal =
+                Math.round(directEntries.reduce((sum, entry) => sum + entry.amount, 0) * 100) / 100;
+              const creditKind = directEntries[0]?.source;
               const creditKindLabel =
                 creditKind === "initial_deposit"
                   ? "Initial deposit"
                   : creditKind === "counter_deposit"
                     ? "Counter deposit"
-                    : creditKind === "cross_account"
-                      ? "Other account today"
-                      : "Earlier batch";
+                    : "Earlier batch";
               return (
                 <button
                   type="button"
@@ -441,7 +446,7 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
                     <strong>{customer.fullName}</strong>
                     <span className="agent-collect-cta-pill">Collect</span>
                   </div>
-                  {sameDayCredit ? (
+                  {directEntries.length > 0 && directTotal > 0 ? (
                     <div
                       role="status"
                       style={{
@@ -456,7 +461,7 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
                         textAlign: "left"
                       }}
                     >
-                      Already credited GHS {formatAccountAmount(sameDayCredit.totalAmount)} today (
+                      Already credited GHS {formatAccountAmount(directTotal)} today (
                       {creditKindLabel}) — do not re-enter
                     </div>
                   ) : null}

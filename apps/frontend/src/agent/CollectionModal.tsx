@@ -30,11 +30,26 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
 
   const alreadyPostedTodayAmount = customer ? (postedCustomerTotalsToday[customer.id] ?? 0) : 0;
   const sameDayCreditSummary = customer ? sameDayCreditsByCustomer[customer.id] : undefined;
-  const sameDayAlreadyCreditedTotal = Math.max(
-    alreadyPostedTodayAmount,
-    sameDayCreditSummary?.totalAmount ?? 0
+  const directCreditEntries = (sameDayCreditSummary?.entries ?? []).filter(
+    (entry) => entry.source !== "cross_account"
   );
-  const needsDuplicateConfirm = sameDayAlreadyCreditedTotal > 0;
+  const directCreditTotal =
+    Math.round(directCreditEntries.reduce((sum, entry) => sum + entry.amount, 0) * 100) / 100;
+  const directAlreadyCreditedTotal = Math.max(alreadyPostedTodayAmount, directCreditTotal);
+
+  const parsedEnteredAmount = Number(amountText);
+  const matchingCrossEntries =
+    Number.isFinite(parsedEnteredAmount) && parsedEnteredAmount > 0
+      ? (sameDayCreditSummary?.entries ?? []).filter(
+          (entry) =>
+            entry.source === "cross_account" &&
+            Math.abs(entry.amount - parsedEnteredAmount) < 0.005
+        )
+      : [];
+
+  const hasDirectSameDayCredit = directAlreadyCreditedTotal > 0;
+  const hasMatchingCrossCredit = !hasDirectSameDayCredit && matchingCrossEntries.length > 0;
+  const needsDuplicateConfirm = hasDirectSameDayCredit || hasMatchingCrossCredit;
 
   useEffect(() => {
     if (!open) {
@@ -137,26 +152,24 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
       }
     >
       <form id="agent-collection-form" className="stack-form agent-form" onSubmit={handleSubmit}>
-        {needsDuplicateConfirm ? (
+        {hasDirectSameDayCredit ? (
           <div className="callover-danger-form" role="alert">
             <p className="callover-danger-form__note" style={{ margin: "0 0 0.5rem" }}>
               <strong>
-                Already credited GHS {formatAccountAmount(sameDayAlreadyCreditedTotal)} today
+                Already credited GHS {formatAccountAmount(directAlreadyCreditedTotal)} today
               </strong>{" "}
               for {customer?.fullName}.{" "}
-              {sameDayCreditSummary && sameDayCreditSummary.entries.length > 0 ? (
+              {directCreditEntries.length > 0 ? (
                 <>
-                  Existing deposit{sameDayCreditSummary.entries.length === 1 ? "" : "s"} today:{" "}
-                  {sameDayCreditSummary.entries
+                  Existing deposit{directCreditEntries.length === 1 ? "" : "s"} today:{" "}
+                  {directCreditEntries
                     .map((entry) => {
                       const kind =
                         entry.source === "initial_deposit"
                           ? "Savings initial deposit (already credited on approval)"
                           : entry.source === "counter_deposit"
                             ? "Office / counter deposit"
-                            : entry.source === "cross_account"
-                              ? `Another account (${entry.customerName ?? ""}${entry.accountNumber ? ` · ${entry.accountNumber}` : ""})`
-                              : "Earlier posted batch";
+                            : "Earlier posted batch";
                       return `GHS ${formatAccountAmount(entry.amount)} — ${kind}`;
                     })
                     .join("; ")}
@@ -175,6 +188,29 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
                 onChange={(e) => setConfirmSecondPayment(e.target.checked)}
               />
               <span>Confirm this is a separate new physical payment from the customer</span>
+            </label>
+          </div>
+        ) : hasMatchingCrossCredit ? (
+          <div className="callover-danger-form" role="alert">
+            <p className="callover-danger-form__note" style={{ margin: "0 0 0.5rem" }}>
+              <strong>Same-amount deposit already credited on a linked account today:</strong>{" "}
+              {matchingCrossEntries
+                .map(
+                  (entry) =>
+                    `GHS ${formatAccountAmount(entry.amount)} on ${entry.customerName || "another account"}${entry.accountNumber ? ` (${entry.accountNumber})` : ""}`
+                )
+                .join("; ")}
+              {" "}sharing this customer&apos;s phone number or Ghana Card. Only proceed if{" "}
+              <strong>{customer?.fullName}</strong> handed you separate physical cash for this
+              account.
+            </p>
+            <label className="callover-batch-card__diff-confirm">
+              <input
+                type="checkbox"
+                checked={confirmSecondPayment}
+                onChange={(e) => setConfirmSecondPayment(e.target.checked)}
+              />
+              <span>Confirm this is a separate physical payment for {customer?.fullName}</span>
             </label>
           </div>
         ) : null}
