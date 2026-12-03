@@ -11,7 +11,6 @@ import {
 import {
   getCustomerById,
   listCustomers,
-  normalizeGhanaCardForMatch,
   normalizePhoneForMatch,
   updateCustomerSavingsLockInMemory
 } from "./customerService.js";
@@ -156,7 +155,7 @@ export type SameDayDuplicateMatch = {
   existingAmount: number;
   exactAmountMatch: boolean;
   source: "posted_batch" | "counter_or_initial_deposit" | "same_batch";
-  matchType?: "same_account" | "same_phone" | "same_id_card";
+  matchType?: "same_account" | "same_phone";
   matchedCustomerName?: string;
   matchedAccountNumber?: string;
   requiresWrittenReason?: boolean;
@@ -984,7 +983,6 @@ type CustomerIdentityLite = {
   accountNumber?: string;
   phone?: string;
   phoneNorm: string;
-  idCardNorm: string;
 };
 
 function classifyCreditSource(notes: string | undefined): "posted_batch" | "initial_deposit" | "counter_deposit" {
@@ -1086,7 +1084,7 @@ async function loadCustomerIdentities(
   if (supabase) {
     const { data, error } = await supabase
       .from("customers")
-      .select("id, full_name, account_number, phone, id_card_number")
+      .select("id, full_name, account_number, phone")
       .eq("tenant_id", tenantId)
       .in("id", uniqueIds);
     if (!error && data) {
@@ -1098,10 +1096,7 @@ async function loadCustomerIdentities(
           fullName: String(r.full_name ?? id),
           accountNumber: r.account_number ? String(r.account_number) : undefined,
           phone: r.phone != null ? String(r.phone) : undefined,
-          phoneNorm: normalizePhoneForMatch(r.phone != null ? String(r.phone) : ""),
-          idCardNorm: normalizeGhanaCardForMatch(
-            r.id_card_number != null ? String(r.id_card_number) : ""
-          )
+          phoneNorm: normalizePhoneForMatch(r.phone != null ? String(r.phone) : "")
         });
       }
       return map;
@@ -1116,8 +1111,7 @@ async function loadCustomerIdentities(
           fullName: cust.fullName,
           accountNumber: cust.accountNumber,
           phone: cust.phone,
-          phoneNorm: normalizePhoneForMatch(cust.phone),
-          idCardNorm: normalizeGhanaCardForMatch(cust.idCardNumber)
+          phoneNorm: normalizePhoneForMatch(cust.phone)
         });
       }
     })
@@ -1152,7 +1146,7 @@ export async function enrichTodayCollectionItems(
 
 /**
  * Loads all same-day credits (initial deposits, counter deposits, earlier posted batches,
- * and cross-account deposits sharing the same phone or normalized Ghana Card) for a
+ * and cross-account deposits sharing the same phone number) for a
  * field agent's assigned customers so the mobilizer app can warn before adding a duplicate.
  */
 async function loadAgentSameDayCustomerCredits(
@@ -1170,7 +1164,7 @@ async function loadAgentSameDayCustomerCredits(
   if (supabase) {
     const { data } = await supabase
       .from("customers")
-      .select("id, full_name, account_number, phone, id_card_number")
+      .select("id, full_name, account_number, phone")
       .eq("tenant_id", tenantId)
       .eq("assigned_field_agent_id", fieldAgentId)
       .eq("status", "active");
@@ -1178,8 +1172,7 @@ async function loadAgentSameDayCustomerCredits(
       id: String(r.id),
       fullName: String(r.full_name ?? r.id),
       accountNumber: r.account_number ? String(r.account_number) : undefined,
-      phoneNorm: normalizePhoneForMatch(r.phone != null ? String(r.phone) : ""),
-      idCardNorm: normalizeGhanaCardForMatch(r.id_card_number != null ? String(r.id_card_number) : "")
+      phoneNorm: normalizePhoneForMatch(r.phone != null ? String(r.phone) : "")
     }));
   } else {
     const all = await listCustomers(tenantId, { agentId: fieldAgentId, status: "active", light: true });
@@ -1187,8 +1180,7 @@ async function loadAgentSameDayCustomerCredits(
       id: c.id,
       fullName: c.fullName,
       accountNumber: c.accountNumber,
-      phoneNorm: normalizePhoneForMatch(c.phone),
-      idCardNorm: normalizeGhanaCardForMatch(c.idCardNumber)
+      phoneNorm: normalizePhoneForMatch(c.phone)
     }));
   }
 
@@ -1203,7 +1195,6 @@ async function loadAgentSameDayCustomerCredits(
 
   const creditsByCustomerId = new Map<string, ExistingDayCredit[]>();
   const creditsByPhone = new Map<string, Array<{ credit: ExistingDayCredit; cust: CustomerIdentityLite }>>();
-  const creditsByIdCard = new Map<string, Array<{ credit: ExistingDayCredit; cust: CustomerIdentityLite }>>();
 
   for (const credit of dayCredits) {
     const list = creditsByCustomerId.get(credit.customerId) ?? [];
@@ -1215,11 +1206,6 @@ async function loadAgentSameDayCustomerCredits(
       const pList = creditsByPhone.get(cust.phoneNorm) ?? [];
       pList.push({ credit, cust });
       creditsByPhone.set(cust.phoneNorm, pList);
-    }
-    if (cust?.idCardNorm) {
-      const iList = creditsByIdCard.get(cust.idCardNorm) ?? [];
-      iList.push({ credit, cust });
-      creditsByIdCard.set(cust.idCardNorm, iList);
     }
   }
 
@@ -1240,10 +1226,7 @@ async function loadAgentSameDayCustomerCredits(
       });
     }
 
-    const crossMatches = [
-      ...(agentCust.phoneNorm ? creditsByPhone.get(agentCust.phoneNorm) ?? [] : []),
-      ...(agentCust.idCardNorm ? creditsByIdCard.get(agentCust.idCardNorm) ?? [] : [])
-    ];
+    const crossMatches = agentCust.phoneNorm ? creditsByPhone.get(agentCust.phoneNorm) ?? [] : [];
     for (const { credit, cust } of crossMatches) {
       if (credit.customerId === agentCust.id || seenTxIds.has(credit.id)) {
         continue;
@@ -1411,7 +1394,7 @@ async function markAgentInitialDepositsSettled(
 /**
  * Safeguard against duplicate same-day collections:
  * - Same customer already credited today (posted Batch #1, Savings initial deposit, or counter deposit)
- * - Another account sharing the SAME normalized phone OR normalized Ghana Card credited today
+ * - Another account sharing the SAME normalized phone number credited today
  * - Duplicate line for the same customer within this batch
  */
 export async function detectSameDayDuplicateLines(
@@ -1438,7 +1421,6 @@ export async function detectSameDayDuplicateLines(
 
   const existingByCustomer = new Map<string, ExistingDayCredit[]>();
   const existingByPhone = new Map<string, ExistingDayCredit[]>();
-  const existingByIdCard = new Map<string, ExistingDayCredit[]>();
 
   for (const credit of allDayCredits) {
     const list = existingByCustomer.get(credit.customerId) ?? [];
@@ -1451,11 +1433,6 @@ export async function detectSameDayDuplicateLines(
       pList.push(credit);
       existingByPhone.set(cust.phoneNorm, pList);
     }
-    if (cust?.idCardNorm) {
-      const iList = existingByIdCard.get(cust.idCardNorm) ?? [];
-      iList.push(credit);
-      existingByIdCard.set(cust.idCardNorm, iList);
-    }
   }
 
   const matches: SameDayDuplicateMatch[] = [];
@@ -1465,8 +1442,7 @@ export async function detectSameDayDuplicateLines(
     const cust = identityMap.get(line.customerId) ?? {
       id: line.customerId,
       fullName: line.customerId,
-      phoneNorm: "",
-      idCardNorm: ""
+      phoneNorm: ""
     };
     const sameAccountList = existingByCustomer.get(line.customerId) ?? [];
 
@@ -1495,16 +1471,10 @@ export async function detectSameDayDuplicateLines(
         existingCreatedAt: ref.createdAt
       });
     } else {
-      // Cross-account check by normalized Ghana Card or phone (catches duplicate accounts opened same day)
-      const idMatches = (cust.idCardNorm ? existingByIdCard.get(cust.idCardNorm) ?? [] : []).filter(
+      // Cross-account check by normalized phone number only
+      const crossList = (cust.phoneNorm ? existingByPhone.get(cust.phoneNorm) ?? [] : []).filter(
         (c) => c.customerId !== line.customerId
       );
-      const phoneMatches = (cust.phoneNorm ? existingByPhone.get(cust.phoneNorm) ?? [] : []).filter(
-        (c) => c.customerId !== line.customerId
-      );
-      const crossList = idMatches.length > 0 ? idMatches : phoneMatches;
-      const crossMatchType: "same_id_card" | "same_phone" =
-        idMatches.length > 0 ? "same_id_card" : "same_phone";
 
       if (crossList.length > 0) {
         const exactSingle = crossList.find((item) => Math.abs(item.amount - line.amount) < 0.005);
@@ -1526,7 +1496,7 @@ export async function detectSameDayDuplicateLines(
           existingAmount,
           exactAmountMatch: exactMatch,
           source: isPostedBatch ? "posted_batch" : "counter_or_initial_deposit",
-          matchType: crossMatchType,
+          matchType: "same_phone",
           matchedCustomerName: refCust?.fullName,
           matchedAccountNumber: refCust?.accountNumber,
           requiresWrittenReason: exactMatch,

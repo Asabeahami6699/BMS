@@ -438,7 +438,7 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
             notCollected.map((customer) => {
               const sameDayCredit = sameDayCreditsByCustomer[customer.id];
               // Only show the "Already credited" card banner for credits on THIS customer's own account.
-              // Cross-account phone/ID matches are checked inside CollectionModal only if the same amount is entered.
+              // Cross-account phone matches are checked inside CollectionModal only if the same amount is entered.
               const directEntries = (sameDayCredit?.entries ?? []).filter(
                 (entry) => entry.source !== "cross_account"
               );

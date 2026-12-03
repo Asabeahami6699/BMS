@@ -166,7 +166,7 @@ describe("call-over & duplicate safeguards (Option B custody, cross-account dupe
     expect(updatedRegina?.initialDepositSettledBatchId).toBe(pending.id);
   });
 
-  it("warns on recent duplicate customer registration and catches cross-account Ghana Card/phone duplicates with mandatory written reason", async () => {
+  it("warns on recent duplicate customer registration and catches cross-account phone duplicates (not Ghana Card) with mandatory written reason", async () => {
     const tenantId = `tenant-xdup-${Date.now()}`;
 
     // 1. Register David as Savings with GHS 4,000 initial deposit and ID "720242421-0"
@@ -266,7 +266,7 @@ describe("call-over & duplicate safeguards (Option B custody, cross-account dupe
     const batch = pendingRes.body[0];
     expect(batch.hasSameDayDuplicates).toBe(true);
     expect(batch.sameDayDuplicates).toHaveLength(1);
-    expect(batch.sameDayDuplicates[0].matchType).toBe("same_id_card");
+    expect(batch.sameDayDuplicates[0].matchType).toBe("same_phone");
     expect(batch.sameDayDuplicates[0].exactAmountMatch).toBe(true);
     expect(batch.sameDayDuplicates[0].requiresWrittenReason).toBe(true);
 

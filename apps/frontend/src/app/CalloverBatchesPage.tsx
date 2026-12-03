@@ -1005,7 +1005,7 @@ export function CalloverBatchesPage({ role }: Props) {
                           <span>
                             <strong>{dup.customerName}</strong>
                             {dup.accountNumber ? ` (${dup.accountNumber})` : ""}
-                            {dup.matchType === "same_id_card" || dup.matchType === "same_phone" ? (
+                            {dup.matchType === "same_phone" ? (
                               <span
                                 style={{
                                   display: "inline-block",
@@ -1019,9 +1019,7 @@ export function CalloverBatchesPage({ role }: Props) {
                                   border: "1px solid color-mix(in srgb, var(--danger) 35%, transparent)"
                                 }}
                               >
-                                {dup.matchType === "same_id_card"
-                                  ? "Cross-account · Same Ghana Card"
-                                  : "Cross-account · Same Phone"}
+                                Cross-account · Same Phone
                               </span>
                             ) : null}
                           </span>

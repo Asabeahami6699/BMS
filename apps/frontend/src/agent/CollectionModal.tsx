@@ -200,7 +200,7 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
                     `GHS ${formatAccountAmount(entry.amount)} on ${entry.customerName || "another account"}${entry.accountNumber ? ` (${entry.accountNumber})` : ""}`
                 )
                 .join("; ")}
-              {" "}sharing this customer&apos;s phone number or Ghana Card. Only proceed if{" "}
+              {" "}sharing this customer&apos;s phone number. Only proceed if{" "}
               <strong>{customer?.fullName}</strong> handed you separate physical cash for this
               account.
             </p>

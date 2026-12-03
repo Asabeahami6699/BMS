@@ -1923,7 +1923,7 @@ export type SameDayDuplicateMatch = {
   existingAmount: number;
   exactAmountMatch: boolean;
   source: "posted_batch" | "counter_or_initial_deposit" | "same_batch";
-  matchType?: "same_account" | "same_phone" | "same_id_card";
+  matchType?: "same_account" | "same_phone";
   matchedCustomerName?: string;
   matchedAccountNumber?: string;
   requiresWrittenReason?: boolean;
