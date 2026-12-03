@@ -713,8 +713,14 @@ export async function createTransaction(
     throw new Error("Customer not found");
   }
 
+  const customerLabel = customer.accountNumber
+    ? `${customer.fullName} (${customer.accountNumber})`
+    : customer.fullName;
+
   if (customer.status !== "active") {
-    throw new Error("Customer is not active. Collections are only allowed for approved customers.");
+    throw new Error(
+      `${customerLabel} is not active (${customer.status}). Collections are only allowed for approved customers.`
+    );
   }
 
   if (!canRecordAtBranch(context, payload.transactionBranchId, customer.homeBranchId)) {
@@ -762,7 +768,7 @@ export async function createTransaction(
       const currentBalance = await computeCustomerBalance(context.tenantId, payload.customerId);
       if (currentBalance + payload.amount > cap) {
         throw new Error(
-          `Simplified KYC (Tier 1) balance cap of GHS ${formatAccountAmount(cap)} exceeded (current balance: GHS ${formatAccountAmount(currentBalance)}). Upgrade this customer to Full KYC with a valid ID document to remove the cap.`
+          `${customerLabel}: Simplified KYC (Tier 1) balance cap of GHS ${formatAccountAmount(cap)} exceeded (current balance: GHS ${formatAccountAmount(currentBalance)}, deposit: GHS ${formatAccountAmount(payload.amount)}). Upgrade this customer to Full KYC with a valid ID document to remove the cap.`
         );
       }
     }

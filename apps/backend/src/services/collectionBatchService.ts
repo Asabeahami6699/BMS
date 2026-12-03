@@ -18,6 +18,8 @@ import {
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { beginIdempotency } from "../middleware/idempotency.js";
 import { createTransaction, listTransactions } from "./transactionService.js";
+import { computeCustomerBalance } from "./ledgerService.js";
+import { getRegistrationFormSetup } from "./registrationFormService.js";
 import { createAgentNotification, notifyTenantStaff } from "./notificationService.js";
 import { openCashVarianceFromBatch } from "./cashVarianceService.js";
 import { listUsersByTenant } from "./authStore.js";
@@ -785,6 +787,29 @@ export async function addCollectionBatchLine(
     const dup = batch.lines.find((l) => l.clientLineId === payload.clientLineId);
     if (dup) {
       return toTodayCollections(batch, postedSummary);
+    }
+  }
+
+  // Enforce BoG Tier 1 Simplified KYC balance cap upfront so agents know immediately
+  // in the field instead of blocking end-of-day call-over batch posting.
+  if (customer.kycTier === "simplified") {
+    const formSetup = await getRegistrationFormSetup(context.tenantId);
+    const cap = formSetup.simplifiedKyc.maxBalanceGhs;
+    if (cap > 0) {
+      const currentBalance = await computeCustomerBalance(context.tenantId, customer.id);
+      const pendingInBatch = batch.lines
+        .filter((l) => l.customerId === customer.id && !l.transactionId)
+        .reduce((sum, l) => sum + l.amount, 0);
+      const projected = Math.round((currentBalance + pendingInBatch + payload.amount) * 100) / 100;
+      if (projected > cap) {
+        const remaining = Math.max(0, Math.round((cap - currentBalance - pendingInBatch) * 100) / 100);
+        const label = customer.accountNumber
+          ? `${customer.fullName} (${customer.accountNumber})`
+          : customer.fullName;
+        throw new Error(
+          `${label} has reached the Simplified KYC (Tier 1) balance cap of GHS ${formatAccountAmount(cap)} (current balance: GHS ${formatAccountAmount(currentBalance)}${pendingInBatch > 0 ? ` + GHS ${formatAccountAmount(pendingInBatch)} in today's batch` : ""}, remaining room: GHS ${formatAccountAmount(remaining)}). Upgrade this customer to Full KYC with a valid ID document before collecting more.`
+        );
+      }
     }
   }
 
@@ -2000,6 +2025,66 @@ async function postSingleBatchUnlocked(
   current.cashReceivedAt = new Date().toISOString();
   current.cashReceivedBy = context.userId;
 
+  // Pre-flight validation for ALL unposted lines BEFORE committing any transaction,
+  // so a single blocked customer (e.g. Tier 1 Simplified KYC cap or inactive account)
+  // never leaves the batch half-posted and always names the exact customer(s).
+  const unpostedLines = current.lines.filter((l) => !l.transactionId);
+  if (unpostedLines.length > 0) {
+    const formSetup = await getRegistrationFormSetup(context.tenantId);
+    const simplifiedCap = formSetup.simplifiedKyc.maxBalanceGhs;
+    const customerCache = new Map<string, Awaited<ReturnType<typeof getCustomerById>>>();
+    const pendingTotalByCustomer = new Map<string, number>();
+
+    for (const line of unpostedLines) {
+      if (!customerCache.has(line.customerId)) {
+        customerCache.set(line.customerId, await getCustomerById(context.tenantId, line.customerId));
+      }
+      pendingTotalByCustomer.set(
+        line.customerId,
+        Math.round(((pendingTotalByCustomer.get(line.customerId) ?? 0) + line.amount) * 100) / 100
+      );
+    }
+
+    const preflightIssues: string[] = [];
+    const checkedSimplified = new Set<string>();
+    for (const line of unpostedLines) {
+      const customer = customerCache.get(line.customerId);
+      if (!customer) {
+        preflightIssues.push(`Customer not found for line ${line.id}`);
+        continue;
+      }
+      const label = customer.accountNumber
+        ? `${customer.fullName} (${customer.accountNumber})`
+        : customer.fullName;
+      if (customer.status !== "active") {
+        preflightIssues.push(`${label} is ${customer.status} (must be active to post)`);
+        continue;
+      }
+      if (!customer.homeBranchId && !context.branchId) {
+        preflightIssues.push(`${label} has no home branch assigned`);
+        continue;
+      }
+      if (
+        customer.kycTier === "simplified" &&
+        simplifiedCap > 0 &&
+        !checkedSimplified.has(customer.id)
+      ) {
+        checkedSimplified.add(customer.id);
+        const currentBalance = await computeCustomerBalance(context.tenantId, customer.id);
+        const batchAdd = pendingTotalByCustomer.get(customer.id) ?? line.amount;
+        if (Math.round((currentBalance + batchAdd) * 100) / 100 > simplifiedCap) {
+          preflightIssues.push(
+            `${label} exceeds Simplified KYC (Tier 1) balance cap of GHS ${formatAccountAmount(simplifiedCap)} (current balance: GHS ${formatAccountAmount(currentBalance)} + batch deposit: GHS ${formatAccountAmount(batchAdd)}). Upgrade this customer to Full KYC or remove their line before posting`
+          );
+        }
+      }
+    }
+
+    if (preflightIssues.length > 0) {
+      throw new Error(preflightIssues.join("; "));
+    }
+  }
+
   for (const line of current.lines) {
     if (line.transactionId) {
       continue;
@@ -2008,9 +2093,12 @@ async function postSingleBatchUnlocked(
     if (!customer) {
       throw new Error(`Customer not found for line ${line.id}`);
     }
+    const customerLabel = customer.accountNumber
+      ? `${customer.fullName} (${customer.accountNumber})`
+      : customer.fullName;
     const branchId = customer.homeBranchId ?? context.branchId;
     if (!branchId) {
-      throw new Error(`No branch for customer ${customer.fullName}`);
+      throw new Error(`No branch for customer ${customerLabel}`);
     }
 
     const claim = await beginIdempotency(context.tenantId, `collection-line:${line.id}`);
@@ -2018,7 +2106,7 @@ async function postSingleBatchUnlocked(
     if (!claim.owned) {
       const replay = claim.body as { id?: string; error?: string } | null;
       if (claim.statusCode >= 300 || !replay?.id) {
-        throw new Error(replay?.error || "This collection line is already being posted");
+        throw new Error(replay?.error || `Line for ${customerLabel} is already being posted`);
       }
       transactionId = replay.id;
     } else {
@@ -2046,7 +2134,11 @@ async function postSingleBatchUnlocked(
         transactionId = tx.id;
       } catch (error) {
         claim.abort();
-        throw error;
+        const msg = error instanceof Error ? error.message : String(error);
+        if (msg.includes(customer.fullName)) {
+          throw error;
+        }
+        throw new Error(`${customerLabel}: ${msg}`);
       }
     }
 
