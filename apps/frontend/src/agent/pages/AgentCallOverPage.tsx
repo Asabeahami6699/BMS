@@ -75,6 +75,24 @@ export function AgentCallOverPage() {
     void refreshToday();
   }, [refreshToday]);
 
+  const customersById = useMemo(() => {
+    const map = new Map<string, Customer>();
+    for (const c of customers) {
+      map.set(c.id, c);
+    }
+    return map;
+  }, [customers]);
+
+  useEffect(() => {
+    if (!online || items.length === 0) {
+      return;
+    }
+    const missingFromCache = items.some((item) => !customersById.has(item.customerId));
+    if (missingFromCache) {
+      void useAgentCustomerStore.getState().refreshSilent();
+    }
+  }, [online, items, customersById]);
+
   const activeById = useMemo(() => {
     const map = new Map<string, Customer>();
     for (const c of customers.filter((x) => x.status === "active")) {
@@ -85,20 +103,21 @@ export function AgentCallOverPage() {
 
   const systemRows = useMemo(() => {
     return items.map((item) => {
-      const customer = activeById.get(item.customerId);
-      const fullName = customer?.fullName ?? "Customer";
-      const accountNumber = customer?.accountNumber?.trim() || undefined;
+      const customer = activeById.get(item.customerId) ?? customersById.get(item.customerId);
+      const fullName = customer?.fullName?.trim() || item.customerName?.trim() || "Customer";
+      const accountNumber =
+        customer?.accountNumber?.trim() || item.accountNumber?.trim() || undefined;
       return {
         customerId: item.customerId,
         fullName,
         accountNumber,
         displayName: accountNumber ? `${fullName} · ${accountNumber}` : fullName,
-        accountHint: accountNumber ?? customer?.phone,
+        accountHint: accountNumber ?? customer?.phone ?? item.customerPhone,
         item,
         count: item.entryCount ?? 1
       };
     });
-  }, [items, activeById]);
+  }, [items, activeById, customersById]);
 
   const collectedCustomerIds = useMemo(
     () => systemRows.map((r) => r.customerId),

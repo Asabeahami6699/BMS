@@ -141,6 +141,18 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
   }, [refreshToday, online]);
 
+  const refreshCustomers = useAgentCustomerStore((s) => s.refreshSilent);
+
+  useEffect(() => {
+    if (!online || items.length === 0) {
+      return;
+    }
+    const known = new Set(customers.map((c) => c.id));
+    if (items.some((i) => !known.has(i.customerId))) {
+      void refreshCustomers();
+    }
+  }, [online, items, customers, refreshCustomers]);
+
 
 
   const activeCustomers = useMemo(
@@ -194,6 +206,7 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
   const collectedCustomers = useMemo(() => {
 
     const byId = new Map(activeCustomers.map((c) => [c.id, c]));
+    const allById = new Map(customers.map((c) => [c.id, c]));
 
     const q = query.trim().toLowerCase();
 
@@ -201,15 +214,20 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
       .map((item) => {
 
-        const customer = byId.get(item.customerId);
+        const customer = byId.get(item.customerId) ?? allById.get(item.customerId) ?? null;
 
-        return customer ? { customer, item } : null;
+        return {
+          customer,
+          customerId: item.customerId,
+          fullName: customer?.fullName?.trim() || item.customerName?.trim() || "Customer",
+          phone: customer?.phone ?? item.customerPhone ?? "",
+          accountNumber: customer?.accountNumber ?? item.accountNumber,
+          item
+        };
 
       })
 
-      .filter((row): row is { customer: Customer; item: (typeof items)[0] } => row != null)
-
-      .filter(({ customer }) => {
+      .filter((row) => {
 
         if (!q) {
 
@@ -219,17 +237,17 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
         return (
 
-          customer.fullName.toLowerCase().includes(q) ||
+          row.fullName.toLowerCase().includes(q) ||
 
-          customer.phone.includes(q) ||
+          row.phone.includes(q) ||
 
-          (customer.accountNumber?.toLowerCase().includes(q) ?? false)
+          (row.accountNumber?.toLowerCase().includes(q) ?? false)
 
         );
 
       });
 
-  }, [activeCustomers, items, query]);
+  }, [activeCustomers, customers, items, query]);
 
 
 
@@ -244,8 +262,6 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
   }
 
 
-
-  const refreshCustomers = useAgentCustomerStore((s) => s.refreshSilent);
 
   function handleSaved(customer: Customer, amount: number) {
 
@@ -484,39 +500,42 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
         ) : (
 
-          collectedCustomers.map(({ customer, item }) => {
+          collectedCustomers.map(({ customer, customerId, fullName, accountNumber, item }) => {
 
             const paymentCount = item.entryCount ?? 1;
 
             return (
 
-              <article key={customer.id} className="agent-list-item agent-customer-card">
+              <article key={customerId} className="agent-list-item agent-customer-card">
 
                 <div className="agent-customer-card-head">
 
-                  <strong>{customer.fullName}</strong>
+                  <strong>{fullName}</strong>
 
                   <span className="status-pill status-pill--active">Collected</span>
 
                 </div>
 
-                <button
+                {customer ? (
+                  <button
 
-                  type="button"
+                    type="button"
 
-                  className="button secondary agent-collect-topup-btn"
+                    className="button secondary agent-collect-topup-btn"
 
-                  onClick={() => openCollection(customer, true)}
+                    onClick={() => openCollection(customer, true)}
 
-                >
+                  >
 
-                  Top up
+                    Top up
 
-                </button>
+                  </button>
+                ) : null}
 
                 <p className="agent-customer-location">
 
-                  <span aria-hidden>📍</span> {formatCustomerAddress(customer)}
+                  <span aria-hidden>📍</span>{" "}
+                  {customer ? formatCustomerAddress(customer) : accountNumber ?? "—"}
 
                 </p>
 

@@ -26,6 +26,9 @@ type AgentContext = {
 
 export type FieldAgentTodayCollection = {
   customerId: string;
+  customerName?: string;
+  accountNumber?: string;
+  customerPhone?: string;
   amount: number;
   createdAt: string;
   entryCount?: number;
@@ -117,7 +120,9 @@ function isInRange(iso: string, startIso: string, endIso: string): boolean {
 export async function getFieldAgentTodayCollections(
   context: AgentContext
 ): Promise<FieldAgentTodayCollections> {
-  const { getAgentTodayCollections } = await import("./collectionBatchService.js");
+  const { getAgentTodayCollections, enrichTodayCollectionItems } = await import(
+    "./collectionBatchService.js"
+  );
   const fromBatch = await getAgentTodayCollections(context);
   if (fromBatch.batchId || fromBatch.batchStatus || fromBatch.items.length > 0) {
     return fromBatch;
@@ -166,10 +171,15 @@ export async function getFieldAgentTodayCollections(
     entryCount: row.entryCount
   }));
 
+  const enrichedMerged = await enrichTodayCollectionItems(
+    context.tenantId,
+    merged.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  );
+
   return {
-    customerIds: merged.map((i) => i.customerId),
-    totalAmount: merged.reduce((sum, i) => sum + i.amount, 0),
-    items: merged.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    customerIds: enrichedMerged.map((i) => i.customerId),
+    totalAmount: enrichedMerged.reduce((sum, i) => sum + i.amount, 0),
+    items: enrichedMerged,
     sameDayCreditsByCustomer: fromBatch.sameDayCreditsByCustomer,
     priorUnsubmittedBatches: fromBatch.priorUnsubmittedBatches
   };

@@ -494,6 +494,9 @@ export type BranchCounterStatement = {
 
 export type FieldAgentTodayCollection = {
   customerId: string;
+  customerName?: string;
+  accountNumber?: string;
+  customerPhone?: string;
   amount: number;
   createdAt: string;
   entryCount?: number;

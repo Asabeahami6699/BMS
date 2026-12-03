@@ -80,6 +80,9 @@ export function computeCashVariance(
 
 export type FieldAgentTodayCollection = {
   customerId: string;
+  customerName?: string;
+  accountNumber?: string;
+  customerPhone?: string;
   amount: number;
   createdAt: string;
   entryCount?: number;
@@ -756,8 +759,11 @@ export async function getAgentTodayCollections(context: AgentContext): Promise<F
     listAgentPriorUnsubmittedBatches(context.tenantId, context.userId, businessDate),
     loadAgentSameDayCustomerCredits(context.tenantId, context.userId, businessDate)
   ]);
+  const summary = toTodayCollections(batch, postedSummary);
+  const enrichedItems = await enrichTodayCollectionItems(context.tenantId, summary.items);
   return {
-    ...toTodayCollections(batch, postedSummary),
+    ...summary,
+    items: enrichedItems,
     ...(Object.keys(sameDayCreditsByCustomer).length > 0 ? { sameDayCreditsByCustomer } : {}),
     priorUnsubmittedBatches
   };
@@ -786,7 +792,11 @@ export async function addCollectionBatchLine(
   if (payload.clientLineId) {
     const dup = batch.lines.find((l) => l.clientLineId === payload.clientLineId);
     if (dup) {
-      return toTodayCollections(batch, postedSummary);
+      const dupSummary = toTodayCollections(batch, postedSummary);
+      return {
+        ...dupSummary,
+        items: await enrichTodayCollectionItems(context.tenantId, dupSummary.items)
+      };
     }
   }
 
@@ -843,7 +853,11 @@ export async function addCollectionBatchLine(
   batch.lineCount = batch.lines.length;
   await persistBatch(batch);
 
-  return toTodayCollections(batch, postedSummary);
+  const summary = toTodayCollections(batch, postedSummary);
+  return {
+    ...summary,
+    items: await enrichTodayCollectionItems(context.tenantId, summary.items)
+  };
 }
 
 export async function submitCollectionBatchForApproval(
@@ -968,6 +982,7 @@ type CustomerIdentityLite = {
   id: string;
   fullName: string;
   accountNumber?: string;
+  phone?: string;
   phoneNorm: string;
   idCardNorm: string;
 };
@@ -1082,6 +1097,7 @@ async function loadCustomerIdentities(
           id,
           fullName: String(r.full_name ?? id),
           accountNumber: r.account_number ? String(r.account_number) : undefined,
+          phone: r.phone != null ? String(r.phone) : undefined,
           phoneNorm: normalizePhoneForMatch(r.phone != null ? String(r.phone) : ""),
           idCardNorm: normalizeGhanaCardForMatch(
             r.id_card_number != null ? String(r.id_card_number) : ""
@@ -1099,6 +1115,7 @@ async function loadCustomerIdentities(
           id: cid,
           fullName: cust.fullName,
           accountNumber: cust.accountNumber,
+          phone: cust.phone,
           phoneNorm: normalizePhoneForMatch(cust.phone),
           idCardNorm: normalizeGhanaCardForMatch(cust.idCardNumber)
         });
@@ -1106,6 +1123,31 @@ async function loadCustomerIdentities(
     })
   );
   return map;
+}
+
+export async function enrichTodayCollectionItems(
+  tenantId: string,
+  items: FieldAgentTodayCollection[]
+): Promise<FieldAgentTodayCollection[]> {
+  if (items.length === 0) {
+    return items;
+  }
+  const identities = await loadCustomerIdentities(
+    tenantId,
+    items.map((item) => item.customerId)
+  );
+  return items.map((item) => {
+    const info = identities.get(item.customerId);
+    if (!info) {
+      return item;
+    }
+    return {
+      ...item,
+      customerName: info.fullName,
+      ...(info.accountNumber ? { accountNumber: info.accountNumber } : {}),
+      ...(info.phone ? { customerPhone: info.phone } : {})
+    };
+  });
 }
 
 /**
