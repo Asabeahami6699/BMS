@@ -915,7 +915,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                       className={`mob-act-row${isSelected ? " is-selected" : ""}`}
                       onClick={() => setFilters({ agentId: isSelected ? "" : m.agentId })}
                     >
-                      <td>
+                      <td data-label="Agent">
                         <div className="mob-act-agent-cell">
                           <span
                             className={`mob-act-avatar${idx < 3 && m.totalCollected > 0 ? " is-top" : ""}`}
@@ -942,14 +942,14 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                           </div>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Collections">
                         <div className="mob-act-cell-strong">{formatGhs(m.totalCollected)}</div>
                         <div className="mob-act-cell-sub">
                           {m.collectionCount} tx · {m.activeDays} active day
                           {m.activeDays === 1 ? "" : "s"}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Field hours">
                         <div className="mob-act-cell-strong">
                           {m.firstCollectionTime && m.lastCollectionTime
                             ? `${m.firstCollectionTime} – ${m.lastCollectionTime}`
@@ -961,7 +961,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                             : "From collection times"}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Portfolio coverage">
                         <div className="mob-act-coverage">
                           <span className="mob-act-cell-strong">{m.collectionCoveragePct}%</span>
                           <span className="mob-act-cell-sub">
@@ -975,7 +975,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                           />
                         </div>
                       </td>
-                      <td>
+                      <td data-label="New accounts">
                         <div className="mob-act-cell-strong">
                           {m.newAccountsCreated}
                           {m.newAccountsCreated > 0 && (
@@ -994,7 +994,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                               : ""}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Withdrawals (created)">
                         <div
                           className={`mob-act-cell-strong${
                             m.withdrawalsOnCreatedAccountsTotal > 0 ? " mob-act-tone-danger" : ""
@@ -1007,7 +1007,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                           {m.withdrawalsOnCreatedAccountsCount === 1 ? "" : "s"}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Net mobilization">
                         <div
                           className={`mob-act-cell-strong ${
                             m.netMobilization >= 0
@@ -1018,7 +1018,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                           {formatGhs(m.netMobilization)}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Discipline & actions">
                         <div className="mob-act-cell-strong">{m.totalEventsCount} actions</div>
                         <div className="mob-act-cell-sub">
                           {m.varianceCount > 0 ? (
@@ -1105,7 +1105,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                     };
                     return (
                       <tr key={ev.id}>
-                        <td className="mob-act-time-cell">
+                        <td className="mob-act-time-cell" data-label="Time">
                           <div className="mob-act-cell-strong">
                             {period === "day"
                               ? formatTimeLocal(ev.occurredAt)
@@ -1115,17 +1115,17 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                             <div className="mob-act-cell-sub">{ev.businessDate}</div>
                           )}
                         </td>
-                        <td>
+                        <td data-label="Activity">
                           <span className={`mob-act-type-badge tone-${meta.tone}`}>
                             {meta.label}
                           </span>
                           <div className="mob-act-event-title">{ev.title}</div>
                         </td>
-                        <td>
+                        <td data-label="Agent">
                           <div className="mob-act-cell-strong">{ev.agentName}</div>
                           {ev.branchName && <div className="mob-act-cell-sub">{ev.branchName}</div>}
                         </td>
-                        <td>
+                        <td data-label="Customer / Account">
                           {ev.customerName ? (
                             <>
                               <div className="mob-act-cell-strong">{ev.customerName}</div>
@@ -1137,10 +1137,10 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                             <span className="mob-act-cell-sub">—</span>
                           )}
                         </td>
-                        <td className="mob-act-details-cell">
+                        <td className="mob-act-details-cell" data-label="Details">
                           {ev.subtitle || <span className="mob-act-cell-sub">—</span>}
                         </td>
-                        <td className="mob-act-amount-cell">
+                        <td className="mob-act-amount-cell" data-label="Amount">
                           {ev.amount != null ? (
                             <span
                               className={
@@ -1156,7 +1156,7 @@ export function MobilizerActivityPage({ role, scopeType, embedded = false }: Pro
                             <span className="mob-act-cell-sub">—</span>
                           )}
                         </td>
-                        <td>
+                        <td data-label="Status">
                           {ev.status ? (
                             <span className="mob-act-status-tag">
                               {ev.status.replace(/_/g, " ")}
