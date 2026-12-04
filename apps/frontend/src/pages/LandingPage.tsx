@@ -517,7 +517,7 @@ export function LandingPage() {
             wizard to launch fast with verified opening balances.
           </p>
         </div>
-
+            
         {/* Editorial Banking Photography + Live Telemetry */}
         <div className="landing-hero-panel landing-animate-in--panel">
           <figure className="landing-hero-photo-card landing-animate-in landing-animate-in--6">
@@ -525,7 +525,7 @@ export function LandingPage() {
               src="/images/landing/hero-banking.jpg"
               alt="Banking advisors reviewing cooperative branch performance and financial reports together"
               className="landing-hero-photo"
-              fetchPriority="high"
+              {...{ fetchpriority: "high" }}
             />
             <div className="landing-hero-photo-scrim" aria-hidden />
             <div className="landing-hero-photo-top">
