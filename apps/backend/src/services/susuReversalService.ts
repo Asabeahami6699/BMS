@@ -9,7 +9,7 @@ import {
 import { assertBranchAccess } from "../middleware/branchScope.js";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { listBranches } from "./branchService.js";
-import { getCustomerById } from "./customerService.js";
+import { getCustomerById, getCustomersByIdsLite } from "./customerService.js";
 import { getCompanyProfile } from "./tenantProfileService.js";
 import { addLedgerEntry, computeCustomerBalance } from "./ledgerService.js";
 import { notifyTenantStaff } from "./notificationService.js";
@@ -428,13 +428,48 @@ export async function reverseSusuCollection(
   }
 
   const detail = await getSusuCollectionDetail(context, existing.id);
+  let batchContextLabel = "";
+  try {
+    if (supabase && existing.type === "daily_susu") {
+      const { data: batchLine } = await supabase
+        .from("field_agent_collection_batch_lines")
+        .select("batch_id")
+        .eq("transaction_id", existing.id)
+        .limit(1)
+        .maybeSingle();
+      if (batchLine?.batch_id) {
+        const linkedBatchId = String(batchLine.batch_id);
+        batchContextLabel = ` · Batch ${linkedBatchId.slice(0, 8)}`;
+        // Append an audit trail note to any open cash variance on this batch so reconciliation history stays clear.
+        const { data: openVar } = await supabase
+          .from("field_agent_cash_variances")
+          .select("id, notes")
+          .eq("tenant_id", context.tenantId)
+          .eq("batch_id", linkedBatchId)
+          .in("status", ["open", "partially_settled"])
+          .limit(1)
+          .maybeSingle();
+        if (openVar?.id) {
+          const stamp = `[Post-posting reversal ${detail.reversalReference ?? reversalId.slice(0, 8)}: ${detail.customerName} GHS ${formatAccountAmount(detail.amount)} — ${reason}]`;
+          const nextNotes = openVar.notes ? `${String(openVar.notes)}\n${stamp}` : stamp;
+          await supabase
+            .from("field_agent_cash_variances")
+            .update({ notes: nextNotes, updated_at: new Date().toISOString() })
+            .eq("id", String(openVar.id));
+        }
+      }
+    }
+  } catch {
+    // Non-blocking: dynamic batchReversals lookup also reflects the reversal immediately.
+  }
+
   try {
     await notifyTenantStaff({
       tenantId: context.tenantId,
       roles: ["admin", "coordinator"],
       kind: "susu_collection_reversed",
       title: "Susu collection reversed",
-      body: `${detail.customerName} · GHS ${formatAccountAmount(detail.amount)} · ${detail.reversalReference ?? "reversal"} · ${reason}`,
+      body: `${detail.customerName} · GHS ${formatAccountAmount(detail.amount)} · ${detail.reversalReference ?? "reversal"}${batchContextLabel} · ${reason}`,
       customerId: detail.customerId
     });
   } catch {
@@ -517,19 +552,120 @@ export async function listSusuReversals(
   }
 
   const scopedBranch = context.scopeType === "branch" ? context.branchId : branchId;
-  const transactions = await listTransactions(context.tenantId, { branchId: scopedBranch });
-  const reversals = transactions.filter((tx) => tx.type === "susu_reversal" && tx.reversesTransactionId);
-  const originals = new Map(
-    transactions
-      .filter((tx) => tx.type === "daily_susu")
-      .map((tx) => [tx.id, tx])
-  );
+  const supabase = getSupabaseAdminClient();
+
+  type RawTxLite = {
+    id: string;
+    customerId: string;
+    type: string;
+    amount: number;
+    transactionBranchId: string;
+    recordedByUserId: string;
+    createdAt: string;
+    notes?: string;
+    reversesTransactionId?: string;
+    reversalReason?: string;
+    reversedAt?: string;
+  };
+
+  let reversals: RawTxLite[] = [];
+  const originals = new Map<string, RawTxLite>();
+
+  if (supabase) {
+    let revQuery = supabase
+      .from("customer_transactions")
+      .select(
+        "id, customer_id, type, amount, transaction_branch_id, recorded_by_user_id, created_at, notes, reverses_transaction_id, reversal_reason, reversed_at"
+      )
+      .eq("tenant_id", context.tenantId)
+      .eq("type", "susu_reversal")
+      .not("reverses_transaction_id", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (scopedBranch) {
+      revQuery = revQuery.eq("transaction_branch_id", scopedBranch);
+    }
+    const { data: revRows, error: revErr } = await revQuery;
+    if (revErr) {
+      throw new Error(`Failed to list susu reversals: ${revErr.message}`);
+    }
+    reversals = (revRows ?? []).map((r) => ({
+      id: String(r.id),
+      customerId: String(r.customer_id),
+      type: String(r.type),
+      amount: Number(r.amount ?? 0),
+      transactionBranchId: String(r.transaction_branch_id),
+      recordedByUserId: String(r.recorded_by_user_id),
+      createdAt: String(r.created_at),
+      notes: r.notes ? String(r.notes) : undefined,
+      reversesTransactionId: r.reverses_transaction_id
+        ? String(r.reverses_transaction_id)
+        : undefined,
+      reversalReason: r.reversal_reason ? String(r.reversal_reason) : undefined,
+      reversedAt: r.reversed_at ? String(r.reversed_at) : undefined
+    }));
+
+    const originalIds = [
+      ...new Set(
+        reversals
+          .map((r) => r.reversesTransactionId)
+          .filter((id): id is string => Boolean(id))
+      )
+    ];
+    const CHUNK = 100;
+    for (let i = 0; i < originalIds.length; i += CHUNK) {
+      const slice = originalIds.slice(i, i + CHUNK);
+      const { data: origRows } = await supabase
+        .from("customer_transactions")
+        .select(
+          "id, customer_id, type, amount, transaction_branch_id, recorded_by_user_id, created_at, notes, reversal_reason, reversed_at"
+        )
+        .eq("tenant_id", context.tenantId)
+        .in("id", slice);
+      for (const r of origRows ?? []) {
+        originals.set(String(r.id), {
+          id: String(r.id),
+          customerId: String(r.customer_id),
+          type: String(r.type),
+          amount: Number(r.amount ?? 0),
+          transactionBranchId: String(r.transaction_branch_id),
+          recordedByUserId: String(r.recorded_by_user_id),
+          createdAt: String(r.created_at),
+          notes: r.notes ? String(r.notes) : undefined,
+          reversalReason: r.reversal_reason ? String(r.reversal_reason) : undefined,
+          reversedAt: r.reversed_at ? String(r.reversed_at) : undefined
+        });
+      }
+    }
+  } else {
+    const transactions = await listTransactions(context.tenantId, { branchId: scopedBranch });
+    reversals = transactions.filter((tx) => tx.type === "susu_reversal" && tx.reversesTransactionId);
+    for (const tx of transactions) {
+      if (tx.type === "daily_susu" || isSavingsInitialDepositTransaction(tx)) {
+        originals.set(tx.id, tx);
+      }
+    }
+  }
 
   const userIds = reversals.flatMap((tx) => {
     const original = tx.reversesTransactionId ? originals.get(tx.reversesTransactionId) : undefined;
     return [tx.recordedByUserId, original?.recordedByUserId].filter((id): id is string => Boolean(id));
   });
-  const names = await fetchUserNameMap(context.tenantId, userIds);
+  const customerIds = [
+    ...new Set(
+      reversals
+        .map((r) =>
+          r.reversesTransactionId
+            ? originals.get(r.reversesTransactionId)?.customerId ?? r.customerId
+            : r.customerId
+        )
+        .filter(Boolean)
+    )
+  ];
+  const [names, customersById] = await Promise.all([
+    fetchUserNameMap(context.tenantId, userIds),
+    getCustomersByIdsLite(context.tenantId, customerIds)
+  ]);
 
   const items: SusuReversalHistoryItem[] = [];
   for (const reversal of reversals) {
@@ -540,7 +676,7 @@ export async function listSusuReversals(
     if (!original) {
       continue;
     }
-    const customer = await getCustomerById(context.tenantId, original.customerId);
+    const customer = customersById.get(original.customerId);
     items.push({
       reversalTransactionId: reversal.id,
       reversalReference: shortReference(reversal.id),

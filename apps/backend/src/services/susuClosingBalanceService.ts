@@ -81,6 +81,12 @@ export type SusuClosingBalanceSnapshot = {
     draftBatchCount: number;
     priorClosingSaved: boolean;
     priorBusinessDate: string;
+    unsettledInitialDepositCount?: number;
+    unsettledInitialDepositAmount?: number;
+    pendingWithdrawalPayoutCount?: number;
+    pendingWithdrawalPayoutAmount?: number;
+    orphanBatchTxCount?: number;
+    orphanBatchTxAmount?: number;
   };
   /** Automated cash-conservation invariant verifying vault + open tills against ledger flows. */
   reconciliationCheck?: {
@@ -843,6 +849,168 @@ async function loadDateBatchPendingCounts(
   }
 }
 
+type TodayEodIntegrityChecks = {
+  unsettledInitialDepositCount: number;
+  unsettledInitialDepositAmount: number;
+  pendingWithdrawalPayoutCount: number;
+  pendingWithdrawalPayoutAmount: number;
+  orphanBatchTxCount: number;
+  orphanBatchTxAmount: number;
+};
+
+async function loadTodayEodIntegrityChecks(
+  tenantId: string,
+  branchId: string,
+  businessDate: string
+): Promise<TodayEodIntegrityChecks> {
+  const empty: TodayEodIntegrityChecks = {
+    unsettledInitialDepositCount: 0,
+    unsettledInitialDepositAmount: 0,
+    pendingWithdrawalPayoutCount: 0,
+    pendingWithdrawalPayoutAmount: 0,
+    orphanBatchTxCount: 0,
+    orphanBatchTxAmount: 0
+  };
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return empty;
+  }
+
+  const { start, end } = parseDate(businessDate);
+  const { data: branchAgents } = await supabase
+    .from("users")
+    .select("id, branch_id")
+    .eq("tenant_id", tenantId)
+    .eq("role", "field_agent");
+  const branchAgentIds = new Set(
+    (branchAgents ?? [])
+      .filter((u) => !u.branch_id || String(u.branch_id) === branchId)
+      .map((u) => String(u.id))
+  );
+
+  const [initialDepositRes, withdrawalRes, orphanRes] = await Promise.all([
+    // 1. Unsettled Savings initial deposits still held by mobilizers in this branch
+    (async () => {
+      const { data, error } = await supabase
+        .from("customers")
+        .select("id, home_branch_id, assigned_field_agent_id, initial_deposit_amount")
+        .eq("tenant_id", tenantId)
+        .eq("initial_deposit_cash_holder", "field_agent")
+        .is("initial_deposit_settled_batch_id", null)
+        .not("initial_deposit_credited_at", "is", null)
+        .gt("initial_deposit_amount", 0);
+      if (error || !data) {
+        return { count: 0, amount: 0 };
+      }
+      let count = 0;
+      let amount = 0;
+      for (const row of data) {
+        const homeBranch = row.home_branch_id ? String(row.home_branch_id) : "";
+        const assignedAgent = row.assigned_field_agent_id ? String(row.assigned_field_agent_id) : "";
+        if (homeBranch === branchId || (assignedAgent && branchAgentIds.has(assignedAgent))) {
+          count += 1;
+          amount += Number(row.initial_deposit_amount ?? 0);
+        }
+      }
+      return { count, amount: roundMoney(amount) };
+    })().catch(() => ({ count: 0, amount: 0 })),
+
+    // 2. Open withdrawal requests / pending teller payouts for this branch
+    (async () => {
+      const { data, error } = await supabase
+        .from("customer_balance_disclosures")
+        .select("id, customer_id, field_agent_id, withdrawal_amount, status, paid_at")
+        .eq("tenant_id", tenantId)
+        .eq("request_type", "withdrawal")
+        .in("status", ["pending", "cs_approved", "approved"])
+        .is("paid_at", null);
+      if (error || !data || data.length === 0) {
+        return { count: 0, amount: 0 };
+      }
+      const customerIds = [...new Set(data.map((r) => String(r.customer_id)).filter(Boolean))];
+      const custBranchById = new Map<string, string>();
+      const CHUNK = 100;
+      for (let i = 0; i < customerIds.length; i += CHUNK) {
+        const slice = customerIds.slice(i, i + CHUNK);
+        const { data: custRows } = await supabase
+          .from("customers")
+          .select("id, home_branch_id")
+          .eq("tenant_id", tenantId)
+          .in("id", slice);
+        for (const c of custRows ?? []) {
+          if (c.home_branch_id) {
+            custBranchById.set(String(c.id), String(c.home_branch_id));
+          }
+        }
+      }
+      let count = 0;
+      let amount = 0;
+      for (const row of data) {
+        const custBranch = custBranchById.get(String(row.customer_id));
+        const agentId = row.field_agent_id ? String(row.field_agent_id) : "";
+        if (custBranch === branchId || (agentId && branchAgentIds.has(agentId))) {
+          count += 1;
+          amount += Number(row.withdrawal_amount ?? 0);
+        }
+      }
+      return { count, amount: roundMoney(amount) };
+    })().catch(() => ({ count: 0, amount: 0 })),
+
+    // 3. Orphan batch transactions on businessDate (non-reversed daily_susu referencing a batch id not linked to any batch line)
+    (async () => {
+      const { data: txRows, error: txErr } = await supabase
+        .from("customer_transactions")
+        .select("id, amount, notes")
+        .eq("tenant_id", tenantId)
+        .eq("transaction_branch_id", branchId)
+        .eq("type", "daily_susu")
+        .is("reversed_at", null)
+        .gte("created_at", start)
+        .lte("created_at", end)
+        .ilike("notes", "%batch %");
+      if (txErr || !txRows || txRows.length === 0) {
+        return { count: 0, amount: 0 };
+      }
+      const candidates = txRows.filter((r) => /\bbatch\s+[a-f0-9]{8}\b/i.test(String(r.notes ?? "")));
+      if (candidates.length === 0) {
+        return { count: 0, amount: 0 };
+      }
+      const linkedTxIds = new Set<string>();
+      const CHUNK = 100;
+      for (let i = 0; i < candidates.length; i += CHUNK) {
+        const slice = candidates.slice(i, i + CHUNK).map((c) => String(c.id));
+        const { data: lineRows } = await supabase
+          .from("field_agent_collection_batch_lines")
+          .select("transaction_id")
+          .in("transaction_id", slice);
+        for (const l of lineRows ?? []) {
+          if (l.transaction_id) {
+            linkedTxIds.add(String(l.transaction_id));
+          }
+        }
+      }
+      let count = 0;
+      let amount = 0;
+      for (const c of candidates) {
+        if (!linkedTxIds.has(String(c.id))) {
+          count += 1;
+          amount += Number(c.amount ?? 0);
+        }
+      }
+      return { count, amount: roundMoney(amount) };
+    })().catch(() => ({ count: 0, amount: 0 }))
+  ]);
+
+  return {
+    unsettledInitialDepositCount: initialDepositRes.count,
+    unsettledInitialDepositAmount: initialDepositRes.amount,
+    pendingWithdrawalPayoutCount: withdrawalRes.count,
+    pendingWithdrawalPayoutAmount: withdrawalRes.amount,
+    orphanBatchTxCount: orphanRes.count,
+    orphanBatchTxAmount: orphanRes.amount
+  };
+}
+
 function isNonCashSystemEntry(notes: string | undefined): boolean {
   if (!notes) {
     return false;
@@ -979,11 +1147,12 @@ async function buildSnapshot(
       : 0
     : await computeSuggestedOpeningVault(tenantId, context, branchId, businessDate);
 
-  const [priorDayStatus, todayBatches] = options?.skipPriorSuggestion
-    ? [undefined, { pendingBatchCount: 0, draftBatchCount: 0 }]
+  const [priorDayStatus, todayBatches, eodIntegrity] = options?.skipPriorSuggestion
+    ? [undefined, { pendingBatchCount: 0, draftBatchCount: 0 }, undefined]
     : await Promise.all([
         loadPriorDayEodStatus(tenantId, branchId, businessDate).catch(() => undefined),
-        loadDateBatchPendingCounts(tenantId, branchId, businessDate)
+        loadDateBatchPendingCounts(tenantId, branchId, businessDate),
+        loadTodayEodIntegrityChecks(tenantId, branchId, businessDate).catch(() => undefined)
       ]);
 
   const todayEodStatus = options?.skipPriorSuggestion
@@ -994,7 +1163,13 @@ async function buildSnapshot(
         pendingBatchCount: todayBatches.pendingBatchCount,
         draftBatchCount: todayBatches.draftBatchCount,
         priorClosingSaved: priorDayStatus ? priorDayStatus.closingSaved : true,
-        priorBusinessDate: priorDayStatus ? priorDayStatus.businessDate : priorBusinessDate(businessDate)
+        priorBusinessDate: priorDayStatus ? priorDayStatus.businessDate : priorBusinessDate(businessDate),
+        unsettledInitialDepositCount: eodIntegrity?.unsettledInitialDepositCount ?? 0,
+        unsettledInitialDepositAmount: eodIntegrity?.unsettledInitialDepositAmount ?? 0,
+        pendingWithdrawalPayoutCount: eodIntegrity?.pendingWithdrawalPayoutCount ?? 0,
+        pendingWithdrawalPayoutAmount: eodIntegrity?.pendingWithdrawalPayoutAmount ?? 0,
+        orphanBatchTxCount: eodIntegrity?.orphanBatchTxCount ?? 0,
+        orphanBatchTxAmount: eodIntegrity?.orphanBatchTxAmount ?? 0
       };
 
   const openingVault =

@@ -10,6 +10,7 @@ import {
 } from "./calloverReportService.js";
 import {
   getCustomerById,
+  getCustomersByIdsLite,
   listCustomers,
   normalizePhoneForMatch,
   updateCustomerSavingsLockInMemory
@@ -17,12 +18,42 @@ import {
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { beginIdempotency } from "../middleware/idempotency.js";
 import { createTransaction, listTransactions } from "./transactionService.js";
-import { computeCustomerBalance } from "./ledgerService.js";
+import { computeCustomerBalance, computeCustomerBalancesBulk } from "./ledgerService.js";
 import { getRegistrationFormSetup } from "./registrationFormService.js";
 import { createAgentNotification, notifyTenantStaff } from "./notificationService.js";
 import { openCashVarianceFromBatch } from "./cashVarianceService.js";
 import { listUsersByTenant } from "./authStore.js";
 import { z } from "zod";
+
+export type BatchPostProgress = {
+  batchId: string;
+  phase: "validating" | "posting" | "finalizing";
+  totalLines: number;
+  postedLines: number;
+  startedAt: string;
+  updatedAt: string;
+};
+
+type InternalBatchPostProgress = BatchPostProgress & { tenantId: string };
+const activeBatchPostProgress = new Map<string, InternalBatchPostProgress>();
+
+export function getBatchPostProgress(
+  tenantId: string,
+  batchId: string
+): BatchPostProgress | null {
+  const entry = activeBatchPostProgress.get(batchId);
+  if (!entry || entry.tenantId !== tenantId) {
+    return null;
+  }
+  return {
+    batchId: entry.batchId,
+    phase: entry.phase,
+    totalLines: entry.totalLines,
+    postedLines: entry.postedLines,
+    startedAt: entry.startedAt,
+    updatedAt: entry.updatedAt
+  };
+}
 
 export type CollectionBatchStatus = "draft" | "pending_approval" | "posted" | "rejected";
 
@@ -1022,16 +1053,10 @@ export async function submitCollectionBatchForApproval(
         Math.round(((byCustomer.get(line.customerId) ?? 0) + line.amount) * 100) / 100
       );
     }
-    const customers = await Promise.all(
-      [...byCustomer.keys()].map(async (cid) => {
-        const c = await getCustomerById(context.tenantId, cid).catch(() => null);
-        return [cid, c?.fullName ?? cid] as const;
-      })
-    );
-    const nameMap = new Map(customers);
+    const customerMap = await getCustomersByIdsLite(context.tenantId, [...byCustomer.keys()]);
     effectiveLines = [...byCustomer.entries()].map(([customerId, amount]) => ({
       customerId,
-      customerName: nameMap.get(customerId) ?? customerId,
+      customerName: customerMap.get(customerId)?.fullName ?? customerId,
       documentAmount: amount,
       appAmount: amount,
       varianceType: "match" as const
@@ -1822,6 +1847,9 @@ export type PostedCollectionBatchView = PendingCollectionBatchView & {
   openNextBatchSequence?: number;
   isLatestBatchForAgent: boolean;
   canUnlockExtraBatch: boolean;
+  reversedLinesCount?: number;
+  reversedAmount?: number;
+  netPostedAfterReversals?: number;
 };
 
 export async function listPostedCollectionBatches(
@@ -1892,6 +1920,42 @@ export async function listPostedCollectionBatches(
       return timeCmp !== 0 ? timeCmp : b.batchSequence - a.batchSequence;
     });
 
+  // Bulk-load post-posting reversals for all posted batch lines so coordinators immediately see
+  // when a posted batch had any line reversed afterwards.
+  const allPostedLineTxIds = [
+    ...new Set(
+      posted.flatMap((b) =>
+        b.lines.map((l) => l.transactionId).filter((id): id is string => Boolean(id))
+      )
+    )
+  ];
+  const reversedTxAmountById = new Map<string, number>();
+  if (allPostedLineTxIds.length > 0) {
+    if (supabase) {
+      const CHUNK = 100;
+      for (let i = 0; i < allPostedLineTxIds.length; i += CHUNK) {
+        const slice = allPostedLineTxIds.slice(i, i + CHUNK);
+        const { data: revRows } = await supabase
+          .from("customer_transactions")
+          .select("id, amount")
+          .eq("tenant_id", context.tenantId)
+          .in("id", slice)
+          .not("reversed_at", "is", null);
+        for (const r of revRows ?? []) {
+          reversedTxAmountById.set(String(r.id), Number(r.amount ?? 0));
+        }
+      }
+    } else {
+      const idSet = new Set(allPostedLineTxIds);
+      const memTxs = await listTransactions(context.tenantId);
+      for (const tx of memTxs) {
+        if (idSet.has(tx.id) && tx.reversedAt) {
+          reversedTxAmountById.set(tx.id, tx.amount);
+        }
+      }
+    }
+  }
+
   const results: PostedCollectionBatchView[] = [];
   for (const batch of posted) {
     const agent = await resolveAgentName(context.tenantId, batch.fieldAgentId);
@@ -1910,6 +1974,16 @@ export async function listPostedCollectionBatches(
     );
     const expectedCashHandover =
       Math.round((batch.totalAmount + initialDepositHandover.expectedTotal) * 100) / 100;
+    let reversedLinesCount = 0;
+    let reversedAmount = 0;
+    for (const line of batch.lines) {
+      if (line.transactionId && reversedTxAmountById.has(line.transactionId)) {
+        reversedLinesCount += 1;
+        reversedAmount += reversedTxAmountById.get(line.transactionId) ?? line.amount;
+      }
+    }
+    reversedAmount = Math.round(reversedAmount * 100) / 100;
+    const netPostedAfterReversals = Math.round(Math.max(0, batch.totalAmount - reversedAmount) * 100) / 100;
     results.push({
       ...batch,
       fieldAgentName: agent.name,
@@ -1921,7 +1995,10 @@ export async function listPostedCollectionBatches(
       openNextBatchStatus: openNext?.status,
       openNextBatchSequence: openNext?.batchSequence,
       isLatestBatchForAgent,
-      canUnlockExtraBatch: isToday && isLatestBatchForAgent && !hasOpenNextBatch
+      canUnlockExtraBatch: isToday && isLatestBatchForAgent && !hasOpenNextBatch,
+      reversedLinesCount,
+      reversedAmount,
+      netPostedAfterReversals
     });
   }
   return results;
@@ -2166,151 +2243,211 @@ async function postSingleBatchUnlocked(
   // Pre-flight validation for ALL unposted lines BEFORE committing any transaction,
   // so a single blocked customer (e.g. Tier 1 Simplified KYC cap or inactive account)
   // never leaves the batch half-posted and always names the exact customer(s).
-  const unpostedLines = current.lines.filter((l) => !l.transactionId);
-  if (unpostedLines.length > 0) {
-    const formSetup = await getRegistrationFormSetup(context.tenantId);
-    const simplifiedCap = formSetup.simplifiedKyc.maxBalanceGhs;
-    const customerCache = new Map<string, Awaited<ReturnType<typeof getCustomerById>>>();
-    const pendingTotalByCustomer = new Map<string, number>();
+  // Uses bulk customer + balance loaders (excluding base64 photos) so large batches post fast.
+  const startedAt = new Date().toISOString();
+  const initialPostedCount = current.lines.filter((l) => Boolean(l.transactionId)).length;
+  activeBatchPostProgress.set(current.id, {
+    tenantId: context.tenantId,
+    batchId: current.id,
+    phase: "validating",
+    totalLines: current.lines.length,
+    postedLines: initialPostedCount,
+    startedAt,
+    updatedAt: startedAt
+  });
 
-    for (const line of unpostedLines) {
-      if (!customerCache.has(line.customerId)) {
-        customerCache.set(line.customerId, await getCustomerById(context.tenantId, line.customerId));
+  try {
+    const unpostedLines = current.lines.filter((l) => !l.transactionId);
+    const unpostedCustomerIds = [...new Set(unpostedLines.map((l) => l.customerId))];
+    const customerCache = await getCustomersByIdsLite(context.tenantId, unpostedCustomerIds);
+
+    if (unpostedLines.length > 0) {
+      const formSetup = await getRegistrationFormSetup(context.tenantId);
+      const simplifiedCap = formSetup.simplifiedKyc.maxBalanceGhs;
+      const pendingTotalByCustomer = new Map<string, number>();
+
+      for (const line of unpostedLines) {
+        pendingTotalByCustomer.set(
+          line.customerId,
+          Math.round(((pendingTotalByCustomer.get(line.customerId) ?? 0) + line.amount) * 100) / 100
+        );
       }
-      pendingTotalByCustomer.set(
-        line.customerId,
-        Math.round(((pendingTotalByCustomer.get(line.customerId) ?? 0) + line.amount) * 100) / 100
-      );
+
+      const simplifiedCustomerIds =
+        simplifiedCap > 0
+          ? unpostedCustomerIds.filter((cid) => {
+              const c = customerCache.get(cid);
+              return c && c.status === "active" && c.kycTier === "simplified";
+            })
+          : [];
+      const simplifiedBalances =
+        simplifiedCustomerIds.length > 0
+          ? await computeCustomerBalancesBulk(context.tenantId, simplifiedCustomerIds)
+          : new Map<string, number>();
+
+      const preflightIssues: string[] = [];
+      const checkedSimplified = new Set<string>();
+      for (const line of unpostedLines) {
+        if (!Number.isFinite(line.amount) || line.amount <= 0) {
+          preflightIssues.push(`Line ${line.id} has an invalid amount (${String(line.amount)})`);
+          continue;
+        }
+        const customer = customerCache.get(line.customerId);
+        if (!customer) {
+          preflightIssues.push(`Customer not found for line ${line.id}`);
+          continue;
+        }
+        const label = customer.accountNumber
+          ? `${customer.fullName} (${customer.accountNumber})`
+          : customer.fullName;
+        if (customer.status !== "active") {
+          preflightIssues.push(`${label} is ${customer.status} (must be active to post)`);
+          continue;
+        }
+        if (!customer.homeBranchId && !context.branchId) {
+          preflightIssues.push(`${label} has no home branch assigned`);
+          continue;
+        }
+        if (
+          customer.accountType === "susu" &&
+          (!Number.isFinite(customer.dailyContributionAmount) || customer.dailyContributionAmount < 0)
+        ) {
+          preflightIssues.push(`${label} has an invalid daily contribution amount`);
+          continue;
+        }
+        if (
+          customer.kycTier === "simplified" &&
+          simplifiedCap > 0 &&
+          !checkedSimplified.has(customer.id)
+        ) {
+          checkedSimplified.add(customer.id);
+          const currentBalance = simplifiedBalances.get(customer.id) ?? 0;
+          const batchAdd = pendingTotalByCustomer.get(customer.id) ?? line.amount;
+          if (Math.round((currentBalance + batchAdd) * 100) / 100 > simplifiedCap) {
+            preflightIssues.push(
+              `${label} exceeds Simplified KYC (Tier 1) balance cap of GHS ${formatAccountAmount(simplifiedCap)} (current balance: GHS ${formatAccountAmount(currentBalance)} + batch deposit: GHS ${formatAccountAmount(batchAdd)}). Upgrade this customer to Full KYC or remove their line before posting`
+            );
+          }
+        }
+      }
+
+      if (preflightIssues.length > 0) {
+        throw new Error(preflightIssues.join("; "));
+      }
     }
 
-    const preflightIssues: string[] = [];
-    const checkedSimplified = new Set<string>();
-    for (const line of unpostedLines) {
-      if (!Number.isFinite(line.amount) || line.amount <= 0) {
-        preflightIssues.push(`Line ${line.id} has an invalid amount (${String(line.amount)})`);
+    let postedCount = initialPostedCount;
+    activeBatchPostProgress.set(current.id, {
+      tenantId: context.tenantId,
+      batchId: current.id,
+      phase: "posting",
+      totalLines: current.lines.length,
+      postedLines: postedCount,
+      startedAt,
+      updatedAt: new Date().toISOString()
+    });
+
+    for (const line of current.lines) {
+      if (line.transactionId) {
         continue;
       }
-      const customer = customerCache.get(line.customerId);
+      const customer = customerCache.get(line.customerId) ?? (await getCustomerById(context.tenantId, line.customerId));
       if (!customer) {
-        preflightIssues.push(`Customer not found for line ${line.id}`);
-        continue;
+        throw new Error(`Customer not found for line ${line.id}`);
       }
-      const label = customer.accountNumber
+      const customerLabel = customer.accountNumber
         ? `${customer.fullName} (${customer.accountNumber})`
         : customer.fullName;
-      if (customer.status !== "active") {
-        preflightIssues.push(`${label} is ${customer.status} (must be active to post)`);
-        continue;
+      const branchId = customer.homeBranchId ?? context.branchId;
+      if (!branchId) {
+        throw new Error(`No branch for customer ${customerLabel}`);
       }
-      if (!customer.homeBranchId && !context.branchId) {
-        preflightIssues.push(`${label} has no home branch assigned`);
-        continue;
-      }
-      if (
-        customer.accountType === "susu" &&
-        (!Number.isFinite(customer.dailyContributionAmount) || customer.dailyContributionAmount < 0)
-      ) {
-        preflightIssues.push(`${label} has an invalid daily contribution amount`);
-        continue;
-      }
-      if (
-        customer.kycTier === "simplified" &&
-        simplifiedCap > 0 &&
-        !checkedSimplified.has(customer.id)
-      ) {
-        checkedSimplified.add(customer.id);
-        const currentBalance = await computeCustomerBalance(context.tenantId, customer.id);
-        const batchAdd = pendingTotalByCustomer.get(customer.id) ?? line.amount;
-        if (Math.round((currentBalance + batchAdd) * 100) / 100 > simplifiedCap) {
-          preflightIssues.push(
-            `${label} exceeds Simplified KYC (Tier 1) balance cap of GHS ${formatAccountAmount(simplifiedCap)} (current balance: GHS ${formatAccountAmount(currentBalance)} + batch deposit: GHS ${formatAccountAmount(batchAdd)}). Upgrade this customer to Full KYC or remove their line before posting`
+
+      const claim = await beginIdempotency(context.tenantId, `collection-line:${line.id}`);
+      let transactionId = line.transactionId;
+      if (!claim.owned) {
+        const replay = claim.body as { id?: string; error?: string } | null;
+        if (claim.statusCode >= 300 || !replay?.id) {
+          throw new Error(replay?.error || `Line for ${customerLabel} is already being posted`);
+        }
+        transactionId = replay.id;
+      } else {
+        try {
+          const tx = await createTransaction(
+            {
+              tenantId: context.tenantId,
+              userId: context.userId,
+              role: context.role,
+              branchId: context.branchId,
+              scopeType: context.scopeType
+            },
+            {
+              customerId: line.customerId,
+              type: "daily_susu",
+              amount: line.amount,
+              transactionBranchId: branchId,
+              notes: line.notes
+                ? `${line.notes} · batch ${current.id.slice(0, 8)}`
+                : `Batch ${current.id.slice(0, 8)}`
+            },
+            { skipBranchFloat: true }
           );
+          await claim.finish(201, tx);
+          transactionId = tx.id;
+        } catch (error) {
+          claim.abort();
+          const msg = error instanceof Error ? error.message : String(error);
+          if (msg.includes(customer.fullName)) {
+            throw error;
+          }
+          throw new Error(`${customerLabel}: ${msg}`);
         }
       }
-    }
 
-    if (preflightIssues.length > 0) {
-      throw new Error(preflightIssues.join("; "));
-    }
-  }
-
-  for (const line of current.lines) {
-    if (line.transactionId) {
-      continue;
-    }
-    const customer = await getCustomerById(context.tenantId, line.customerId);
-    if (!customer) {
-      throw new Error(`Customer not found for line ${line.id}`);
-    }
-    const customerLabel = customer.accountNumber
-      ? `${customer.fullName} (${customer.accountNumber})`
-      : customer.fullName;
-    const branchId = customer.homeBranchId ?? context.branchId;
-    if (!branchId) {
-      throw new Error(`No branch for customer ${customerLabel}`);
-    }
-
-    const claim = await beginIdempotency(context.tenantId, `collection-line:${line.id}`);
-    let transactionId = line.transactionId;
-    if (!claim.owned) {
-      const replay = claim.body as { id?: string; error?: string } | null;
-      if (claim.statusCode >= 300 || !replay?.id) {
-        throw new Error(replay?.error || `Line for ${customerLabel} is already being posted`);
+      if (!transactionId) {
+        continue;
       }
-      transactionId = replay.id;
-    } else {
-      try {
-        const tx = await createTransaction(
-          {
-            tenantId: context.tenantId,
-            userId: context.userId,
-            role: context.role,
-            branchId: context.branchId,
-            scopeType: context.scopeType
-          },
-          {
-            customerId: line.customerId,
-            type: "daily_susu",
-            amount: line.amount,
-            transactionBranchId: branchId,
-            notes: line.notes
-              ? `${line.notes} · batch ${current.id.slice(0, 8)}`
-              : `Batch ${current.id.slice(0, 8)}`
-          },
-          { skipBranchFloat: true }
-        );
-        await claim.finish(201, tx);
-        transactionId = tx.id;
-      } catch (error) {
-        claim.abort();
-        const msg = error instanceof Error ? error.message : String(error);
-        if (msg.includes(customer.fullName)) {
-          throw error;
-        }
-        throw new Error(`${customerLabel}: ${msg}`);
+      line.transactionId = transactionId;
+      postedCount += 1;
+
+      const supabase = getSupabaseAdminClient();
+      if (supabase) {
+        await supabase
+          .from("field_agent_collection_batch_lines")
+          .update({ transaction_id: transactionId })
+          .eq("id", line.id);
       }
+
+      activeBatchPostProgress.set(current.id, {
+        tenantId: context.tenantId,
+        batchId: current.id,
+        phase: "posting",
+        totalLines: current.lines.length,
+        postedLines: postedCount,
+        startedAt,
+        updatedAt: new Date().toISOString()
+      });
     }
 
-    if (!transactionId) {
-      continue;
-    }
-    line.transactionId = transactionId;
+    activeBatchPostProgress.set(current.id, {
+      tenantId: context.tenantId,
+      batchId: current.id,
+      phase: "finalizing",
+      totalLines: current.lines.length,
+      postedLines: current.lines.length,
+      startedAt,
+      updatedAt: new Date().toISOString()
+    });
 
-    const supabase = getSupabaseAdminClient();
-    if (supabase) {
-      await supabase
-        .from("field_agent_collection_batch_lines")
-        .update({ transaction_id: transactionId })
-        .eq("id", line.id);
-    }
+    batch = current;
+
+    batch.status = "posted";
+    batch.postedAt = new Date().toISOString();
+    batch.postedBy = context.userId;
+    await persistBatch(batch);
+  } finally {
+    activeBatchPostProgress.delete(current.id);
   }
-
-  batch = current;
-
-  batch.status = "posted";
-  batch.postedAt = new Date().toISOString();
-  batch.postedBy = context.userId;
-  await persistBatch(batch);
 
   await markCalloverReportsReviewed(
     batch.tenantId,

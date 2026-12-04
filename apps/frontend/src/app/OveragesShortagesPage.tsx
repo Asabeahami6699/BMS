@@ -342,6 +342,42 @@ export function OveragesShortagesPage({ role }: Props) {
                     </div>
                   </div>
 
+                  {v.batchReversals && v.batchReversals.count > 0 ? (
+                    <div
+                      role="note"
+                      style={{
+                        margin: "0.5rem 0",
+                        padding: "0.55rem 0.75rem",
+                        borderRadius: "8px",
+                        background: "var(--warning-soft)",
+                        border: "1px solid color-mix(in srgb, var(--warning) 35%, transparent)",
+                        fontSize: "0.82rem",
+                        lineHeight: 1.45
+                      }}
+                    >
+                      <strong style={{ color: "var(--warning)" }}>
+                        Post-posting reversal linked to this batch:{" "}
+                        {formatMoney(v.batchReversals.totalAmount)} reversed (
+                        {v.batchReversals.count} transaction
+                        {v.batchReversals.count === 1 ? "" : "s"})
+                      </strong>
+                      <div className="muted" style={{ marginTop: "0.18rem" }}>
+                        Net posted collections after reversal:{" "}
+                        <strong>{formatMoney(v.batchReversals.netPostedAfterReversals)}</strong>{" "}
+                        (original batch total: {formatMoney(v.batchTotal)} · cash received:{" "}
+                        {formatMoney(v.cashReceived)})
+                      </div>
+                      <ul style={{ margin: "0.35rem 0 0", paddingLeft: "1.1rem" }}>
+                        {v.batchReversals.items.map((rev) => (
+                          <li key={rev.transactionId}>
+                            <strong>{rev.customerName}</strong> — {formatMoney(rev.amount)}
+                            {rev.reason ? ` (${rev.reason})` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
                   {!active ? (
                     <div className="callover-variance-card__actions">
                       {v.varianceType === "shortage" ? (

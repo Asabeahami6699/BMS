@@ -2093,6 +2093,82 @@ export async function searchActiveCustomers(
 
 
 
+export async function getCustomersByIdsLite(
+  tenantId: string,
+  customerIds: string[]
+): Promise<Map<string, Customer>> {
+  const uniqueIds = [...new Set(customerIds.filter((id) => Boolean(id && id.trim())))];
+  const result = new Map<string, Customer>();
+  if (uniqueIds.length === 0) {
+    return result;
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    const idSet = new Set(uniqueIds);
+    for (const customer of getTenantCustomers(tenantId)) {
+      if (idSet.has(customer.id)) {
+        result.set(customer.id, {
+          ...customer,
+          photoUrl: undefined,
+          idCardPhotoUrl: undefined
+        });
+      }
+    }
+    return result;
+  }
+
+  const CHUNK = 100;
+  let useFallbackCols = false;
+  const kycCols = new Set<string>(SIMPLIFIED_KYC_COLUMNS);
+  const savingsCols = new Set<string>(SAVINGS_INITIAL_DEPOSIT_COLUMNS);
+  const fallbackCols = LIGHT_CUSTOMER_COLUMNS.split(",")
+    .filter(
+      (col) =>
+        !col.startsWith("pending_daily_contribution_") &&
+        !kycCols.has(col) &&
+        !savingsCols.has(col)
+    )
+    .join(",");
+
+  for (let i = 0; i < uniqueIds.length; i += CHUNK) {
+    const slice = uniqueIds.slice(i, i + CHUNK);
+    let { data, error } = await supabase
+      .from("customers")
+      .select(useFallbackCols ? fallbackCols : LIGHT_CUSTOMER_COLUMNS)
+      .eq("tenant_id", tenantId)
+      .in("id", slice);
+
+    if (
+      error &&
+      !useFallbackCols &&
+      (isMissingPendingDailyColumn(error.message) ||
+        isMissingIdCardTypeColumn(error.message) ||
+        isMissingSavingsInitialDepositColumn(error.message))
+    ) {
+      useFallbackCols = true;
+      const retry = await supabase
+        .from("customers")
+        .select(fallbackCols)
+        .eq("tenant_id", tenantId)
+        .in("id", slice);
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      throw new Error(`Failed to bulk fetch customers: ${error.message}`);
+    }
+
+    for (const row of data ?? []) {
+      const mapped = mapCustomerRow(row as unknown as Record<string, unknown>);
+      result.set(mapped.id, mapped);
+    }
+  }
+
+  return result;
+}
+
 export async function getCustomerById(tenantId: string, customerId: string): Promise<Customer | undefined> {
 
   const supabase = getSupabaseAdminClient();

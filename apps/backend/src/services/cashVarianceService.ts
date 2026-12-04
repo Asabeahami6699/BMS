@@ -2,9 +2,9 @@ import { formatAccountAmount } from "@bms/shared";
 import { randomUUID } from "node:crypto";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { listUsersByTenant } from "./authStore.js";
-import { getCustomerById } from "./customerService.js";
+import { getCustomerById, getCustomersByIdsLite } from "./customerService.js";
 import { createAgentNotification } from "./notificationService.js";
-import { createTransaction } from "./transactionService.js";
+import { createTransaction, listTransactions } from "./transactionService.js";
 import type { CashVarianceStatus, CollectionBatch } from "./collectionBatchService.js";
 
 export type CashVarianceType = "shortage" | "overage";
@@ -15,6 +15,22 @@ export type CashVarianceSettlementMethod =
   | "customer_correction"
   | "write_off"
   | "other";
+
+export type BatchReversalLineSummary = {
+  transactionId: string;
+  customerId: string;
+  customerName: string;
+  amount: number;
+  reason?: string;
+  reversedAt: string;
+};
+
+export type BatchReversalSummary = {
+  count: number;
+  totalAmount: number;
+  netPostedAfterReversals: number;
+  items: BatchReversalLineSummary[];
+};
 
 export type CashVarianceCase = {
   id: string;
@@ -37,6 +53,7 @@ export type CashVarianceCase = {
   fieldAgentName?: string;
   fieldAgentEmail?: string;
   settlements?: CashVarianceSettlement[];
+  batchReversals?: BatchReversalSummary;
 };
 
 export type CashVarianceSettlement = {
@@ -124,6 +141,135 @@ async function attachAgentNames(
       ...c,
       fieldAgentName: user?.fullName?.trim() || user?.email || c.fieldAgentId.slice(0, 8),
       fieldAgentEmail: user?.email
+    };
+  });
+}
+
+async function attachBatchReversalSummaries(
+  tenantId: string,
+  cases: CashVarianceCase[]
+): Promise<CashVarianceCase[]> {
+  if (cases.length === 0) {
+    return cases;
+  }
+  const batchIds = [...new Set(cases.map((c) => c.batchId).filter(Boolean))];
+  if (batchIds.length === 0) {
+    return cases;
+  }
+
+  type RawRev = {
+    batchId: string;
+    transactionId: string;
+    customerId: string;
+    amount: number;
+    reason?: string;
+    reversedAt: string;
+  };
+  const revsByBatch = new Map<string, RawRev[]>();
+  const supabase = getSupabaseAdminClient();
+
+  if (supabase) {
+    const lineTxToBatch = new Map<string, string>();
+    const CHUNK = 100;
+    for (let i = 0; i < batchIds.length; i += CHUNK) {
+      const slice = batchIds.slice(i, i + CHUNK);
+      const { data: lineRows, error: lineErr } = await supabase
+        .from("field_agent_collection_batch_lines")
+        .select("batch_id, transaction_id")
+        .in("batch_id", slice)
+        .not("transaction_id", "is", null);
+      if (!lineErr && lineRows) {
+        for (const row of lineRows) {
+          if (row.transaction_id) {
+            lineTxToBatch.set(String(row.transaction_id), String(row.batch_id));
+          }
+        }
+      }
+    }
+
+    const txIds = [...lineTxToBatch.keys()];
+    for (let i = 0; i < txIds.length; i += CHUNK) {
+      const slice = txIds.slice(i, i + CHUNK);
+      const { data: txRows, error: txErr } = await supabase
+        .from("customer_transactions")
+        .select("id, customer_id, amount, reversal_reason, reversed_at")
+        .eq("tenant_id", tenantId)
+        .in("id", slice)
+        .not("reversed_at", "is", null);
+      if (!txErr && txRows) {
+        for (const r of txRows) {
+          const txId = String(r.id);
+          const bId = lineTxToBatch.get(txId);
+          if (!bId) continue;
+          const list = revsByBatch.get(bId) ?? [];
+          list.push({
+            batchId: bId,
+            transactionId: txId,
+            customerId: String(r.customer_id),
+            amount: Number(r.amount ?? 0),
+            reason: r.reversal_reason ? String(r.reversal_reason) : undefined,
+            reversedAt: String(r.reversed_at)
+          });
+          revsByBatch.set(bId, list);
+        }
+      }
+    }
+  } else {
+    const batchByPrefix = new Map(batchIds.map((id) => [id.slice(0, 8).toLowerCase(), id]));
+    const memTxs = await listTransactions(tenantId);
+    for (const tx of memTxs) {
+      if (tx.type !== "daily_susu" || !tx.reversedAt) continue;
+      const match = (tx.notes ?? "").toLowerCase().match(/batch\s+([a-f0-9]{8})/);
+      const matchedBatchId = match ? batchByPrefix.get(match[1]) : undefined;
+      if (!matchedBatchId) continue;
+      const list = revsByBatch.get(matchedBatchId) ?? [];
+      list.push({
+        batchId: matchedBatchId,
+        transactionId: tx.id,
+        customerId: tx.customerId,
+        amount: tx.amount,
+        reason: tx.reversalReason,
+        reversedAt: tx.reversedAt
+      });
+      revsByBatch.set(matchedBatchId, list);
+    }
+  }
+
+  if (revsByBatch.size === 0) {
+    return cases;
+  }
+
+  const allCustomerIds = [
+    ...new Set([...revsByBatch.values()].flatMap((list) => list.map((r) => r.customerId)))
+  ];
+  const customersById = await getCustomersByIdsLite(tenantId, allCustomerIds).catch(
+    () => new Map()
+  );
+
+  return cases.map((c) => {
+    const revs = revsByBatch.get(c.batchId);
+    if (!revs || revs.length === 0) {
+      return c;
+    }
+    const totalAmount = roundMoney(revs.reduce((sum, r) => sum + r.amount, 0));
+    const netPostedAfterReversals = roundMoney(Math.max(0, c.batchTotal - totalAmount));
+    return {
+      ...c,
+      batchReversals: {
+        count: revs.length,
+        totalAmount,
+        netPostedAfterReversals,
+        items: revs
+          .sort((a, b) => b.reversedAt.localeCompare(a.reversedAt))
+          .map((r) => ({
+            transactionId: r.transactionId,
+            customerId: r.customerId,
+            customerName: customersById.get(r.customerId)?.fullName ?? r.customerId.slice(0, 8),
+            amount: roundMoney(r.amount),
+            reason: r.reason,
+            reversedAt: r.reversedAt
+          }))
+      }
     };
   });
 }
@@ -371,10 +517,11 @@ export async function listCashVariances(
     if (error) {
       throw new Error(`Failed to list cash variances: ${error.message}`);
     }
-    return attachAgentNames(
+    const named = await attachAgentNames(
       context.tenantId,
       (data ?? []).map((row) => mapCaseRow(row as Record<string, unknown>))
     );
+    return attachBatchReversalSummaries(context.tenantId, named).catch(() => named);
   }
 
   let cases = [...memoryCases.values()].filter((c) => c.tenantId === context.tenantId);
@@ -406,7 +553,8 @@ export async function listCashVariances(
     }
   }
   cases.sort((a, b) => b.businessDate.localeCompare(a.businessDate));
-  return attachAgentNames(context.tenantId, cases);
+  const named = await attachAgentNames(context.tenantId, cases);
+  return attachBatchReversalSummaries(context.tenantId, named).catch(() => named);
 }
 
 export async function listMyCashVariances(

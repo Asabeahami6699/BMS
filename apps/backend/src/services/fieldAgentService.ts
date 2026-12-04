@@ -130,20 +130,43 @@ export async function getFieldAgentTodayCollections(
     return fromBatch;
   }
 
-  const transactions = await listTransactions(context.tenantId);
-  const items = transactions
-    .filter(
-      (tx) =>
-        tx.fieldAgentId === context.userId &&
-        tx.type === "daily_susu" &&
-        !tx.reversedAt &&
-        isToday(tx.createdAt)
-    )
-    .map((tx) => ({
-      customerId: tx.customerId,
-      amount: tx.amount,
-      createdAt: tx.createdAt
-    }));
+  let items: Array<{ customerId: string; amount: number; createdAt: string }> = [];
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const startIso = todayStartIso();
+    const { data, error } = await supabase
+      .from("customer_transactions")
+      .select("customer_id, amount, created_at")
+      .eq("tenant_id", context.tenantId)
+      .eq("field_agent_id", context.userId)
+      .eq("type", "daily_susu")
+      .is("reversed_at", null)
+      .gte("created_at", startIso)
+      .order("created_at", { ascending: true })
+      .limit(2000);
+    if (!error && data) {
+      items = data.map((row) => ({
+        customerId: String(row.customer_id),
+        amount: Number(row.amount ?? 0),
+        createdAt: String(row.created_at)
+      }));
+    }
+  } else {
+    const transactions = await listTransactions(context.tenantId);
+    items = transactions
+      .filter(
+        (tx) =>
+          tx.fieldAgentId === context.userId &&
+          tx.type === "daily_susu" &&
+          !tx.reversedAt &&
+          isToday(tx.createdAt)
+      )
+      .map((tx) => ({
+        customerId: tx.customerId,
+        amount: tx.amount,
+        createdAt: tx.createdAt
+      }));
+  }
 
   const grouped = new Map<
     string,
@@ -262,15 +285,45 @@ export async function getFieldAgentDashboard(
     ).length;
   }
 
-  const transactions = await listTransactions(context.tenantId);
-  const agentMonthTx = transactions.filter(
-    (tx) =>
-      tx.fieldAgentId === context.userId &&
-      tx.type === "daily_susu" &&
-      !tx.reversedAt &&
-      isInRange(tx.createdAt, period.startIso, period.endIso)
-  );
-  const totalCollectedThisMonth = agentMonthTx.reduce((sum, tx) => sum + tx.amount, 0);
+  let totalCollectedThisMonth = 0;
+  if (supabase) {
+    const PAGE_SIZE = 1000;
+    let offset = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from("customer_transactions")
+        .select("amount")
+        .eq("tenant_id", context.tenantId)
+        .eq("field_agent_id", context.userId)
+        .eq("type", "daily_susu")
+        .is("reversed_at", null)
+        .gte("created_at", period.startIso)
+        .lte("created_at", period.endIso)
+        .order("id", { ascending: true })
+        .range(offset, offset + PAGE_SIZE - 1);
+      if (error || !data || data.length === 0) {
+        break;
+      }
+      for (const row of data) {
+        totalCollectedThisMonth += Number(row.amount ?? 0);
+      }
+      if (data.length < PAGE_SIZE) {
+        break;
+      }
+      offset += PAGE_SIZE;
+    }
+    totalCollectedThisMonth = Math.round(totalCollectedThisMonth * 100) / 100;
+  } else {
+    const transactions = await listTransactions(context.tenantId);
+    const agentMonthTx = transactions.filter(
+      (tx) =>
+        tx.fieldAgentId === context.userId &&
+        tx.type === "daily_susu" &&
+        !tx.reversedAt &&
+        isInRange(tx.createdAt, period.startIso, period.endIso)
+    );
+    totalCollectedThisMonth = agentMonthTx.reduce((sum, tx) => sum + tx.amount, 0);
+  }
 
   const todayCollections = await getFieldAgentTodayCollections(context);
   const collectedToday = todayCollections.customerIds.length;

@@ -813,8 +813,8 @@ export function SusuClosingBalancesPage({ role }: Props) {
             <section className="card susu-closing-till-source" aria-label="Today's EOD readiness checklist">
               <h3>Today&apos;s EOD readiness checklist ({businessDate})</h3>
               <p className="muted">
-                Complete all three steps in order so every cedi in branch tills and field batches
-                settles cleanly into Expected closing vault before saving.
+                Verify every item below before saving so every cedi across branch tills, field
+                batches, initial deposits, and payouts settles cleanly into Expected closing vault.
               </p>
               <div className="susu-closing-formula__grid">
                 <div>
@@ -842,7 +842,8 @@ export function SusuClosingBalancesPage({ role }: Props) {
                       ? "All posted ✓"
                       : `${snapshot.todayEodStatus.pendingBatchCount} pending · ${snapshot.todayEodStatus.draftBatchCount} draft`}
                   </strong>
-                  {snapshot.todayEodStatus.pendingBatchCount > 0 ? (
+                  {snapshot.todayEodStatus.pendingBatchCount > 0 ||
+                  snapshot.todayEodStatus.draftBatchCount > 0 ? (
                     <div style={{ marginTop: "0.35rem" }}>
                       <Link to="/app/susu/callover-batches" className="button secondary button--sm">
                         Review Callover batches
@@ -863,6 +864,69 @@ export function SusuClosingBalancesPage({ role }: Props) {
                     <div style={{ marginTop: "0.35rem" }}>
                       <Link to="/app/susu/till-float" className="button secondary button--sm">
                         Manage tills (Till float)
+                      </Link>
+                    </div>
+                  ) : null}
+                </div>
+                <div>
+                  <span className="muted">4. Initial savings deposits with mobilizers</span>
+                  <strong
+                    style={
+                      (snapshot.todayEodStatus.unsettledInitialDepositCount ?? 0) > 0
+                        ? { color: "var(--warning)" }
+                        : undefined
+                    }
+                  >
+                    {(snapshot.todayEodStatus.unsettledInitialDepositCount ?? 0) === 0
+                      ? "All settled ✓"
+                      : `${snapshot.todayEodStatus.unsettledInitialDepositCount} unsettled · ${formatMoney(snapshot.todayEodStatus.unsettledInitialDepositAmount ?? 0)}`}
+                  </strong>
+                  {(snapshot.todayEodStatus.unsettledInitialDepositCount ?? 0) > 0 ? (
+                    <div style={{ marginTop: "0.35rem" }}>
+                      <Link to="/app/susu/callover-batches" className="button secondary button--sm">
+                        Settle via Callover
+                      </Link>
+                    </div>
+                  ) : null}
+                </div>
+                <div>
+                  <span className="muted">5. Pending withdrawal payouts</span>
+                  <strong
+                    style={
+                      (snapshot.todayEodStatus.pendingWithdrawalPayoutCount ?? 0) > 0
+                        ? { color: "var(--warning)" }
+                        : undefined
+                    }
+                  >
+                    {(snapshot.todayEodStatus.pendingWithdrawalPayoutCount ?? 0) === 0
+                      ? "None open ✓"
+                      : `${snapshot.todayEodStatus.pendingWithdrawalPayoutCount} open · ${formatMoney(snapshot.todayEodStatus.pendingWithdrawalPayoutAmount ?? 0)}`}
+                  </strong>
+                  {(snapshot.todayEodStatus.pendingWithdrawalPayoutCount ?? 0) > 0 ? (
+                    <div style={{ marginTop: "0.35rem" }}>
+                      <Link to="/app/susu/withdrawals" className="button secondary button--sm">
+                        Review Withdrawals
+                      </Link>
+                    </div>
+                  ) : null}
+                </div>
+                <div>
+                  <span className="muted">6. Orphan batch transactions ({businessDate})</span>
+                  <strong
+                    style={
+                      (snapshot.todayEodStatus.orphanBatchTxCount ?? 0) > 0
+                        ? { color: "var(--danger)" }
+                        : undefined
+                    }
+                  >
+                    {(snapshot.todayEodStatus.orphanBatchTxCount ?? 0) === 0
+                      ? "None found ✓"
+                      : `${snapshot.todayEodStatus.orphanBatchTxCount} orphan · ${formatMoney(snapshot.todayEodStatus.orphanBatchTxAmount ?? 0)}`}
+                  </strong>
+                  {(snapshot.todayEodStatus.orphanBatchTxCount ?? 0) > 0 ? (
+                    <div style={{ marginTop: "0.35rem" }}>
+                      <Link to="/app/susu/collections" className="button secondary button--sm">
+                        Inspect Transactions
                       </Link>
                     </div>
                   ) : null}

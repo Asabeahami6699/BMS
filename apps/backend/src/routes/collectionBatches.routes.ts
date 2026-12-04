@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requirePermission } from "../middleware/requirePermission.js";
 import {
   cancelUnpostedCollectionBatch,
+  getBatchPostProgress,
   getCollectionBatchById,
   listPendingCollectionBatches,
   listPostedCollectionBatches,
@@ -98,6 +99,16 @@ collectionBatchesRouter.get("/posted", requirePermission("transactions.read"), a
       error: error instanceof Error ? error.message : "Failed to list posted batches"
     });
   }
+});
+
+collectionBatchesRouter.get("/:id/progress", requirePermission("transactions.read"), (req, res) => {
+  if (!requireCoordinator(req, res)) {
+    return;
+  }
+  const context = req.userContext!;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const progress = getBatchPostProgress(context.tenantId, id);
+  res.json({ active: Boolean(progress), progress });
 });
 
 collectionBatchesRouter.get("/cash-variances", requirePermission("transactions.read"), async (req, res) => {

@@ -1870,6 +1870,22 @@ export type CashVarianceSettlementMethod =
   | "write_off"
   | "other";
 
+export type BatchReversalLineSummary = {
+  transactionId: string;
+  customerId: string;
+  customerName: string;
+  amount: number;
+  reason?: string;
+  reversedAt: string;
+};
+
+export type BatchReversalSummary = {
+  count: number;
+  totalAmount: number;
+  netPostedAfterReversals: number;
+  items: BatchReversalLineSummary[];
+};
+
 export type CashVarianceCase = {
   id: string;
   tenantId: string;
@@ -1891,6 +1907,7 @@ export type CashVarianceCase = {
   fieldAgentName?: string;
   fieldAgentEmail?: string;
   source?: "field_agent";
+  batchReversals?: BatchReversalSummary;
 };
 
 export type TellerTillCashVarianceCase = {
@@ -1996,6 +2013,18 @@ export type PostedCollectionBatch = PendingCollectionBatch & {
   openNextBatchSequence?: number;
   isLatestBatchForAgent: boolean;
   canUnlockExtraBatch: boolean;
+  reversedLinesCount?: number;
+  reversedAmount?: number;
+  netPostedAfterReversals?: number;
+};
+
+export type BatchPostProgress = {
+  batchId: string;
+  phase: "validating" | "posting" | "finalizing";
+  totalLines: number;
+  postedLines: number;
+  startedAt: string;
+  updatedAt: string;
 };
 
 export async function listPendingCollectionBatches(params?: {
@@ -2106,6 +2135,17 @@ export async function getCollectionBatch(batchId: string): Promise<PendingCollec
   return fetchJson<PendingCollectionBatch>(`${API_BASE_URL}/api/v1/collection-batches/${batchId}`, {
     headers: authHeaders()
   });
+}
+
+export async function getCollectionBatchPostProgress(
+  batchId: string
+): Promise<{ active: boolean; progress: BatchPostProgress | null }> {
+  return fetchJson<{ active: boolean; progress: BatchPostProgress | null }>(
+    `${API_BASE_URL}/api/v1/collection-batches/${batchId}/progress`,
+    {
+      headers: authHeaders()
+    }
+  );
 }
 
 export async function postCollectionBatch(
@@ -3706,6 +3746,12 @@ export type SusuClosingBalanceSnapshot = {
     draftBatchCount: number;
     priorClosingSaved: boolean;
     priorBusinessDate: string;
+    unsettledInitialDepositCount?: number;
+    unsettledInitialDepositAmount?: number;
+    pendingWithdrawalPayoutCount?: number;
+    pendingWithdrawalPayoutAmount?: number;
+    orphanBatchTxCount?: number;
+    orphanBatchTxAmount?: number;
   };
   reconciliationCheck?: {
     balanced: boolean;

@@ -39,6 +39,78 @@ export async function computeCustomerBalance(tenantId: string, customerId: strin
   }, 0);
 }
 
+/**
+ * Bulk-compute ledger balances for many customers using chunked, paginated queries
+ * so PostgREST's 1,000-row cap can never truncate balances on busy tenants.
+ */
+export async function computeCustomerBalancesBulk(
+  tenantId: string,
+  customerIds: string[]
+): Promise<Map<string, number>> {
+  const uniqueIds = [...new Set(customerIds.filter((id) => Boolean(id && id.trim())))];
+  const balances = new Map<string, number>();
+  for (const id of uniqueIds) {
+    balances.set(id, 0);
+  }
+  if (uniqueIds.length === 0) {
+    return balances;
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    const idSet = new Set(uniqueIds);
+    for (const entry of tenantEntries(tenantId)) {
+      if (!idSet.has(entry.customerId)) continue;
+      const prev = balances.get(entry.customerId) ?? 0;
+      balances.set(
+        entry.customerId,
+        entry.entryType === "credit" ? prev + entry.amount : prev - entry.amount
+      );
+    }
+    for (const [id, val] of balances.entries()) {
+      balances.set(id, Math.round(val * 100) / 100);
+    }
+    return balances;
+  }
+
+  const CHUNK = 50;
+  const PAGE_SIZE = 1000;
+  for (let i = 0; i < uniqueIds.length; i += CHUNK) {
+    const slice = uniqueIds.slice(i, i + CHUNK);
+    let offset = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from("ledger_entries")
+        .select("customer_id, entry_type, amount")
+        .eq("tenant_id", tenantId)
+        .in("customer_id", slice)
+        .order("id", { ascending: true })
+        .range(offset, offset + PAGE_SIZE - 1);
+
+      if (error) {
+        throw new Error(`Failed to bulk compute balances: ${error.message}`);
+      }
+
+      const rows = data ?? [];
+      for (const row of rows) {
+        const cid = String(row.customer_id);
+        const amount = Number(row.amount ?? 0);
+        const prev = balances.get(cid) ?? 0;
+        balances.set(cid, row.entry_type === "credit" ? prev + amount : prev - amount);
+      }
+      if (rows.length < PAGE_SIZE) {
+        break;
+      }
+      offset += PAGE_SIZE;
+    }
+  }
+
+  for (const [id, val] of balances.entries()) {
+    balances.set(id, Math.round(val * 100) / 100);
+  }
+  return balances;
+}
+
 /** True when a debit ledger row exists for this customer transaction. */
 export async function hasLedgerDebitForTransaction(
   tenantId: string,

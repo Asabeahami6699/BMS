@@ -1,12 +1,14 @@
 import { formatAccountAmount } from "@bms/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import type {
-  AppRole,
-  CashVarianceCase,
-  CashVarianceSettlementMethod,
-  PendingCollectionBatch,
-  PostedCollectionBatch
+import {
+  getCollectionBatchPostProgress,
+  type AppRole,
+  type BatchPostProgress,
+  type CashVarianceCase,
+  type CashVarianceSettlementMethod,
+  type PendingCollectionBatch,
+  type PostedCollectionBatch
 } from "./api";
 import { useToast } from "../components/Toast";
 import { toUserFacingError } from "../lib/networkError";
@@ -228,6 +230,9 @@ export function CalloverBatchesPage({ role }: Props) {
   const allReady = allLineReady && allCashReady;
 
   const postingRef = useRef(false);
+  const [postProgressByBatchId, setPostProgressByBatchId] = useState<
+    Record<string, BatchPostProgress>
+  >({});
 
   async function handlePostBatch(batch: PendingCollectionBatch) {
     if (postingRef.current) {
@@ -273,6 +278,29 @@ export function CalloverBatchesPage({ role }: Props) {
       delete next[batch.id];
       return next;
     });
+    const startedIso = new Date().toISOString();
+    setPostProgressByBatchId((prev) => ({
+      ...prev,
+      [batch.id]: {
+        batchId: batch.id,
+        phase: "validating",
+        totalLines: batch.lines.length,
+        postedLines: batch.lines.filter((l) => Boolean(l.transactionId)).length,
+        startedAt: startedIso,
+        updatedAt: startedIso
+      }
+    }));
+    let pollActive = true;
+    const pollTimer = window.setInterval(() => {
+      if (!pollActive) return;
+      void getCollectionBatchPostProgress(batch.id)
+        .then((res) => {
+          if (pollActive && res.active && res.progress) {
+            setPostProgressByBatchId((prev) => ({ ...prev, [batch.id]: res.progress! }));
+          }
+        })
+        .catch(() => undefined);
+    }, 700);
     try {
       const posted = await postBatch(batch.id, cash.amount, {
         confirmDifferencesReviewed: hasDiffs,
@@ -294,6 +322,14 @@ export function CalloverBatchesPage({ role }: Props) {
       showToast(message, "error");
       void refreshSilent();
     } finally {
+      pollActive = false;
+      window.clearInterval(pollTimer);
+      setPostProgressByBatchId((prev) => {
+        if (!prev[batch.id]) return prev;
+        const next = { ...prev };
+        delete next[batch.id];
+        return next;
+      });
       postingRef.current = false;
     }
   }
@@ -1024,6 +1060,63 @@ export function CalloverBatchesPage({ role }: Props) {
                   </p>
                 ) : null}
 
+                {postProgressByBatchId[batch.id] ? (() => {
+                  const prog = postProgressByBatchId[batch.id];
+                  const pct =
+                    prog.totalLines > 0
+                      ? Math.min(100, Math.round((prog.postedLines / prog.totalLines) * 100))
+                      : 0;
+                  const label =
+                    prog.phase === "validating"
+                      ? `Validating ${prog.totalLines} line${prog.totalLines === 1 ? "" : "s"}…`
+                      : prog.phase === "finalizing"
+                        ? "Finalizing batch…"
+                        : `Posting ${prog.postedLines} of ${prog.totalLines} line${prog.totalLines === 1 ? "" : "s"} (${pct}%)…`;
+                  return (
+                    <div
+                      role="status"
+                      style={{
+                        margin: "0.5rem 0",
+                        padding: "0.55rem 0.7rem",
+                        borderRadius: "8px",
+                        border: "1px solid var(--border)",
+                        background: "var(--bg-surface-2, var(--bg-surface))"
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          fontSize: "0.82rem",
+                          fontWeight: 600,
+                          marginBottom: "0.35rem"
+                        }}
+                      >
+                        <span>{label}</span>
+                        <span>{pct}%</span>
+                      </div>
+                      <div
+                        style={{
+                          height: "6px",
+                          borderRadius: "999px",
+                          background: "var(--border)",
+                          overflow: "hidden"
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${prog.phase === "validating" ? Math.max(8, pct) : pct}%`,
+                            height: "100%",
+                            background: "var(--primary)",
+                            transition: "width 0.25s ease"
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })() : null}
+
                 {batchPostError ? (
                   <div className="callover-batch-card__diff-box" role="alert">
                     <div
@@ -1385,6 +1478,14 @@ export function CalloverBatchesPage({ role }: Props) {
                             {pb.openNextBatchStatus === "pending_approval" ? "pending" : "open"}
                           </span>
                         ) : null}
+                        {(pb.reversedAmount ?? 0) > 0 ? (
+                          <span
+                            className="callover-batch-card__badge callover-batch-card__badge--shortage"
+                            title={`Net posted after reversals: ${formatMoney(pb.netPostedAfterReversals ?? Math.max(0, pb.totalAmount - (pb.reversedAmount ?? 0)))}`}
+                          >
+                            Reversed {formatMoney(pb.reversedAmount ?? 0)} ({pb.reversedLinesCount ?? 1})
+                          </span>
+                        ) : null}
                       </div>
                       <p className="muted callover-batch-card__meta">
                         {branchLabel(pb.branchId)}
@@ -1392,6 +1493,16 @@ export function CalloverBatchesPage({ role }: Props) {
                         {pb.lineCount} line{pb.lineCount === 1 ? "" : "s"}
                         <span aria-hidden> · </span>
                         Batch {formatMoney(pb.totalAmount)}
+                        {(pb.reversedAmount ?? 0) > 0 ? (
+                          <>
+                            <span aria-hidden> · </span>
+                            Net after reversal{" "}
+                            {formatMoney(
+                              pb.netPostedAfterReversals ??
+                                Math.max(0, pb.totalAmount - (pb.reversedAmount ?? 0))
+                            )}
+                          </>
+                        ) : null}
                         {(pb.initialDepositHandover?.expectedTotal ?? 0) > 0 ? (
                           <>
                             <span aria-hidden> + </span>
