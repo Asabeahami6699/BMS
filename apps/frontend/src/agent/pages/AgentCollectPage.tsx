@@ -613,54 +613,48 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
             const paymentCount = item.entryCount ?? 1;
 
             return (
-              <article key={customerId} className="agent-list-item agent-customer-card">
-                <div className="agent-customer-card-head">
-                  <strong>{fullName}</strong>
-                  <span className="status-pill status-pill--active">Collected</span>
+              <article key={customerId} className="agent-list-item agent-customer-card agent-collected-card">
+                <div className="agent-collected-card__layout">
+                  <div className="agent-collected-card__info">
+                    <strong className="agent-collected-card__name">{fullName}</strong>
+                    <p className="agent-customer-location">
+                      <span aria-hidden>📍</span>{" "}
+                      {customer ? formatCustomerAddress(customer) : accountNumber ?? "—"}
+                    </p>
+                    <p className="agent-customer-amount">
+                      {item.amount > 0 ? formatTotal(item.amount) : "—"}
+                      {paymentCount > 1 ? (
+                        <span className="muted"> · {paymentCount} payments</span>
+                      ) : null}
+                    </p>
+                    <p className="muted agent-collected-card__time">
+                      {new Date(item.createdAt).toLocaleTimeString()}
+                    </p>
+                  </div>
+
+                  <div className="agent-collected-card__side">
+                    <span className="status-pill status-pill--active">Collected</span>
+                    <div className="agent-collected-card__actions">
+                      {customer ? (
+                        <button
+                          type="button"
+                          className="button secondary agent-collected-card__btn"
+                          onClick={() => openCollection(customer, true)}
+                        >
+                          Top up
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="button secondary agent-collected-card__btn"
+                        onClick={() => void handleShareReceipt(row)}
+                        title="Share collection receipt"
+                      >
+                        Share receipt
+                      </button>
+                    </div>
+                  </div>
                 </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.45rem",
-                    flexWrap: "wrap",
-                    margin: "0.35rem 0 0.25rem"
-                  }}
-                >
-                  {customer ? (
-                    <button
-                      type="button"
-                      className="button secondary agent-collect-topup-btn"
-                      style={{ margin: 0 }}
-                      onClick={() => openCollection(customer, true)}
-                    >
-                      Top up
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="button secondary agent-collect-topup-btn"
-                    style={{ margin: 0 }}
-                    onClick={() => void handleShareReceipt(row)}
-                  >
-                    Share receipt
-                  </button>
-                </div>
-
-                <p className="agent-customer-location">
-                  <span aria-hidden>📍</span>{" "}
-                  {customer ? formatCustomerAddress(customer) : accountNumber ?? "—"}
-                </p>
-
-                <p className="agent-customer-amount">
-                  {item.amount > 0 ? formatTotal(item.amount) : "—"}
-                  {paymentCount > 1 ? (
-                    <span className="muted"> · {paymentCount} payments</span>
-                  ) : null}
-                </p>
-
-                <p className="muted">{new Date(item.createdAt).toLocaleTimeString()}</p>
               </article>
             );
           })
