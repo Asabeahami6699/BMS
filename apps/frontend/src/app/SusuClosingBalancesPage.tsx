@@ -275,7 +275,36 @@ export function SusuClosingBalancesPage({ role }: Props) {
             <Link to="/app/susu/overages-shortages#os-branch-till">Overages/Shortages</Link>.
           </p>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+      </header>
+
+      <div className="agents-page__filters">
+        <label className="field agents-page__branch-filter">
+          <span>Branch</span>
+          <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.code})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field agents-page__branch-filter">
+          <span>Business date</span>
+          <input
+            type="date"
+            value={businessDate}
+            onChange={(e) => setBusinessDate(e.target.value)}
+          />
+        </label>
+        <div
+          style={{
+            marginLeft: "auto",
+            display: "flex",
+            gap: "0.5rem",
+            flexWrap: "wrap",
+            alignItems: "center"
+          }}
+        >
           <button
             type="button"
             className="button secondary"
@@ -306,27 +335,6 @@ export function SusuClosingBalancesPage({ role }: Props) {
             {loading ? "Loading…" : "Refresh"}
           </button>
         </div>
-      </header>
-
-      <div className="agents-page__filters">
-        <label className="field agents-page__branch-filter">
-          <span>Branch</span>
-          <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name} ({b.code})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field agents-page__branch-filter">
-          <span>Business date</span>
-          <input
-            type="date"
-            value={businessDate}
-            onChange={(e) => setBusinessDate(e.target.value)}
-          />
-        </label>
       </div>
 
       {loading && !snapshot ? (
@@ -556,7 +564,7 @@ export function SusuClosingBalancesPage({ role }: Props) {
               </div>
               {(snapshot.directToVaultDeposits ?? 0) > 0 ? (
                 <div>
-                  <span className="muted">Direct / approval deposits (off-till)</span>
+                  <span className="muted">Direct / approval &amp; initial deposits (off-till)</span>
                   <strong>+ {formatMoney(snapshot.directToVaultDeposits ?? 0)}</strong>
                 </div>
               ) : null}

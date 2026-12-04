@@ -106,7 +106,7 @@ export async function printBranchEodSummary(options: {
       <tr><td>− Cash issued to teller tills (${snapshot.tillSessionCount} session(s))</td><td class="num">−${money(snapshot.tillPhysicalCash)}</td></tr>
       <tr><td>+ Closed teller tills returned to vault</td><td class="num">+${money(snapshot.cashReturnedFromClosedTills)}</td></tr>
       <tr><td>+ Field agent callover deposits posted</td><td class="num">+${money(snapshot.fieldAgentDeposits)}</td></tr>
-      ${(snapshot.directToVaultDeposits ?? 0) > 0 ? `<tr><td>+ Direct / approval deposits (off-till into vault)</td><td class="num">+${money(snapshot.directToVaultDeposits ?? 0)}</td></tr>` : ""}
+      ${(snapshot.directToVaultDeposits ?? 0) > 0 ? `<tr><td>+ Direct / approval &amp; initial deposits (off-till into vault)</td><td class="num">+${money(snapshot.directToVaultDeposits ?? 0)}</td></tr>` : ""}
       <tr><td>− Field agent withdrawals from vault</td><td class="num">−${money(snapshot.fieldAgentWithdrawals)}</td></tr>
       ${(snapshot.directFromVaultWithdrawals ?? 0) > 0 ? `<tr><td>− Direct withdrawals (off-till from vault)</td><td class="num">−${money(snapshot.directFromVaultWithdrawals ?? 0)}</td></tr>` : ""}
       <tr><td>− Cash banked (Cash to bank)</td><td class="num">−${money(snapshot.cashToBank)}</td></tr>
