@@ -4,6 +4,7 @@ import {
   searchCustomers,
   submitCustomerRegistration,
   syncOfflineBatch,
+  uncollectCustomerFromDraftBatch,
   type Customer
 } from "../app/api";
 import { selectActiveCustomers, useAgentCustomerStore } from "./stores/agentCustomerStore";
@@ -15,6 +16,7 @@ import {
   getCachedCustomers,
   getOfflineQueue,
   recordOfflineItemFailures,
+  removeOfflineCollectionsForCustomer,
   removeOfflineItems
 } from "../lib/offlineQueue";
 import { toUserFacingError } from "../lib/networkError";
@@ -165,4 +167,33 @@ export async function submitCollectionOnlineOrQueue(payload: {
     }
     throw error;
   }
+}
+
+export async function uncollectCustomerOnlineOrOffline(
+  customerId: string,
+  amount: number
+): Promise<{ mode: "online" | "offline" }> {
+  const store = useAgentCollectionStore.getState();
+  const isLocalOnly = store.pendingLocalIds.includes(customerId);
+  const removedOffline = removeOfflineCollectionsForCustomer(customerId);
+
+  if (isLocalOnly) {
+    store.unmarkLocalCollected(customerId);
+    return { mode: "offline" };
+  }
+
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    if (removedOffline > 0) {
+      store.unmarkLocalCollected(customerId);
+      return { mode: "offline" };
+    }
+    throw new Error("Connect to the internet to uncollect a synced collection.");
+  }
+
+  const updated = await uncollectCustomerFromDraftBatch(customerId);
+  useAgentCollectionStore.getState().applyServerCollections(updated, {
+    customerId,
+    amount: -amount
+  });
+  return { mode: "online" };
 }

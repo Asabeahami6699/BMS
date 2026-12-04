@@ -33,6 +33,7 @@ type AgentCollectionState = {
     added?: { customerId: string; amount: number }
   ) => void;
   markCollected: (customerId: string, amount: number) => void;
+  unmarkLocalCollected: (customerId: string) => void;
   isCollectedToday: (customerId: string) => boolean;
   canRecordCollections: () => boolean;
   setBatchPendingApproval: (batchId: string) => void;
@@ -175,7 +176,10 @@ export const useAgentCollectionStore = create<AgentCollectionState>((set, get) =
     let nextKycRoom = server.simplifiedKycRoomByCustomer ?? prev.simplifiedKycRoomByCustomer;
     if (added && !server.simplifiedKycRoomByCustomer && nextKycRoom[added.customerId]) {
       const existing = nextKycRoom[added.customerId];
-      const nextBalance = Math.round((existing.currentBalance + added.amount) * 100) / 100;
+      const nextBalance = Math.max(
+        0,
+        Math.round((existing.currentBalance + added.amount) * 100) / 100
+      );
       const nextRemaining = Math.max(0, Math.round((existing.cap - nextBalance) * 100) / 100);
       const nextPct =
         existing.cap > 0 ? Math.min(100, Math.round((nextBalance / existing.cap) * 100)) : 100;
@@ -191,7 +195,7 @@ export const useAgentCollectionStore = create<AgentCollectionState>((set, get) =
     }
 
     let nextDormant = server.dormantDaysByCustomer ?? prev.dormantDaysByCustomer;
-    if (added && !server.dormantDaysByCustomer && nextDormant[added.customerId] != null) {
+    if (added && added.amount > 0 && !server.dormantDaysByCustomer && nextDormant[added.customerId] != null) {
       const copy = { ...nextDormant };
       delete copy[added.customerId];
       nextDormant = copy;
@@ -252,6 +256,37 @@ export const useAgentCollectionStore = create<AgentCollectionState>((set, get) =
           dormantDaysByCustomer: get().dormantDaysByCustomer,
           unlockReason: get().unlockReason,
           priorUnsubmittedBatches: get().priorUnsubmittedBatches
+        },
+        localPending
+      )
+    );
+  },
+
+  unmarkLocalCollected: (customerId) => {
+    const prev = get();
+    const localPending = prev.items.filter(
+      (i) => prev.pendingLocalIds.includes(i.customerId) && i.customerId !== customerId
+    );
+    const serverItems = prev.items.filter(
+      (i) => !prev.pendingLocalIds.includes(i.customerId) && i.customerId !== customerId
+    );
+    set(
+      buildState(
+        {
+          items: serverItems,
+          customerIds: serverItems.map((i) => i.customerId),
+          totalAmount: serverItems.reduce((sum, i) => sum + i.amount, 0),
+          batchStatus: prev.batchStatus,
+          batchId: prev.batchId,
+          batchSequence: prev.batchSequence,
+          postedBatchesTodayCount: prev.postedBatchesTodayCount,
+          postedTotalToday: prev.postedTotalToday,
+          postedCustomerTotalsToday: prev.postedCustomerTotalsToday,
+          sameDayCreditsByCustomer: prev.sameDayCreditsByCustomer,
+          simplifiedKycRoomByCustomer: prev.simplifiedKycRoomByCustomer,
+          dormantDaysByCustomer: prev.dormantDaysByCustomer,
+          unlockReason: prev.unlockReason,
+          priorUnsubmittedBatches: prev.priorUnsubmittedBatches
         },
         localPending
       )

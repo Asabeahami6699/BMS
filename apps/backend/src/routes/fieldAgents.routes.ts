@@ -15,7 +15,8 @@ import {
 import { submitCalloverReport } from "../services/calloverReportService.js";
 import {
   addCollectionBatchLine,
-  submitCollectionBatchForApproval
+  submitCollectionBatchForApproval,
+  uncollectCustomerFromDraftBatch
 } from "../services/collectionBatchService.js";
 import { listMyCashVariances } from "../services/cashVarianceService.js";
 import { resolveRequestBranchFilter } from "../middleware/branchScope.js";
@@ -329,6 +330,42 @@ fieldAgentsRouter.post("/me/collection-batches/lines", requirePermission("transa
     });
   }
 });
+
+fieldAgentsRouter.delete(
+  "/me/collection-batches/customers/:customerId",
+  requirePermission("transactions.read"),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (context.role !== "field_agent") {
+      res.status(403).json({ error: "Field agent access only" });
+      return;
+    }
+
+    const customerId = Array.isArray(req.params.customerId)
+      ? req.params.customerId[0]
+      : req.params.customerId;
+    try {
+      const collections = await uncollectCustomerFromDraftBatch(
+        {
+          tenantId: context.tenantId,
+          userId: context.userId,
+          role: context.role,
+          branchId: context.branchId
+        },
+        customerId
+      );
+      res.json(collections);
+    } catch (error) {
+      res.status(400).json({
+        error: error instanceof Error ? error.message : "Failed to uncollect customer"
+      });
+    }
+  }
+);
 
 fieldAgentsRouter.post(
   "/me/collection-batches/submit-for-approval",

@@ -87,6 +87,18 @@ export function removeOfflineItems(clientIds: string[]): void {
   writeQueue(readQueue().filter((item) => !ids.has(item.clientId)));
 }
 
+export function removeOfflineCollectionsForCustomer(customerId: string): number {
+  const queue = readQueue();
+  const next = queue.filter(
+    (item) => !(item.type === "daily_collection" && item.payload.customerId === customerId)
+  );
+  const removed = queue.length - next.length;
+  if (removed > 0) {
+    writeQueue(next);
+  }
+  return removed;
+}
+
 export function recordOfflineItemFailures(
   failures: Array<{ clientId: string; error: string }>
 ): void {

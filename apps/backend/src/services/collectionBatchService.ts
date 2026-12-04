@@ -1123,6 +1123,95 @@ export async function addCollectionBatchLine(
   };
 }
 
+export async function uncollectCustomerFromDraftBatch(
+  context: AgentContext,
+  customerId: string
+): Promise<FieldAgentTodayCollections> {
+  const cleanCustomerId = customerId.trim();
+  if (!cleanCustomerId) {
+    throw new Error("Customer ID is required");
+  }
+
+  const businessDate = todayDate();
+  const [batch, postedSummary] = await Promise.all([
+    loadBatchRow(context.tenantId, context.userId, businessDate),
+    loadPostedSummaryForDay(context.tenantId, context.userId, businessDate)
+  ]);
+
+  if (!batch) {
+    throw new Error("No open collection batch found for today");
+  }
+  if (batch.status === "pending_approval") {
+    throw new Error(
+      "Today's batch is already awaiting coordinator approval. Ask your coordinator to return or edit it."
+    );
+  }
+  if (batch.status === "posted") {
+    throw new Error(
+      "Today's batch is already posted. An admin or coordinator must reverse the posted transaction."
+    );
+  }
+
+  const matchingLines = batch.lines.filter((l) => l.customerId === cleanCustomerId);
+  if (matchingLines.length === 0) {
+    const summary = toTodayCollections(batch, postedSummary);
+    return {
+      ...summary,
+      items: await enrichTodayCollectionItems(context.tenantId, summary.items)
+    };
+  }
+
+  if (matchingLines.some((l) => Boolean(l.transactionId))) {
+    throw new Error(
+      "This collection is already posted to the customer's account and cannot be uncollected."
+    );
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const { error: delErr } = await supabase
+      .from("field_agent_collection_batch_lines")
+      .delete()
+      .eq("batch_id", batch.id)
+      .eq("customer_id", cleanCustomerId)
+      .is("transaction_id", null);
+    if (delErr) {
+      throw new Error(`Failed to uncollect customer: ${delErr.message}`);
+    }
+  }
+
+  batch.lines = batch.lines.filter((l) => l.customerId !== cleanCustomerId);
+  batch.totalAmount = Math.round(batch.lines.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
+  batch.lineCount = batch.lines.length;
+
+  const summary = toTodayCollections(batch, postedSummary);
+  const updateHeaderPromise = supabase
+    ? supabase
+        .from("field_agent_collection_batches")
+        .update({
+          total_amount: batch.totalAmount,
+          line_count: batch.lineCount,
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", batch.id)
+        .then(({ error }) => {
+          if (error) {
+            throw new Error(`Failed to update collection batch totals: ${error.message}`);
+          }
+        })
+    : persistBatch(batch);
+
+  const [, enrichedItems] = await Promise.all([
+    updateHeaderPromise,
+    enrichTodayCollectionItems(context.tenantId, summary.items)
+  ]);
+
+  return {
+    ...summary,
+    items: enrichedItems
+  };
+}
+
 export async function submitCollectionBatchForApproval(
   context: AgentContext,
   calloverInput: Partial<SubmitCalloverInput> & { businessDate?: string }

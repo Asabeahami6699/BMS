@@ -7,8 +7,10 @@ import { useAuth } from "../../auth/AuthContext";
 import { RowActionsMenu } from "../../components/RowActionsMenu";
 import { useToast } from "../../components/Toast";
 import { downloadDailyTallySheet, printDailyTallySheet } from "../../app/dailyTallySheetPrint";
+import { toUserFacingError } from "../../lib/networkError";
 import { buildCollectionReceiptText, shareCustomerText } from "../../lib/shareReceipt";
 import { useNetworkStatus } from "../../lib/useNetworkStatus";
+import { uncollectCustomerOnlineOrOffline } from "../agentSync";
 import { CollectionModal } from "../CollectionModal";
 import { OfflineSyncInspector } from "../components/OfflineSyncInspector";
 import { formatCustomerAddress, useAgentCustomerStore } from "../stores/agentCustomerStore";
@@ -101,6 +103,8 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
   const [modalOpen, setModalOpen] = useState(false);
 
   const [topUpMode, setTopUpMode] = useState(false);
+  const [confirmUncollectId, setConfirmUncollectId] = useState<string | null>(null);
+  const [uncollectingId, setUncollectingId] = useState<string | null>(null);
 
 
 
@@ -126,6 +130,8 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
   const loadingCollections = useAgentCollectionStore((s) => s.loading);
 
+  const canRecordCollections = useAgentCollectionStore((s) => s.canRecordCollections);
+  const pendingLocalIds = useAgentCollectionStore((s) => s.pendingLocalIds);
   const refreshToday = useAgentCollectionStore((s) => s.refreshToday);
 
   const markCollected = useAgentCollectionStore((s) => s.markCollected);
@@ -300,6 +306,27 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not share receipt", "error");
+    }
+  }
+
+  async function handleConfirmUncollect(row: {
+    customerId: string;
+    fullName: string;
+    item: { amount: number };
+  }) {
+    if (uncollectingId) {
+      return;
+    }
+    setUncollectingId(row.customerId);
+    try {
+      await uncollectCustomerOnlineOrOffline(row.customerId, row.item.amount);
+      setConfirmUncollectId(null);
+      onQueueChange();
+      showToast(`Removed ${formatTotal(row.item.amount)} for ${row.fullName}`, "info");
+    } catch (error) {
+      showToast(toUserFacingError(error, "Could not uncollect customer"), "error");
+    } finally {
+      setUncollectingId(null);
     }
   }
 
@@ -610,6 +637,11 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
               minute: "2-digit"
             });
 
+            const canEditThisRow =
+              canRecordCollections() || pendingLocalIds.includes(customerId);
+            const isConfirmingUncollect = confirmUncollectId === customerId;
+            const isUncollecting = uncollectingId === customerId;
+
             return (
               <article key={customerId} className="agent-list-item agent-customer-card agent-collected-card">
                 <div className="agent-collected-card__head">
@@ -637,7 +669,7 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
                 </div>
 
                 <div className="agent-collected-card__footer">
-                  <div className="agent-collected-card__summary">
+                  <div className="agent-collected-card__summary-row">
                     <strong className="agent-collected-card__amount">
                       {item.amount > 0 ? formatTotal(item.amount) : "—"}
                     </strong>
@@ -647,43 +679,88 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
                     </span>
                   </div>
 
-                  <div className="agent-collected-card__actions">
-                    {customer ? (
+                  {isConfirmingUncollect ? (
+                    <div className="agent-collected-card__confirm" role="alert">
+                      <span className="agent-collected-card__confirm-text">
+                        Remove {item.amount > 0 ? formatTotal(item.amount) : "collection"}?
+                      </span>
+                      <div className="agent-collected-card__confirm-btns">
+                        <button
+                          type="button"
+                          className="agent-collected-chip"
+                          disabled={isUncollecting}
+                          onClick={() => setConfirmUncollectId(null)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="agent-collected-chip agent-collected-chip--danger-solid"
+                          disabled={isUncollecting}
+                          onClick={() => void handleConfirmUncollect(row)}
+                        >
+                          {isUncollecting ? "Removing…" : "Uncollect"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="agent-collected-card__actions">
+                      {customer && canEditThisRow ? (
+                        <button
+                          type="button"
+                          className="agent-collected-chip agent-collected-chip--primary"
+                          onClick={() => openCollection(customer, true)}
+                        >
+                          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+                            <path
+                              d="M8 3.2v9.6M3.2 8h9.6"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                          <span>Top up</span>
+                        </button>
+                      ) : null}
                       <button
                         type="button"
-                        className="agent-collected-chip agent-collected-chip--primary"
-                        onClick={() => openCollection(customer, true)}
+                        className="agent-collected-chip"
+                        onClick={() => void handleShareReceipt(row)}
+                        aria-label={`Share receipt for ${fullName}`}
+                        title="Share collection receipt"
                       >
                         <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
                           <path
-                            d="M8 3.2v9.6M3.2 8h9.6"
+                            d="M11 2.5h2.5V5M13.5 2.5L7.5 8.5M12.5 8.8v3.7a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3.7"
                             stroke="currentColor"
-                            strokeWidth="2"
+                            strokeWidth="1.6"
                             strokeLinecap="round"
+                            strokeLinejoin="round"
                           />
                         </svg>
-                        <span>Top up</span>
+                        <span>Share</span>
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="agent-collected-chip"
-                      onClick={() => void handleShareReceipt(row)}
-                      aria-label={`Share receipt for ${fullName}`}
-                      title="Share collection receipt"
-                    >
-                      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-                        <path
-                          d="M11 2.5h2.5V5M13.5 2.5L7.5 8.5M12.5 8.8v3.7a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3.7"
-                          stroke="currentColor"
-                          strokeWidth="1.6"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      <span>Share</span>
-                    </button>
-                  </div>
+                      {canEditThisRow ? (
+                        <button
+                          type="button"
+                          className="agent-collected-chip agent-collected-chip--danger"
+                          onClick={() => setConfirmUncollectId(customerId)}
+                          aria-label={`Uncollect ${fullName}`}
+                          title="Remove this mistaken collection"
+                        >
+                          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+                            <path
+                              d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                          <span>Uncollect</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
               </article>
             );

@@ -1836,6 +1836,18 @@ export async function addCollectionBatchLine(payload: {
   );
 }
 
+export async function uncollectCustomerFromDraftBatch(
+  customerId: string
+): Promise<FieldAgentTodayCollections> {
+  return fetchJson<FieldAgentTodayCollections>(
+    `${API_BASE_URL}/api/v1/field-agents/me/collection-batches/customers/${encodeURIComponent(customerId)}`,
+    {
+      method: "DELETE",
+      headers: authHeaders()
+    }
+  );
+}
+
 export async function submitCollectionBatchForApproval(
   payload: Partial<SubmitCalloverReportInput> & { businessDate?: string; reportDate?: string }
 ): Promise<{ batchId: string; status: string; calloverReportId: string }> {
