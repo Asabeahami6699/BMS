@@ -612,47 +612,86 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
             const { customer, customerId, fullName, accountNumber, item } = row;
             const paymentCount = item.entryCount ?? 1;
 
+            const displayAcct = customer?.accountNumber ?? accountNumber;
+            const displayAddr = customer ? formatCustomerAddress(customer) : "";
+            const timeLabel = new Date(item.createdAt).toLocaleTimeString(undefined, {
+              hour: "numeric",
+              minute: "2-digit"
+            });
+
             return (
               <article key={customerId} className="agent-list-item agent-customer-card agent-collected-card">
-                <div className="agent-collected-card__layout">
-                  <div className="agent-collected-card__info">
+                <div className="agent-collected-card__head">
+                  <div className="agent-collected-card__identity">
                     <strong className="agent-collected-card__name">{fullName}</strong>
-                    <p className="agent-customer-location">
-                      <span aria-hidden>📍</span>{" "}
-                      {customer ? formatCustomerAddress(customer) : accountNumber ?? "—"}
-                    </p>
-                    <p className="agent-customer-amount">
-                      {item.amount > 0 ? formatTotal(item.amount) : "—"}
-                      {paymentCount > 1 ? (
-                        <span className="muted"> · {paymentCount} payments</span>
+                    <p className="agent-collected-card__meta">
+                      {displayAcct ? (
+                        <span className="agent-collected-card__acct">{displayAcct}</span>
                       ) : null}
-                    </p>
-                    <p className="muted agent-collected-card__time">
-                      {new Date(item.createdAt).toLocaleTimeString()}
+                      {displayAcct && displayAddr ? (
+                        <span className="agent-collected-card__dot" aria-hidden>
+                          ·
+                        </span>
+                      ) : null}
+                      {displayAddr ? (
+                        <span className="agent-collected-card__addr">
+                          <span aria-hidden>📍</span> {displayAddr}
+                        </span>
+                      ) : null}
                     </p>
                   </div>
+                  <span className="status-pill status-pill--active agent-collected-card__pill">
+                    Collected
+                  </span>
+                </div>
 
-                  <div className="agent-collected-card__side">
-                    <span className="status-pill status-pill--active">Collected</span>
-                    <div className="agent-collected-card__actions">
-                      {customer ? (
-                        <button
-                          type="button"
-                          className="button secondary agent-collected-card__btn"
-                          onClick={() => openCollection(customer, true)}
-                        >
-                          Top up
-                        </button>
-                      ) : null}
+                <div className="agent-collected-card__footer">
+                  <div className="agent-collected-card__summary">
+                    <strong className="agent-collected-card__amount">
+                      {item.amount > 0 ? formatTotal(item.amount) : "—"}
+                    </strong>
+                    <span className="muted agent-collected-card__time">
+                      {paymentCount > 1 ? `${paymentCount} payments · ` : ""}
+                      {timeLabel}
+                    </span>
+                  </div>
+
+                  <div className="agent-collected-card__actions">
+                    {customer ? (
                       <button
                         type="button"
-                        className="button secondary agent-collected-card__btn"
-                        onClick={() => void handleShareReceipt(row)}
-                        title="Share collection receipt"
+                        className="agent-collected-chip agent-collected-chip--primary"
+                        onClick={() => openCollection(customer, true)}
                       >
-                        Share receipt
+                        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+                          <path
+                            d="M8 3.2v9.6M3.2 8h9.6"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                        <span>Top up</span>
                       </button>
-                    </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="agent-collected-chip"
+                      onClick={() => void handleShareReceipt(row)}
+                      aria-label={`Share receipt for ${fullName}`}
+                      title="Share collection receipt"
+                    >
+                      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+                        <path
+                          d="M11 2.5h2.5V5M13.5 2.5L7.5 8.5M12.5 8.8v3.7a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3.7"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span>Share</span>
+                    </button>
                   </div>
                 </div>
               </article>
