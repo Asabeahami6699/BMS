@@ -925,12 +925,90 @@ export async function getAgentTodayCollections(context: AgentContext): Promise<F
   };
 }
 
+type FastCollectionCustomer = {
+  id: string;
+  status: string;
+  assignedFieldAgentId?: string;
+  fullName: string;
+  accountNumber?: string;
+  phone?: string;
+  kycTier?: string;
+};
+
+async function loadFastCustomerForCollection(
+  tenantId: string,
+  customerId: string
+): Promise<FastCollectionCustomer | null> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    const customer = await getCustomerById(tenantId, customerId);
+    if (!customer) {
+      return null;
+    }
+    return {
+      id: customer.id,
+      status: customer.status,
+      assignedFieldAgentId: customer.assignedFieldAgentId,
+      fullName: customer.fullName,
+      accountNumber: customer.accountNumber,
+      phone: customer.phone,
+      kycTier: customer.kycTier
+    };
+  }
+
+  let { data, error } = await supabase
+    .from("customers")
+    .select("id, status, assigned_field_agent_id, full_name, account_number, phone, kyc_tier")
+    .eq("tenant_id", tenantId)
+    .eq("id", customerId)
+    .maybeSingle();
+
+  if (error && /kyc_tier/i.test(error.message)) {
+    const retry = await supabase
+      .from("customers")
+      .select("id, status, assigned_field_agent_id, full_name, account_number, phone")
+      .eq("tenant_id", tenantId)
+      .eq("id", customerId)
+      .maybeSingle();
+    data = retry.data ? { ...retry.data, kyc_tier: null } : null;
+    error = retry.error;
+  }
+
+  if (error) {
+    throw new Error(`Failed to fetch customer: ${error.message}`);
+  }
+  if (!data) {
+    return null;
+  }
+
+  return {
+    id: String(data.id),
+    status: String(data.status),
+    assignedFieldAgentId: data.assigned_field_agent_id
+      ? String(data.assigned_field_agent_id)
+      : undefined,
+    fullName: String(data.full_name ?? data.id),
+    accountNumber: data.account_number ? String(data.account_number) : undefined,
+    phone: data.phone ? String(data.phone) : undefined,
+    kycTier: data.kyc_tier ? String(data.kyc_tier) : undefined
+  };
+}
+
 export async function addCollectionBatchLine(
   context: AgentContext,
   input: unknown
 ): Promise<FieldAgentTodayCollections> {
   const payload = addLineSchema.parse(input);
-  const customer = await getCustomerById(context.tenantId, payload.customerId);
+  const businessDate = todayDate();
+
+  // Fetch customer (lightweight 7-column lookup — no base64 photos or unused balance/agent joins),
+  // active draft batch, and today's posted summary concurrently to cut save latency dramatically.
+  const [customer, batch, postedSummary] = await Promise.all([
+    loadFastCustomerForCollection(context.tenantId, payload.customerId),
+    getOrCreateDraftBatch(context.tenantId, context.userId, businessDate),
+    loadPostedSummaryForDay(context.tenantId, context.userId, businessDate)
+  ]);
+
   if (!customer) {
     throw new Error("Customer not found");
   }
@@ -940,10 +1018,6 @@ export async function addCollectionBatchLine(
   if (context.role === "field_agent" && customer.assignedFieldAgentId !== context.userId) {
     throw new Error("This customer is not assigned to you");
   }
-
-  const businessDate = todayDate();
-  const batch = await getOrCreateDraftBatch(context.tenantId, context.userId, businessDate);
-  const postedSummary = await loadPostedSummaryForDay(context.tenantId, context.userId, businessDate);
 
   if (payload.clientLineId) {
     const dup = batch.lines.find((l) => l.clientLineId === payload.clientLineId);
@@ -959,10 +1033,12 @@ export async function addCollectionBatchLine(
   // Enforce BoG Tier 1 Simplified KYC balance cap upfront so agents know immediately
   // in the field instead of blocking end-of-day call-over batch posting.
   if (customer.kycTier === "simplified") {
-    const formSetup = await getRegistrationFormSetup(context.tenantId);
+    const [formSetup, currentBalance] = await Promise.all([
+      getRegistrationFormSetup(context.tenantId),
+      computeCustomerBalance(context.tenantId, customer.id)
+    ]);
     const cap = formSetup.simplifiedKyc.maxBalanceGhs;
     if (cap > 0) {
-      const currentBalance = await computeCustomerBalance(context.tenantId, customer.id);
       const pendingInBatch = batch.lines
         .filter((l) => l.customerId === customer.id && !l.transactionId)
         .reduce((sum, l) => sum + l.amount, 0);
@@ -1007,12 +1083,43 @@ export async function addCollectionBatchLine(
   batch.lines.push(line);
   batch.totalAmount = Math.round(batch.lines.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
   batch.lineCount = batch.lines.length;
-  await persistBatch(batch);
 
   const summary = toTodayCollections(batch, postedSummary);
+  const onlyCurrentCustomer =
+    summary.items.length === 1 && summary.items[0].customerId === customer.id;
+
+  const updateHeaderPromise = supabase
+    ? supabase
+        .from("field_agent_collection_batches")
+        .update({
+          total_amount: batch.totalAmount,
+          line_count: batch.lineCount,
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", batch.id)
+        .then(({ error }) => {
+          if (error) {
+            throw new Error(`Failed to update collection batch totals: ${error.message}`);
+          }
+        })
+    : persistBatch(batch);
+
+  const enrichPromise = onlyCurrentCustomer
+    ? Promise.resolve(
+        summary.items.map((item) => ({
+          ...item,
+          customerName: customer.fullName,
+          ...(customer.accountNumber ? { accountNumber: customer.accountNumber } : {}),
+          ...(customer.phone ? { customerPhone: customer.phone } : {})
+        }))
+      )
+    : enrichTodayCollectionItems(context.tenantId, summary.items);
+
+  const [, enrichedItems] = await Promise.all([updateHeaderPromise, enrichPromise]);
+
   return {
     ...summary,
-    items: await enrichTodayCollectionItems(context.tenantId, summary.items)
+    items: enrichedItems
   };
 }
 

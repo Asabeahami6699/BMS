@@ -14,7 +14,7 @@ type Props = {
   topUp?: boolean;
   priorAmount?: number;
   onClose: () => void;
-  onSaved: (customer: Customer | null, amount: number) => void;
+  onSaved: (customer: Customer | null, amount: number, mode?: "online" | "offline") => void;
 };
 
 export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClose, onSaved }: Props) {
@@ -112,7 +112,7 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
           "success"
         );
       }
-      onSaved(customer, amount);
+      onSaved(customer, amount, result.mode);
       onClose();
     } catch (error) {
       showToast(toUserFacingError(error, "Failed to record collection"), "error");

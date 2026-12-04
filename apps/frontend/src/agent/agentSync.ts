@@ -149,11 +149,14 @@ export async function submitCollectionOnlineOrQueue(payload: {
     return { mode: "offline" };
   }
   try {
-    await addCollectionBatchLine({
+    const updated = await addCollectionBatchLine({
       ...payload,
       clientLineId: crypto.randomUUID()
     });
-    await useAgentCustomerStore.getState().refreshSilent();
+    useAgentCollectionStore.getState().applyServerCollections(updated, {
+      customerId: payload.customerId,
+      amount: payload.amount
+    });
     return { mode: "online" };
   } catch (error) {
     if (toUserFacingError(error, "").includes("No internet connection")) {

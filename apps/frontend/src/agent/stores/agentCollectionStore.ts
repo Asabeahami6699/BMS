@@ -28,6 +28,10 @@ type AgentCollectionState = {
   loading: boolean;
   pendingLocalIds: string[];
   refreshToday: () => Promise<void>;
+  applyServerCollections: (
+    server: FieldAgentTodayCollections,
+    added?: { customerId: string; amount: number }
+  ) => void;
   markCollected: (customerId: string, amount: number) => void;
   isCollectedToday: (customerId: string) => boolean;
   canRecordCollections: () => boolean;
@@ -156,6 +160,58 @@ export const useAgentCollectionStore = create<AgentCollectionState>((set, get) =
     set({ batchStatus: "pending_approval", batchId });
   },
 
+  applyServerCollections: (server, added) => {
+    const prev = get();
+    const offline = offlineCollectedToday();
+    const pending = [
+      ...prev.items.filter((i) => prev.pendingLocalIds.includes(i.customerId)),
+      ...offline
+    ].filter(
+      (item, index, arr) =>
+        arr.findIndex((x) => x.customerId === item.customerId) === index &&
+        !server.items.some((s) => s.customerId === item.customerId)
+    );
+
+    let nextKycRoom = server.simplifiedKycRoomByCustomer ?? prev.simplifiedKycRoomByCustomer;
+    if (added && !server.simplifiedKycRoomByCustomer && nextKycRoom[added.customerId]) {
+      const existing = nextKycRoom[added.customerId];
+      const nextBalance = Math.round((existing.currentBalance + added.amount) * 100) / 100;
+      const nextRemaining = Math.max(0, Math.round((existing.cap - nextBalance) * 100) / 100);
+      const nextPct =
+        existing.cap > 0 ? Math.min(100, Math.round((nextBalance / existing.cap) * 100)) : 100;
+      nextKycRoom = {
+        ...nextKycRoom,
+        [added.customerId]: {
+          ...existing,
+          currentBalance: nextBalance,
+          remaining: nextRemaining,
+          pctUsed: nextPct
+        }
+      };
+    }
+
+    let nextDormant = server.dormantDaysByCustomer ?? prev.dormantDaysByCustomer;
+    if (added && !server.dormantDaysByCustomer && nextDormant[added.customerId] != null) {
+      const copy = { ...nextDormant };
+      delete copy[added.customerId];
+      nextDormant = copy;
+    }
+
+    set(
+      buildState(
+        {
+          ...server,
+          sameDayCreditsByCustomer:
+            server.sameDayCreditsByCustomer ?? prev.sameDayCreditsByCustomer,
+          simplifiedKycRoomByCustomer: nextKycRoom,
+          dormantDaysByCustomer: nextDormant,
+          priorUnsubmittedBatches: server.priorUnsubmittedBatches ?? prev.priorUnsubmittedBatches
+        },
+        pending
+      )
+    );
+  },
+
   markCollected: (customerId, amount) => {
     const pending = get().items.filter((i) => get().pendingLocalIds.includes(i.customerId));
     const existingPending = pending.find((p) => p.customerId === customerId);
@@ -192,6 +248,8 @@ export const useAgentCollectionStore = create<AgentCollectionState>((set, get) =
           postedTotalToday: get().postedTotalToday,
           postedCustomerTotalsToday: get().postedCustomerTotalsToday,
           sameDayCreditsByCustomer: get().sameDayCreditsByCustomer,
+          simplifiedKycRoomByCustomer: get().simplifiedKycRoomByCustomer,
+          dormantDaysByCustomer: get().dormantDaysByCustomer,
           unlockReason: get().unlockReason,
           priorUnsubmittedBatches: get().priorUnsubmittedBatches
         },

@@ -303,20 +303,11 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
     }
   }
 
-  function handleSaved(customer: Customer, amount: number) {
-
-    markCollected(customer.id, amount);
-
-    onQueueChange();
-
-    if (online) {
-
-      void refreshToday();
-
-      void refreshCustomers();
-
+  function handleSaved(customer: Customer, amount: number, mode?: "online" | "offline") {
+    if (mode === "offline") {
+      markCollected(customer.id, amount);
     }
-
+    onQueueChange();
   }
 
 
@@ -720,14 +711,10 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
         onClose={() => setModalOpen(false)}
 
-        onSaved={(customer, amount) => {
-
+        onSaved={(customer, amount, mode) => {
           if (customer) {
-
-            handleSaved(customer, amount);
-
+            handleSaved(customer, amount, mode);
           }
-
         }}
 
       />
