@@ -7,13 +7,11 @@ import { useAuth } from "../../auth/AuthContext";
 import { RowActionsMenu } from "../../components/RowActionsMenu";
 import { useToast } from "../../components/Toast";
 import { downloadDailyTallySheet, printDailyTallySheet } from "../../app/dailyTallySheetPrint";
-
+import { buildCollectionReceiptText, shareCustomerText } from "../../lib/shareReceipt";
 import { useNetworkStatus } from "../../lib/useNetworkStatus";
-
 import { CollectionModal } from "../CollectionModal";
-
+import { OfflineSyncInspector } from "../components/OfflineSyncInspector";
 import { formatCustomerAddress, useAgentCustomerStore } from "../stores/agentCustomerStore";
-
 import { useAgentCollectionStore } from "../stores/agentCollectionStore";
 
 
@@ -94,6 +92,7 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
   const hydrated = useAgentCustomerStore((s) => s.hydrated);
 
   const [tab, setTab] = useState<CollectTab>("not_collected");
+  const [dormantOnly, setDormantOnly] = useState(false);
 
   const [query, setQuery] = useState("");
 
@@ -120,6 +119,8 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
   const combinedTotalToday = useAgentCollectionStore((s) => s.combinedTotalToday);
 
   const sameDayCreditsByCustomer = useAgentCollectionStore((s) => s.sameDayCreditsByCustomer);
+  const simplifiedKycRoomByCustomer = useAgentCollectionStore((s) => s.simplifiedKycRoomByCustomer);
+  const dormantDaysByCustomer = useAgentCollectionStore((s) => s.dormantDaysByCustomer);
 
   const unlockReason = useAgentCollectionStore((s) => s.unlockReason);
 
@@ -169,37 +170,42 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
 
 
-  const notCollected = useMemo(() => {
-
+  const notCollectedBase = useMemo(() => {
     const q = query.trim().toLowerCase();
-
     return activeCustomers
-
       .filter((c) => !collectedSet.has(c.id))
-
       .filter((c) => {
-
         if (!q) {
-
           return true;
-
         }
-
         return (
-
           c.fullName.toLowerCase().includes(q) ||
-
           c.phone.includes(q) ||
-
           (c.accountNumber?.toLowerCase().includes(q) ?? false) ||
-
           (c.location?.toLowerCase().includes(q) ?? false)
-
         );
-
       });
-
   }, [activeCustomers, collectedSet, query]);
+
+  const dormantNotCollectedCount = useMemo(
+    () => notCollectedBase.filter((c) => (dormantDaysByCustomer[c.id] ?? 0) >= 7).length,
+    [notCollectedBase, dormantDaysByCustomer]
+  );
+
+  const notCollected = useMemo(() => {
+    if (!dormantOnly) {
+      return notCollectedBase;
+    }
+    return notCollectedBase
+      .filter((c) => (dormantDaysByCustomer[c.id] ?? 0) >= 7)
+      .sort((a, b) => (dormantDaysByCustomer[b.id] ?? 0) - (dormantDaysByCustomer[a.id] ?? 0));
+  }, [notCollectedBase, dormantOnly, dormantDaysByCustomer]);
+
+  useEffect(() => {
+    if (dormantOnly && dormantNotCollectedCount === 0) {
+      setDormantOnly(false);
+    }
+  }, [dormantOnly, dormantNotCollectedCount]);
 
 
 
@@ -262,6 +268,40 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
   }
 
 
+
+  async function handleShareReceipt(row: {
+    fullName: string;
+    phone: string;
+    accountNumber?: string;
+    item: { amount: number; entryCount?: number; createdAt: string };
+  }) {
+    const text = buildCollectionReceiptText({
+      companyName: companyName || user?.tenantName,
+      customerName: row.fullName,
+      accountNumber: row.accountNumber,
+      amount: row.item.amount,
+      paymentCount: row.item.entryCount,
+      recordedAt: row.item.createdAt,
+      agentName: user?.fullName || user?.email || undefined,
+      batchStatus
+    });
+    try {
+      const outcome = await shareCustomerText({
+        title: `Collection receipt — ${row.fullName}`,
+        text,
+        phone: row.phone
+      });
+      if (outcome === "shared") {
+        showToast("Receipt shared", "success");
+      } else if (outcome === "whatsapp") {
+        showToast("Opened WhatsApp receipt", "success");
+      } else if (outcome === "copied") {
+        showToast("Receipt copied to clipboard", "success");
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not share receipt", "error");
+    }
+  }
 
   function handleSaved(customer: Customer, amount: number) {
 
@@ -349,7 +389,7 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
         </article>
       ) : null}
 
-
+      <OfflineSyncInspector />
 
       <label className="field agent-search-field">
 
@@ -387,7 +427,7 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
         >
 
-          Not collected ({notCollected.length})
+          Not collected ({notCollectedBase.length})
 
         </button>
 
@@ -410,6 +450,35 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
         </button>
 
       </div>
+
+      {tab === "not_collected" && dormantNotCollectedCount > 0 ? (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.4rem",
+            flexWrap: "wrap",
+            marginBottom: "0.5rem"
+          }}
+        >
+          <button
+            type="button"
+            className={`button ${dormantOnly ? "secondary" : ""}`}
+            style={{ padding: "0.3rem 0.65rem", fontSize: "0.78rem" }}
+            onClick={() => setDormantOnly(false)}
+          >
+            All ({notCollectedBase.length})
+          </button>
+          <button
+            type="button"
+            className={`button ${dormantOnly ? "" : "secondary"}`}
+            style={{ padding: "0.3rem 0.65rem", fontSize: "0.78rem" }}
+            onClick={() => setDormantOnly(true)}
+          >
+            Dormant 7d+ ({dormantNotCollectedCount})
+          </button>
+        </div>
+      ) : null}
 
 
 
@@ -437,6 +506,8 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
             notCollected.map((customer) => {
               const sameDayCredit = sameDayCreditsByCustomer[customer.id];
+              const kycRoom = simplifiedKycRoomByCustomer[customer.id];
+              const dormantDays = dormantDaysByCustomer[customer.id] ?? 0;
               // Only show the "Already credited" card banner for credits on THIS customer's own account.
               // Cross-account phone matches are checked inside CollectionModal only if the same amount is entered.
               const directEntries = (sameDayCredit?.entries ?? []).filter(
@@ -460,7 +531,18 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
                 >
                   <div className="agent-customer-card-head">
                     <strong>{customer.fullName}</strong>
-                    <span className="agent-collect-cta-pill">Collect</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                      {dormantDays >= 7 ? (
+                        <span
+                          className="status-pill status-pill--dormant"
+                          style={{ fontSize: "0.7rem", padding: "0.14rem 0.45rem" }}
+                          title={`No deposit recorded in ${dormantDays} days`}
+                        >
+                          Dormant · {dormantDays}d
+                        </span>
+                      ) : null}
+                      <span className="agent-collect-cta-pill">Collect</span>
+                    </div>
                   </div>
                   {directEntries.length > 0 && directTotal > 0 ? (
                     <div
@@ -479,6 +561,32 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
                     >
                       Already credited GHS {formatAccountAmount(directTotal)} today (
                       {creditKindLabel}) — do not re-enter
+                    </div>
+                  ) : null}
+                  {kycRoom ? (
+                    <div
+                      role="status"
+                      style={{
+                        margin: "0.3rem 0 0.2rem",
+                        padding: "0.28rem 0.52rem",
+                        borderRadius: "6px",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        background:
+                          kycRoom.remaining <= 0
+                            ? "color-mix(in srgb, var(--danger) 10%, transparent)"
+                            : "var(--warning-soft)",
+                        border:
+                          kycRoom.remaining <= 0
+                            ? "1px solid color-mix(in srgb, var(--danger) 35%, transparent)"
+                            : "1px solid color-mix(in srgb, var(--warning) 35%, transparent)",
+                        color: kycRoom.remaining <= 0 ? "var(--danger)" : "var(--warning)",
+                        textAlign: "left"
+                      }}
+                    >
+                      {kycRoom.remaining <= 0
+                        ? `Tier 1 KYC cap reached (GHS ${formatAccountAmount(kycRoom.cap)}) — Ghana Card needed`
+                        : `Tier 1 KYC · GHS ${formatAccountAmount(kycRoom.remaining)} left before cap (${kycRoom.pctUsed}% used)`}
                     </div>
                   ) : null}
                   <p className="agent-customer-location">
@@ -500,63 +608,61 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
 
         ) : (
 
-          collectedCustomers.map(({ customer, customerId, fullName, accountNumber, item }) => {
-
+          collectedCustomers.map((row) => {
+            const { customer, customerId, fullName, accountNumber, item } = row;
             const paymentCount = item.entryCount ?? 1;
 
             return (
-
               <article key={customerId} className="agent-list-item agent-customer-card">
-
                 <div className="agent-customer-card-head">
-
                   <strong>{fullName}</strong>
-
                   <span className="status-pill status-pill--active">Collected</span>
-
                 </div>
 
-                {customer ? (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.45rem",
+                    flexWrap: "wrap",
+                    margin: "0.35rem 0 0.25rem"
+                  }}
+                >
+                  {customer ? (
+                    <button
+                      type="button"
+                      className="button secondary agent-collect-topup-btn"
+                      style={{ margin: 0 }}
+                      onClick={() => openCollection(customer, true)}
+                    >
+                      Top up
+                    </button>
+                  ) : null}
                   <button
-
                     type="button"
-
                     className="button secondary agent-collect-topup-btn"
-
-                    onClick={() => openCollection(customer, true)}
-
+                    style={{ margin: 0 }}
+                    onClick={() => void handleShareReceipt(row)}
                   >
-
-                    Top up
-
+                    Share receipt
                   </button>
-                ) : null}
+                </div>
 
                 <p className="agent-customer-location">
-
                   <span aria-hidden>📍</span>{" "}
                   {customer ? formatCustomerAddress(customer) : accountNumber ?? "—"}
-
                 </p>
 
                 <p className="agent-customer-amount">
-
                   {item.amount > 0 ? formatTotal(item.amount) : "—"}
-
                   {paymentCount > 1 ? (
-
                     <span className="muted"> · {paymentCount} payments</span>
-
                   ) : null}
-
                 </p>
 
                 <p className="muted">{new Date(item.createdAt).toLocaleTimeString()}</p>
-
               </article>
-
             );
-
           })
 
         )}

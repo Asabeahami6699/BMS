@@ -5,7 +5,7 @@ import { getAuthSession, setRuntimeBranchId } from "../app/api";
 import { useNetworkStatus } from "../lib/useNetworkStatus";
 import { useAgentCollectionStore } from "./stores/agentCollectionStore";
 import { useToast } from "../components/Toast";
-import { getPendingCount } from "../lib/offlineQueue";
+import { getPendingCount, OFFLINE_QUEUE_EVENT } from "../lib/offlineQueue";
 import { toUserFacingError } from "../lib/networkError";
 import { useAgentCustomerLiveSync } from "./hooks/useAgentCustomerLiveSync";
 import { useAgentRequestToasts } from "./hooks/useAgentRequestToasts";
@@ -44,6 +44,15 @@ export function FieldAgentApp() {
   }, []);
 
   const refreshPending = useCallback(() => setPendingCount(getPendingCount()), []);
+
+  useEffect(() => {
+    window.addEventListener(OFFLINE_QUEUE_EVENT, refreshPending);
+    window.addEventListener("storage", refreshPending);
+    return () => {
+      window.removeEventListener(OFFLINE_QUEUE_EVENT, refreshPending);
+      window.removeEventListener("storage", refreshPending);
+    };
+  }, [refreshPending]);
 
   const handleSync = useCallback(async () => {
     setSyncing(true);

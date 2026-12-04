@@ -10,6 +10,7 @@ import { useToast } from "../../components/Toast";
 import { toUserFacingError } from "../../lib/networkError";
 import { useNetworkStatus } from "../../lib/useNetworkStatus";
 import { AgentCashVariancePanel } from "../components/AgentCashVariancePanel";
+import { OfflineSyncInspector } from "../components/OfflineSyncInspector";
 import { useAgentCollectionStore } from "../stores/agentCollectionStore";
 import { useAgentCustomerStore } from "../stores/agentCustomerStore";
 import {
@@ -359,6 +360,8 @@ export function AgentCallOverPage() {
         When amounts match, send the batch for coordinator approval. Accounts are credited only after they post the
         batch.
       </p>
+
+      <OfflineSyncInspector />
 
       <AgentCashVariancePanel refreshKey={varianceRefreshKey} />
 

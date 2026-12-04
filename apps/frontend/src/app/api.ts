@@ -524,6 +524,13 @@ export type SameDayCustomerCreditSummary = {
   entries: SameDayCreditEntry[];
 };
 
+export type SimplifiedKycCapRoom = {
+  currentBalance: number;
+  remaining: number;
+  cap: number;
+  pctUsed: number;
+};
+
 export type FieldAgentTodayCollections = {
   customerIds: string[];
   totalAmount: number;
@@ -536,6 +543,8 @@ export type FieldAgentTodayCollections = {
   combinedTotalToday?: number;
   postedCustomerTotalsToday?: Record<string, number>;
   sameDayCreditsByCustomer?: Record<string, SameDayCustomerCreditSummary>;
+  simplifiedKycRoomByCustomer?: Record<string, SimplifiedKycCapRoom>;
+  dormantDaysByCustomer?: Record<string, number>;
   unlockReason?: string;
   priorUnsubmittedBatches?: PriorUnsubmittedBatchSummary[];
 };

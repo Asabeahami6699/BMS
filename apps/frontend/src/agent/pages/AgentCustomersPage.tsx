@@ -416,6 +416,8 @@ export function AgentCustomersPage({
           <SusuPassbookCard
             customerId={passbookCustomer.id}
             customerName={passbookCustomer.fullName}
+            accountNumber={passbookCustomer.accountNumber}
+            customerPhone={passbookCustomer.phone}
             compact
           />
         ) : null}

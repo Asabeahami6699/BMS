@@ -4,7 +4,8 @@ import {
   type FieldAgentTodayCollection,
   type FieldAgentTodayCollections,
   type PriorUnsubmittedBatchSummary,
-  type SameDayCustomerCreditSummary
+  type SameDayCustomerCreditSummary,
+  type SimplifiedKycCapRoom
 } from "../../app/api";
 import { getOfflineQueue } from "../../lib/offlineQueue";
 
@@ -20,6 +21,8 @@ type AgentCollectionState = {
   combinedTotalToday: number;
   postedCustomerTotalsToday: Record<string, number>;
   sameDayCreditsByCustomer: Record<string, SameDayCustomerCreditSummary>;
+  simplifiedKycRoomByCustomer: Record<string, SimplifiedKycCapRoom>;
+  dormantDaysByCustomer: Record<string, number>;
   unlockReason?: string;
   priorUnsubmittedBatches: PriorUnsubmittedBatchSummary[];
   loading: boolean;
@@ -71,6 +74,8 @@ function buildState(
   | "combinedTotalToday"
   | "postedCustomerTotalsToday"
   | "sameDayCreditsByCustomer"
+  | "simplifiedKycRoomByCustomer"
+  | "dormantDaysByCustomer"
   | "unlockReason"
   | "priorUnsubmittedBatches"
 > {
@@ -111,6 +116,8 @@ function buildState(
     combinedTotalToday,
     postedCustomerTotalsToday: server.postedCustomerTotalsToday ?? {},
     sameDayCreditsByCustomer: server.sameDayCreditsByCustomer ?? {},
+    simplifiedKycRoomByCustomer: server.simplifiedKycRoomByCustomer ?? {},
+    dormantDaysByCustomer: server.dormantDaysByCustomer ?? {},
     unlockReason: server.unlockReason,
     priorUnsubmittedBatches: server.priorUnsubmittedBatches ?? [],
     pendingLocalIds: pendingLocal
@@ -131,6 +138,8 @@ export const useAgentCollectionStore = create<AgentCollectionState>((set, get) =
   combinedTotalToday: 0,
   postedCustomerTotalsToday: {},
   sameDayCreditsByCustomer: {},
+  simplifiedKycRoomByCustomer: {},
+  dormantDaysByCustomer: {},
   unlockReason: undefined,
   priorUnsubmittedBatches: [],
   loading: false,

@@ -22,6 +22,7 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
   const { user } = useAuth();
   const postedCustomerTotalsToday = useAgentCollectionStore((s) => s.postedCustomerTotalsToday);
   const sameDayCreditsByCustomer = useAgentCollectionStore((s) => s.sameDayCreditsByCustomer);
+  const simplifiedKycRoomByCustomer = useAgentCollectionStore((s) => s.simplifiedKycRoomByCustomer);
   const [amountText, setAmountText] = useState("");
   const [notes, setNotes] = useState("");
   const [confirmSecondPayment, setConfirmSecondPayment] = useState(false);
@@ -122,6 +123,11 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
   }
 
   const suggested = customer?.dailyContributionAmount ?? 0;
+  const kycRoom = customer ? simplifiedKycRoomByCustomer[customer.id] : undefined;
+  const effectiveEnteredAmount =
+    Number.isFinite(parsedEnteredAmount) && parsedEnteredAmount > 0 ? parsedEnteredAmount : suggested;
+  const exceedsKycRoom =
+    Boolean(kycRoom) && (kycRoom!.remaining <= 0 || effectiveEnteredAmount > kycRoom!.remaining);
 
   return (
     <Modal
@@ -212,6 +218,40 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
               />
               <span>Confirm this is a separate physical payment for {customer?.fullName}</span>
             </label>
+          </div>
+        ) : null}
+        {kycRoom ? (
+          <div
+            role="alert"
+            style={{
+              padding: "0.55rem 0.7rem",
+              borderRadius: "8px",
+              fontSize: "0.82rem",
+              lineHeight: 1.4,
+              background: exceedsKycRoom
+                ? "color-mix(in srgb, var(--danger) 10%, transparent)"
+                : "var(--warning-soft)",
+              border: exceedsKycRoom
+                ? "1px solid color-mix(in srgb, var(--danger) 40%, transparent)"
+                : "1px solid color-mix(in srgb, var(--warning) 40%, transparent)",
+              color: exceedsKycRoom ? "var(--danger)" : "var(--warning)"
+            }}
+          >
+            <strong>
+              {kycRoom.remaining <= 0
+                ? "Tier 1 Simplified KYC cap reached"
+                : exceedsKycRoom
+                  ? "Amount exceeds Tier 1 KYC remaining cap"
+                  : `Tier 1 Simplified KYC cap (${kycRoom.pctUsed}% used)`}
+            </strong>
+            <div style={{ marginTop: "0.18rem" }}>
+              Balance + pending: GHS {formatAccountAmount(kycRoom.currentBalance)} / GHS{" "}
+              {formatAccountAmount(kycRoom.cap)} ·{" "}
+              <strong>GHS {formatAccountAmount(kycRoom.remaining)} left</strong>.{" "}
+              {exceedsKycRoom
+                ? "Collect the customer's Ghana Card so the coordinator can upgrade to Standard KYC before exceeding the cap."
+                : "Remind the customer to bring their Ghana Card soon to lift the cap."}
+            </div>
           </div>
         ) : null}
         {topUp ? (

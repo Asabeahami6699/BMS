@@ -127,6 +127,13 @@ export type AgentInitialDepositHandover = {
   items: AgentInitialDepositItem[];
 };
 
+export type SimplifiedKycCapRoom = {
+  currentBalance: number;
+  remaining: number;
+  cap: number;
+  pctUsed: number;
+};
+
 export type FieldAgentTodayCollections = {
   customerIds: string[];
   totalAmount: number;
@@ -141,6 +148,10 @@ export type FieldAgentTodayCollections = {
   postedCustomerTotalsToday?: Record<string, number>;
   /** Customer ID → all same-day credits (initial deposit, counter deposit, earlier batch, or cross-account same phone/ID). */
   sameDayCreditsByCustomer?: Record<string, SameDayCustomerCreditSummary>;
+  /** Simplified KYC customers assigned to this agent who are approaching or at the balance cap (>=70% used or <=GHS 500 remaining). */
+  simplifiedKycRoomByCustomer?: Record<string, SimplifiedKycCapRoom>;
+  /** Active Susu customers assigned to this agent with 7+ days since their last posted contribution. */
+  dormantDaysByCustomer?: Record<string, number>;
   unlockReason?: string;
   /** Earlier-date draft/rejected batches with recorded lines that were never submitted. */
   priorUnsubmittedBatches?: PriorUnsubmittedBatchSummary[];
@@ -750,20 +761,135 @@ async function listAgentPriorUnsubmittedBatches(
   return out.sort((a, b) => a.businessDate.localeCompare(b.businessDate));
 }
 
+async function loadAgentSimplifiedKycRoom(
+  tenantId: string,
+  fieldAgentId: string,
+  batch: CollectionBatch | null
+): Promise<Record<string, SimplifiedKycCapRoom>> {
+  const formSetup = await getRegistrationFormSetup(tenantId);
+  const cap = formSetup.simplifiedKyc.maxBalanceGhs;
+  if (!cap || cap <= 0) {
+    return {};
+  }
+
+  let simplifiedIds: string[] = [];
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("tenant_id", tenantId)
+      .eq("assigned_field_agent_id", fieldAgentId)
+      .eq("status", "active")
+      .eq("kyc_tier", "simplified");
+    if (error || !data || data.length === 0) {
+      return {};
+    }
+    simplifiedIds = data.map((r) => String(r.id));
+  } else {
+    const all = await listCustomers(tenantId, { agentId: fieldAgentId, status: "active", light: true });
+    simplifiedIds = all.filter((c) => c.kycTier === "simplified").map((c) => c.id);
+    if (simplifiedIds.length === 0) {
+      return {};
+    }
+  }
+
+  const pendingInBatchByCustomer = new Map<string, number>();
+  for (const line of batch?.lines ?? []) {
+    if (!line.transactionId) {
+      pendingInBatchByCustomer.set(
+        line.customerId,
+        Math.round(((pendingInBatchByCustomer.get(line.customerId) ?? 0) + line.amount) * 100) / 100
+      );
+    }
+  }
+
+  const balanceByCustomer = new Map<string, number>();
+  if (supabase) {
+    const CHUNK = 100;
+    for (let i = 0; i < simplifiedIds.length; i += CHUNK) {
+      const slice = simplifiedIds.slice(i, i + CHUNK);
+      const { data: txRows } = await supabase
+        .from("customer_transactions")
+        .select("customer_id, type, amount, reversed_at")
+        .eq("tenant_id", tenantId)
+        .in("customer_id", slice)
+        .is("reversed_at", null);
+      for (const row of txRows ?? []) {
+        const cid = String(row.customer_id);
+        const amt = Number(row.amount ?? 0);
+        const prev = balanceByCustomer.get(cid) ?? 0;
+        if (row.type === "daily_susu" || row.type === "deposit") {
+          balanceByCustomer.set(cid, prev + amt);
+        } else if (row.type === "withdrawal") {
+          balanceByCustomer.set(cid, prev - amt);
+        }
+      }
+    }
+  } else {
+    await Promise.all(
+      simplifiedIds.map(async (cid) => {
+        balanceByCustomer.set(cid, await computeCustomerBalance(tenantId, cid));
+      })
+    );
+  }
+
+  const out: Record<string, SimplifiedKycCapRoom> = {};
+  for (const cid of simplifiedIds) {
+    const currentBalance = Math.max(
+      0,
+      Math.round(((balanceByCustomer.get(cid) ?? 0) + (pendingInBatchByCustomer.get(cid) ?? 0)) * 100) /
+        100
+    );
+    const remaining = Math.max(0, Math.round((cap - currentBalance) * 100) / 100);
+    const pctUsed = Math.min(100, Math.round((currentBalance / cap) * 100));
+    if (pctUsed >= 70 || remaining <= 500) {
+      out[cid] = { currentBalance, remaining, cap, pctUsed };
+    }
+  }
+  return out;
+}
+
+async function loadAgentDormantDaysMap(
+  tenantId: string,
+  fieldAgentId: string
+): Promise<Record<string, number>> {
+  const { listDormantSusuCustomers } = await import("./susuRiskAlertsService.js");
+  const alerts = await listDormantSusuCustomers(tenantId, { days: 7, agentId: fieldAgentId });
+  const out: Record<string, number> = {};
+  for (const alert of alerts) {
+    if (alert.daysInactive >= 7) {
+      out[alert.customerId] = alert.daysInactive;
+    }
+  }
+  return out;
+}
+
 export async function getAgentTodayCollections(context: AgentContext): Promise<FieldAgentTodayCollections> {
   const businessDate = todayDate();
-  const [batch, postedSummary, priorUnsubmittedBatches, sameDayCreditsByCustomer] = await Promise.all([
-    loadBatchRow(context.tenantId, context.userId, businessDate),
-    loadPostedSummaryForDay(context.tenantId, context.userId, businessDate),
-    listAgentPriorUnsubmittedBatches(context.tenantId, context.userId, businessDate),
-    loadAgentSameDayCustomerCredits(context.tenantId, context.userId, businessDate)
+  const [batch, postedSummary, priorUnsubmittedBatches, sameDayCreditsByCustomer, dormantDaysByCustomer] =
+    await Promise.all([
+      loadBatchRow(context.tenantId, context.userId, businessDate),
+      loadPostedSummaryForDay(context.tenantId, context.userId, businessDate),
+      listAgentPriorUnsubmittedBatches(context.tenantId, context.userId, businessDate),
+      loadAgentSameDayCustomerCredits(context.tenantId, context.userId, businessDate),
+      loadAgentDormantDaysMap(context.tenantId, context.userId).catch(
+        () => ({}) as Record<string, number>
+      )
+    ]);
+  const [summary, simplifiedKycRoomByCustomer] = await Promise.all([
+    Promise.resolve(toTodayCollections(batch, postedSummary)),
+    loadAgentSimplifiedKycRoom(context.tenantId, context.userId, batch).catch(
+      () => ({}) as Record<string, SimplifiedKycCapRoom>
+    )
   ]);
-  const summary = toTodayCollections(batch, postedSummary);
   const enrichedItems = await enrichTodayCollectionItems(context.tenantId, summary.items);
   return {
     ...summary,
     items: enrichedItems,
     ...(Object.keys(sameDayCreditsByCustomer).length > 0 ? { sameDayCreditsByCustomer } : {}),
+    ...(Object.keys(simplifiedKycRoomByCustomer).length > 0 ? { simplifiedKycRoomByCustomer } : {}),
+    ...(Object.keys(dormantDaysByCustomer).length > 0 ? { dormantDaysByCustomer } : {}),
     priorUnsubmittedBatches
   };
 }

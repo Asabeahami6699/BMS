@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { SusuPassbookBox, SusuPassbookCard as SusuPassbookCardModel } from "@bms/shared";
 import { printSusuPassbookCard } from "../app/susuPassbookDocument";
+import { buildPassbookSummaryText, shareCustomerText } from "../lib/shareReceipt";
 import { useSusuCycleCommissionStore } from "../app/stores/susuCycleCommissionStore";
 import { useToast } from "./Toast";
 
@@ -8,6 +9,7 @@ type Props = {
   customerId: string;
   customerName?: string;
   accountNumber?: string;
+  customerPhone?: string;
   compact?: boolean;
 };
 
@@ -61,7 +63,13 @@ function boxTooltip(box: SusuPassbookBox, card: SusuPassbookCardModel): string {
   return parts.join(" • ");
 }
 
-export function SusuPassbookCard({ customerId, customerName, accountNumber, compact = false }: Props) {
+export function SusuPassbookCard({
+  customerId,
+  customerName,
+  accountNumber,
+  customerPhone,
+  compact = false
+}: Props) {
   const { showToast } = useToast();
   const summary = useSusuCycleCommissionStore((s) => s.summaryByCustomer[customerId] ?? null);
   const loading = useSusuCycleCommissionStore((s) => Boolean(s.summaryLoadingByCustomer[customerId]));
@@ -237,6 +245,47 @@ export function SusuPassbookCard({ customerId, customerName, accountNumber, comp
           ) : (
             <span className="susu-passbook-card-pill">Page #{activeCard.cycleNumber}</span>
           )}
+
+          <button
+            type="button"
+            className="button secondary susu-passbook-refresh"
+            onClick={() => {
+              const text = buildPassbookSummaryText({
+                customerName: customerName || "Customer",
+                accountNumber,
+                cycleNumber: activeCard.cycleNumber,
+                checkedBoxes: activeCard.checkedBoxes,
+                cycleDays: activeCard.cycleDays,
+                dailyPlan,
+                grossContributions: activeCard.grossContributions,
+                bbfRemaining: cardBbfRemaining,
+                status: cardStatusLabel(activeCard.status)
+              });
+              void shareCustomerText({
+                title: `Susu Passbook — ${customerName || "Customer"}`,
+                text,
+                phone: customerPhone
+              })
+                .then((outcome) => {
+                  if (outcome === "copied") {
+                    showToast("Passbook summary copied to clipboard", "success");
+                  } else if (outcome === "whatsapp") {
+                    showToast("Opened WhatsApp with passbook summary", "success");
+                  } else if (outcome === "shared") {
+                    showToast("Passbook summary shared", "success");
+                  }
+                })
+                .catch((err) =>
+                  showToast(
+                    err instanceof Error ? err.message : "Could not share passbook summary",
+                    "error"
+                  )
+                );
+            }}
+            title="Share passbook summary via WhatsApp, SMS, or copy"
+          >
+            Share
+          </button>
 
           <button
             type="button"

@@ -10,9 +10,11 @@ import { selectActiveCustomers, useAgentCustomerStore } from "./stores/agentCust
 import { useAgentCollectionStore } from "./stores/agentCollectionStore";
 import {
   cacheCustomersForAgent,
+  clearOfflineItemError,
   enqueueOfflineItem,
   getCachedCustomers,
   getOfflineQueue,
+  recordOfflineItemFailures,
   removeOfflineItems
 } from "../lib/offlineQueue";
 import { toUserFacingError } from "../lib/networkError";
@@ -68,13 +70,52 @@ export async function flushOfflineQueue(): Promise<{ synced: number; failed: num
   );
   const okIds = result.results.filter((r) => r.ok).map((r) => r.clientId);
   const failed = result.results.filter((r) => !r.ok);
-  removeOfflineItems(okIds);
+  if (okIds.length > 0) {
+    removeOfflineItems(okIds);
+  }
+  if (failed.length > 0) {
+    recordOfflineItemFailures(
+      failed.map((f) => ({
+        clientId: f.clientId,
+        error: f.error?.trim() || "Rejected by server"
+      }))
+    );
+  }
 
   return {
     synced: okIds.length,
     failed: failed.length,
     errors: failed.map((f) => f.error ?? "Unknown error")
   };
+}
+
+export async function retrySingleOfflineItem(
+  clientId: string
+): Promise<{ ok: boolean; error?: string }> {
+  const item = getOfflineQueue().find((q) => q.clientId === clientId);
+  if (!item) {
+    return { ok: true };
+  }
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    throw new Error("No internet connection. Sync when you are back online.");
+  }
+
+  clearOfflineItemError(clientId);
+  const result = await syncOfflineBatch([
+    item.type === "customer_registration"
+      ? { type: "customer_registration" as const, clientId: item.clientId, payload: item.payload }
+      : { type: "daily_collection" as const, clientId: item.clientId, payload: item.payload }
+  ]);
+  const entry = result.results[0];
+  if (entry?.ok) {
+    removeOfflineItems([clientId]);
+    await useAgentCustomerStore.getState().refreshSilent();
+    await useAgentCollectionStore.getState().refreshToday();
+    return { ok: true };
+  }
+  const errorMessage = entry?.error?.trim() || "Rejected by server";
+  recordOfflineItemFailures([{ clientId, error: errorMessage }]);
+  return { ok: false, error: errorMessage };
 }
 
 export async function submitRegistrationOnlineOrQueue(

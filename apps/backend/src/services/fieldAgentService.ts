@@ -41,6 +41,8 @@ export type FieldAgentTodayCollections = {
   batchStatus?: "draft" | "pending_approval" | "posted" | "rejected";
   batchId?: string;
   sameDayCreditsByCustomer?: import("./collectionBatchService.js").FieldAgentTodayCollections["sameDayCreditsByCustomer"];
+  simplifiedKycRoomByCustomer?: import("./collectionBatchService.js").FieldAgentTodayCollections["simplifiedKycRoomByCustomer"];
+  dormantDaysByCustomer?: import("./collectionBatchService.js").FieldAgentTodayCollections["dormantDaysByCustomer"];
   priorUnsubmittedBatches?: import("./collectionBatchService.js").FieldAgentTodayCollections["priorUnsubmittedBatches"];
 };
 
@@ -181,6 +183,8 @@ export async function getFieldAgentTodayCollections(
     totalAmount: enrichedMerged.reduce((sum, i) => sum + i.amount, 0),
     items: enrichedMerged,
     sameDayCreditsByCustomer: fromBatch.sameDayCreditsByCustomer,
+    simplifiedKycRoomByCustomer: fromBatch.simplifiedKycRoomByCustomer,
+    dormantDaysByCustomer: fromBatch.dormantDaysByCustomer,
     priorUnsubmittedBatches: fromBatch.priorUnsubmittedBatches
   };
 }
