@@ -63,6 +63,7 @@ export function AgentCallOverPage() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
   const [varianceRefreshKey, setVarianceRefreshKey] = useState(0);
+  const [showGuide, setShowGuide] = useState(false);
 
   useEffect(() => {
     load();
@@ -354,12 +355,39 @@ export function AgentCallOverPage() {
 
   return (
     <div className="agent-page">
-      <h2>Call over</h2>
-      <p className="muted">
-        Verify only customers you collected from today — customers who did not contribute are not part of call-over.
-        When amounts match, send the batch for coordinator approval. Accounts are credited only after they post the
-        batch.
-      </p>
+      <div className="agent-page-head agent-page-head--clean">
+        <div>
+          <h2>Call over</h2>
+          <p className="muted agent-page-sub">
+            Verify today&apos;s collected customers &amp; submit for approval
+          </p>
+        </div>
+        <button
+          type="button"
+          className="agent-collected-chip"
+          aria-expanded={showGuide}
+          onClick={() => setShowGuide((v) => !v)}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />
+            <path
+              d="M8 7.2v3.6M8 4.8h.01"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+          <span>{showGuide ? "Hide info" : "How it works"}</span>
+        </button>
+      </div>
+
+      {showGuide ? (
+        <div className="agent-callover-guide" role="note">
+          Verify only customers you collected from today — customers who did not contribute are not
+          part of call-over. When amounts match, send the batch for coordinator approval. Accounts
+          are credited only after they post the batch.
+        </div>
+      ) : null}
 
       <OfflineSyncInspector />
 
