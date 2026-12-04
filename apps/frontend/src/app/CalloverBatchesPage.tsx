@@ -100,6 +100,7 @@ export function CalloverBatchesPage({ role }: Props) {
   const error = useCalloverBatchesStore((s) => s.error);
   const hydrate = useCalloverBatchesStore((s) => s.hydrate);
   const refresh = useCalloverBatchesStore((s) => s.refresh);
+  const refreshSilent = useCalloverBatchesStore((s) => s.refreshSilent);
   const startLiveSync = useCalloverBatchesStore((s) => s.startLiveSync);
   const stopLiveSync = useCalloverBatchesStore((s) => s.stopLiveSync);
   const initScope = useCalloverBatchesStore((s) => s.initScope);
@@ -129,6 +130,7 @@ export function CalloverBatchesPage({ role }: Props) {
   const [cancelReason, setCancelReason] = useState("");
   const [removingLineKey, setRemovingLineKey] = useState<string | null>(null);
   const [removeLineReason, setRemoveLineReason] = useState("");
+  const [postErrorByBatchId, setPostErrorByBatchId] = useState<Record<string, string>>({});
 
   usePageLoading(loading || busyId !== null, "callover-batches");
 
@@ -265,6 +267,12 @@ export function CalloverBatchesPage({ role }: Props) {
       return;
     }
     postingRef.current = true;
+    setPostErrorByBatchId((prev) => {
+      if (!prev[batch.id]) return prev;
+      const next = { ...prev };
+      delete next[batch.id];
+      return next;
+    });
     try {
       const posted = await postBatch(batch.id, cash.amount, {
         confirmDifferencesReviewed: hasDiffs,
@@ -281,7 +289,10 @@ export function CalloverBatchesPage({ role }: Props) {
               : "Posted";
       showToast(`Batch posted · ${flag}`, "success");
     } catch (error) {
-      showToast(toUserFacingError(error, "Failed to post batch"), "error");
+      const message = toUserFacingError(error, "Failed to post batch");
+      setPostErrorByBatchId((prev) => ({ ...prev, [batch.id]: message }));
+      showToast(message, "error");
+      void refreshSilent();
     } finally {
       postingRef.current = false;
     }
@@ -719,6 +730,10 @@ export function CalloverBatchesPage({ role }: Props) {
               !hasDups ||
               (Boolean(reviewedDupByBatchId[batch.id]) &&
                 (!needsWrittenDupReason || dupReasonValue.trim().length >= 8));
+            const postedLinesCount = batch.lines.filter((l) => Boolean(l.transactionId)).length;
+            const unpostedLinesCount = batch.lines.length - postedLinesCount;
+            const hasPostedLines = postedLinesCount > 0;
+            const batchPostError = postErrorByBatchId[batch.id];
             const canPost = totalsMatch && cash.amount != null && diffConfirmed && dupConfirmed;
             return (
               <article
@@ -736,6 +751,11 @@ export function CalloverBatchesPage({ role }: Props) {
                         {(batch.batchSequence ?? 1) > 1 ? (
                           <span className="callover-batch-card__badge callover-batch-card__badge--ready">
                             Batch #{batch.batchSequence} · Extra
+                          </span>
+                        ) : null}
+                        {hasPostedLines ? (
+                          <span className="callover-batch-card__badge callover-batch-card__badge--warn">
+                            Partially posted ({postedLinesCount}/{batch.lines.length})
                           </span>
                         ) : null}
                         {batch.businessDate < businessDate ? (
@@ -796,7 +816,12 @@ export function CalloverBatchesPage({ role }: Props) {
                     <button
                       type="button"
                       className="button secondary callover-batch-card__danger-btn"
-                      disabled={busyId !== null}
+                      disabled={busyId !== null || hasPostedLines}
+                      title={
+                        hasPostedLines
+                          ? "Cannot cancel a batch that already has posted lines"
+                          : undefined
+                      }
                       onClick={() =>
                         cancelingBatchId === batch.id
                           ? setCancelingBatchId(null)
@@ -987,6 +1012,50 @@ export function CalloverBatchesPage({ role }: Props) {
                   />
                 </label>
 
+                {hasPostedLines ? (
+                  <p className="callover-batch-card__alert" role="status">
+                    <strong>
+                      Partially posted ({postedLinesCount} of {batch.lines.length} line
+                      {batch.lines.length === 1 ? "" : "s"} already credited · {unpostedLinesCount}{" "}
+                      remaining):
+                    </strong>{" "}
+                    Clicking <strong>Post batch</strong> will post only the remaining unposted lines
+                    and skip already-posted lines without creating duplicates.
+                  </p>
+                ) : null}
+
+                {batchPostError ? (
+                  <div className="callover-batch-card__diff-box" role="alert">
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: "0.75rem"
+                      }}
+                    >
+                      <div>
+                        <strong>Could not post batch</strong>
+                        <p style={{ margin: "0.3rem 0 0" }}>{batchPostError}</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        style={{ flexShrink: 0 }}
+                        onClick={() =>
+                          setPostErrorByBatchId((prev) => {
+                            const next = { ...prev };
+                            delete next[batch.id];
+                            return next;
+                          })
+                        }
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
                 {!totalsMatch ? (
                   <p className="callover-batch-card__alert">
                     Line amounts do not match the batch total. Review collections before posting.
@@ -1149,6 +1218,7 @@ export function CalloverBatchesPage({ role }: Props) {
                         const isRemoving = removingLineKey === lineKey;
                         const removeBusy = busyId === `remove-line:${line.id}`;
                         const isOnlyLine = batch.lines.length <= 1;
+                        const isLinePosted = Boolean(line.transactionId);
                         return (
                           <li key={line.id} className="callover-batch-card__line-wrap">
                             <div className="callover-batch-card__line">
@@ -1156,6 +1226,14 @@ export function CalloverBatchesPage({ role }: Props) {
                                 <strong>
                                   <span className="callover-batch-card__line-num">#{idx + 1}</span>{" "}
                                   {customer.name}
+                                  {isLinePosted ? (
+                                    <span
+                                      className="callover-batch-card__badge callover-batch-card__badge--ready"
+                                      style={{ marginLeft: "0.45rem" }}
+                                    >
+                                      Posted
+                                    </span>
+                                  ) : null}
                                 </strong>
                                 {customer.sub ? <span className="muted">{customer.sub}</span> : null}
                               </div>
@@ -1165,14 +1243,25 @@ export function CalloverBatchesPage({ role }: Props) {
                                   <button
                                     type="button"
                                     className="button secondary callover-batch-card__line-remove"
-                                    disabled={busyId !== null}
+                                    disabled={busyId !== null || isLinePosted}
+                                    title={
+                                      isLinePosted
+                                        ? "Already posted to customer account — reverse under Transactions instead"
+                                        : undefined
+                                    }
                                     onClick={() =>
                                       isRemoving
                                         ? setRemovingLineKey(null)
                                         : openRemoveLine(batch.id, line.id)
                                     }
                                   >
-                                    {removeBusy ? "Removing…" : isRemoving ? "Close" : "Remove"}
+                                    {isLinePosted
+                                      ? "Posted"
+                                      : removeBusy
+                                        ? "Removing…"
+                                        : isRemoving
+                                          ? "Close"
+                                          : "Remove"}
                                   </button>
                                 </div>
                                 {line.notes ? (

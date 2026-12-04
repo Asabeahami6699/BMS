@@ -134,7 +134,12 @@ export const useAgentCustomerStore = create<AgentCustomerState>((set, get) => ({
   },
 
   ensureHydrated: async () => {
+    const STALE_MS = 5 * 60 * 1000;
     if (get().hydrated) {
+      const last = get().lastFetchedAt;
+      if (last == null || Date.now() - last > STALE_MS) {
+        void get().refreshSilent();
+      }
       return;
     }
     if (hydrateInFlight) {
@@ -146,6 +151,10 @@ export const useAgentCustomerStore = create<AgentCustomerState>((set, get) => ({
         await get().refresh();
       } else {
         set({ hydrated: true });
+        const last = get().lastFetchedAt;
+        if (last == null || Date.now() - last > STALE_MS) {
+          void get().refreshSilent();
+        }
       }
     })().finally(() => {
       hydrateInFlight = null;

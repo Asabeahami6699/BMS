@@ -406,8 +406,15 @@ collectionBatchesRouter.post("/:batchId/post", requirePermission("transactions.c
     });
     res.json(batch);
   } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to post batch";
+    setRequestAuditContext(req, {
+      entityType: "collection_batch",
+      entityId: batchId,
+      action: "Posted field agent call-over batch (failed)",
+      metadata: { error: message }
+    });
     res.status(400).json({
-      error: error instanceof Error ? error.message : "Failed to post batch"
+      error: message
     });
   }
 });

@@ -13,6 +13,7 @@ import {
 } from "./customerService.js";
 import { computeCustomerBalance } from "./ledgerService.js";
 import { listTransactions } from "./transactionService.js";
+import { listAuditLogs } from "./auditService.js";
 
 const app = createApp();
 const BRANCH_ID = "branch-a";
@@ -342,5 +343,90 @@ describe("call-over & duplicate safeguards (Option B custody, cross-account dupe
     const updatedCustomer = await getCustomerById(tenantId, reg.body.id);
     expect(updatedCustomer?.lockedBalance).toBe(0);
     expect(updatedCustomer?.initialDepositCreditedAt).toBeUndefined();
+  });
+
+  it("keeps lineCount accurate on removeCollectionBatchLine and records error reasons in audit logs on failed post", async () => {
+    const tenantId = `tenant-sg-audit-${Date.now()}`;
+
+    const mkCustomer = async (name: string, phone: string) => {
+      const reg = await request(app)
+        .post("/api/v1/customers/registrations")
+        .set(agentHeaders(tenantId))
+        .send({
+          fullName: name,
+          phone,
+          location: "Accra",
+          houseNumber: "1",
+          dateOfBirth: "1990-01-01",
+          occupation: "Trader",
+          accountType: "susu",
+          idCardNumber: `GHA-${phone.slice(-9)}-1`,
+          idCardPhotoUrl: FAKE_ID_PHOTO,
+          nextOfKin: { fullName: "Kin", phone: "0244000099", location: "Accra", houseNumber: "1" },
+          dailyContributionAmount: 20
+        });
+      expect(reg.status).toBe(201);
+      await request(app)
+        .patch(`/api/v1/customers/${reg.body.id}/approve`)
+        .set(coordinatorHeaders(tenantId));
+      return reg.body.id as string;
+    };
+
+    const c1 = await mkCustomer("Akosua One", "0241111101");
+    const c2 = await mkCustomer("Kwame Two", "0241111102");
+
+    await request(app)
+      .post("/api/v1/field-agents/me/collection-batches/lines")
+      .set(agentHeaders(tenantId))
+      .send({ customerId: c1, amount: 20, transactionBranchId: BRANCH_ID });
+    await request(app)
+      .post("/api/v1/field-agents/me/collection-batches/lines")
+      .set(agentHeaders(tenantId))
+      .send({ customerId: c2, amount: 30, transactionBranchId: BRANCH_ID });
+
+    const sub = await request(app)
+      .post("/api/v1/field-agents/me/collection-batches/submit-for-approval")
+      .set(agentHeaders(tenantId))
+      .send({
+        lines: [
+          { customerId: c1, customerName: "Akosua One", documentAmount: 20, appAmount: 20, varianceType: "match" },
+          { customerId: c2, customerName: "Kwame Two", documentAmount: 30, appAmount: 30, varianceType: "match" }
+        ],
+        summary: { totalDocument: 50, totalApp: 50, totalVariance: 0, unresolvedCount: 0 }
+      });
+    expect(sub.status).toBe(201);
+
+    const pendingBefore = await request(app)
+      .get("/api/v1/collection-batches/pending")
+      .set(coordinatorHeaders(tenantId));
+    const batch = pendingBefore.body[0];
+    expect(batch.lineCount).toBe(2);
+    expect(batch.totalAmount).toBe(50);
+
+    // Removing an unposted line keeps BOTH totalAmount and lineCount in sync
+    const lineToRemove = batch.lines[1];
+    const remRes = await request(app)
+      .delete(`/api/v1/collection-batches/${batch.id}/lines/${lineToRemove.id}`)
+      .set(coordinatorHeaders(tenantId))
+      .send({ reason: "Customer did not hand cash" });
+    expect(remRes.status).toBe(200);
+    expect(remRes.body.batch.lineCount).toBe(1);
+    expect(remRes.body.batch.totalAmount).toBe(20);
+
+    // Posting without cashReceivedAmount fails with 400 and records metadata.error in audit_logs
+    const badPost = await request(app)
+      .post(`/api/v1/collection-batches/${batch.id}/post`)
+      .set(coordinatorHeaders(tenantId))
+      .send({});
+    expect(badPost.status).toBe(400);
+    expect(String(badPost.body.error)).toMatch(/cash amount/i);
+
+    const logs = await listAuditLogs(tenantId, { limit: 20 });
+    const failedPostLog = logs.find(
+      (l) => l.statusCode === 400 && l.path.includes(`/collection-batches/${batch.id}/post`)
+    );
+    expect(failedPostLog).toBeDefined();
+    expect(failedPostLog?.entityId).toBe(batch.id);
+    expect(String(failedPostLog?.metadata?.error ?? "")).toMatch(/cash amount/i);
   });
 });

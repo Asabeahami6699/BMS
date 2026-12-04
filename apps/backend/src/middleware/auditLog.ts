@@ -59,6 +59,21 @@ export function auditLog(req: Request, res: Response, next: NextFunction): void 
     return;
   }
 
+  let capturedError: string | undefined;
+  const origJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    if (
+      res.statusCode >= 400 &&
+      body &&
+      typeof body === "object" &&
+      "error" in body &&
+      typeof (body as { error?: unknown }).error === "string"
+    ) {
+      capturedError = (body as { error: string }).error.slice(0, 500);
+    }
+    return origJson(body);
+  }) as Response["json"];
+
   res.on("finish", () => {
     const tenantId = req.userContext?.tenantId;
     if (!tenantId) {
@@ -69,6 +84,11 @@ export function auditLog(req: Request, res: Response, next: NextFunction): void 
     if (!ctx?.entityType && !ctx?.action && !shouldWriteAuditLog(req.method, req.originalUrl)) {
       return;
     }
+
+    const metadata =
+      capturedError !== undefined
+        ? { ...(ctx?.metadata ?? {}), error: capturedError }
+        : (ctx?.metadata ?? null);
 
     void writeAuditLog({
       tenantId,
@@ -84,7 +104,7 @@ export function auditLog(req: Request, res: Response, next: NextFunction): void 
       entityId: ctx?.entityId,
       beforeSnapshot: ctx?.before ?? null,
       afterSnapshot: ctx?.after ?? null,
-      metadata: ctx?.metadata ?? null
+      metadata
     }).catch(() => {
       // Non-blocking logging by design.
     });

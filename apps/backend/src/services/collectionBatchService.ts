@@ -2060,6 +2060,10 @@ async function postSingleBatchUnlocked(
     const preflightIssues: string[] = [];
     const checkedSimplified = new Set<string>();
     for (const line of unpostedLines) {
+      if (!Number.isFinite(line.amount) || line.amount <= 0) {
+        preflightIssues.push(`Line ${line.id} has an invalid amount (${String(line.amount)})`);
+        continue;
+      }
       const customer = customerCache.get(line.customerId);
       if (!customer) {
         preflightIssues.push(`Customer not found for line ${line.id}`);
@@ -2074,6 +2078,13 @@ async function postSingleBatchUnlocked(
       }
       if (!customer.homeBranchId && !context.branchId) {
         preflightIssues.push(`${label} has no home branch assigned`);
+        continue;
+      }
+      if (
+        customer.accountType === "susu" &&
+        (!Number.isFinite(customer.dailyContributionAmount) || customer.dailyContributionAmount < 0)
+      ) {
+        preflightIssues.push(`${label} has an invalid daily contribution amount`);
         continue;
       }
       if (
@@ -2311,6 +2322,12 @@ export async function cancelUnpostedCollectionBatch(
   if (batch.status === "posted") {
     throw new Error("Posted collection batches cannot be canceled");
   }
+  const postedLinesCount = batch.lines.filter((line) => Boolean(line.transactionId)).length;
+  if (postedLinesCount > 0) {
+    throw new Error(
+      `This batch already has ${postedLinesCount} posted line${postedLinesCount === 1 ? "" : "s"} credited to customer accounts and cannot be canceled. Post the remaining lines or reverse those transactions under Transactions.`
+    );
+  }
 
   const supabase = getSupabaseAdminClient();
   if (supabase) {
@@ -2390,6 +2407,11 @@ export async function removeCollectionBatchLine(
   if (!targetLine) {
     throw new Error("Collection line not found in this batch");
   }
+  if (targetLine.transactionId) {
+    throw new Error(
+      "This line has already posted to the customer's account and cannot be removed from the batch. Reverse the transaction under Transactions instead."
+    );
+  }
 
   const previousTotalAmount = batch.totalAmount;
   const remainingLines = batch.lines.filter((line) => line.id !== lineId);
@@ -2422,6 +2444,7 @@ export async function removeCollectionBatchLine(
       .from("field_agent_collection_batches")
       .update({
         total_amount: newTotalAmount,
+        line_count: remainingLines.length,
         updated_at: new Date().toISOString()
       })
       .eq("tenant_id", context.tenantId)
@@ -2435,6 +2458,7 @@ export async function removeCollectionBatchLine(
     if (stored) {
       stored.lines = remainingLines;
       stored.totalAmount = newTotalAmount;
+      stored.lineCount = remainingLines.length;
       memoryBatches.set(batch.id, stored);
     }
   }
@@ -2442,7 +2466,8 @@ export async function removeCollectionBatchLine(
   const updatedBatch: CollectionBatch = {
     ...batch,
     lines: remainingLines,
-    totalAmount: newTotalAmount
+    totalAmount: newTotalAmount,
+    lineCount: remainingLines.length
   };
 
   try {
