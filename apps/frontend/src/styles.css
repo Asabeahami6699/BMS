@@ -8907,11 +8907,14 @@ select:disabled {
     gap: 0.38rem;
   }
 
+  /* row 2, pushed to the right instead of stretched */
   .dash-header-center {
     grid-column: 1 / -1;
     grid-row: 2;
-    justify-self: stretch;
-    justify-content: stretch;
+    justify-self: start;
+    justify-content: flex-end;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .dash-header-center:empty {
@@ -8919,8 +8922,51 @@ select:disabled {
   }
 
   .dash-header-branch {
-    width: 100%;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: auto;
+    max-width: 100%;
     min-width: 0;
+  }
+
+  /* label stays visible, just smaller */
+  .dash-header-branch__label {
+    font-size: 0.68rem;
+    white-space: nowrap;
+    opacity: 0.8;
+  }
+
+  .dash-header-branch__select-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    width: auto;
+    max-width: 150px;
+    min-width: 0;
+    padding: 4px 8px;
+    font-size: 0.75rem;
+  }
+
+  .dash-header-branch__value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dash-header-branch__chevron {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+  }
+
+  /* open list anchored to the right edge so it can't go off-screen */
+  .dash-header-branch [role="listbox"] {
+    left: auto;
+    right: 0;
+    max-width: calc(100vw - 24px);
+    z-index: 100;
   }
 
   .dash-search-wrap {
@@ -22378,7 +22424,7 @@ button.cif-ledger__row:hover {
   }
 }
 
-/* Pending approvals — modern coordinator queue */
+/* Pending approvals ï¿½ modern coordinator queue */
 .pending-approvals-page {
   display: grid;
   gap: 1.15rem;
