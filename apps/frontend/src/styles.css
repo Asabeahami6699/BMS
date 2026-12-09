@@ -6723,6 +6723,81 @@ select:disabled {
   margin: 0.35rem 0;
 }
 
+.landing-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem 1rem;
+  margin: 0.85rem 0 0.4rem;
+}
+
+.landing-footer-links a {
+  color: var(--text-muted, var(--muted));
+  font-size: 0.88rem;
+}
+
+.landing-footer-links a:hover {
+  color: var(--text);
+}
+
+.marketing-article {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding-top: 6.5rem;
+}
+
+.marketing-article h1 {
+  font-size: clamp(1.7rem, 3vw, 2.4rem);
+  line-height: 1.2;
+  margin: 0.35rem 0 0.8rem;
+}
+
+.marketing-article h2 {
+  margin: 2rem 0 0.7rem;
+  font-size: 1.2rem;
+}
+
+.marketing-article__list {
+  margin: 0 0 1.5rem;
+  padding-left: 1.15rem;
+}
+
+.marketing-article__list li {
+  margin: 0.4rem 0;
+}
+
+.marketing-faq {
+  display: grid;
+  gap: 1rem;
+  margin: 0 0 1.5rem;
+}
+
+.marketing-faq dt {
+  font-weight: 650;
+  margin-bottom: 0.25rem;
+}
+
+.marketing-faq dd {
+  margin: 0;
+  color: var(--text-muted, var(--muted));
+}
+
+.marketing-article__cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin: 1.5rem 0;
+}
+
+.marketing-article__related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-soft);
+}
+
 .field textarea {
   padding: 0.55rem 0.7rem;
   border: 1px solid var(--border);

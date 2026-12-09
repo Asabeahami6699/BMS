@@ -20,6 +20,7 @@ import {
 } from "../lib/tenantHostCache";
 import { toUserFacingError } from "../lib/networkError";
 import { InstallAppButton } from "../pwa/InstallAppButton";
+import { organizationJsonLd, SeoHead, softwareJsonLd } from "../components/SeoHead";
 
 function companyInitials(name: string): string {
   const parts = name
@@ -161,13 +162,21 @@ export function LoginPage() {
       className={`login-page${submitting ? " login-page--busy" : ""}${isCompanyHost ? " login-page--tenant" : ""}`}
       style={brandStyle}
     >
+      {!hostSubdomain ? (
+        <SeoHead
+          title="Sign in | AABanker"
+          description="Sign in to AABanker, banking software for Ghanaian cooperatives, Susu operators, and microfinance institutions."
+          path="/login"
+          jsonLd={[organizationJsonLd(), softwareJsonLd()]}
+        />
+      ) : null}
       <div className="login-theme-toggle">
         <ThemeToggle showLabel />
       </div>
 
       {!isCompanyHost ? (
         <p className="login-back">
-          <Link to="/">← Back to aabanker home</Link>
+          <Link to="/">← Back to AABanker home</Link>
         </p>
       ) : null}
 

@@ -8,6 +8,8 @@ import { BmsBrandIcon } from "../components/BmsBrandIcon";
 import { LiveChatWidget } from "../components/LiveChatWidget";
 import { RevealOnScroll } from "../components/RevealOnScroll";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { faqJsonLd, organizationJsonLd, SeoHead, softwareJsonLd } from "../components/SeoHead";
+import { FAQ_ITEMS, MARKETING_PAGES } from "./marketing/siteMeta";
 
 const BMS_CONTACT_PHONE = "0545276368";
 
@@ -371,6 +373,9 @@ export function LandingPage() {
 
   return (
     <div className="landing">
+      <SeoHead
+        jsonLd={[organizationJsonLd(), softwareJsonLd(), faqJsonLd(FAQ_ITEMS.slice(0, 4))]}
+      />
       <header
         className={`landing-nav landing-animate-in landing-animate-in--nav${
           mobileMenuOpen ? " is-menu-open" : ""
@@ -379,8 +384,8 @@ export function LandingPage() {
         <Link to="/" className="landing-nav-brand" onClick={() => setMobileMenuOpen(false)}>
           <BmsBrandIcon />
           <span>
-            <strong>aabanker</strong>
-            <small>Banking Management System</small>
+            <strong>AABanker</strong>
+            <small>Susu &amp; cooperative banking software</small>
           </span>
         </Link>
 
@@ -390,7 +395,12 @@ export function LandingPage() {
           <a href="#security" onClick={() => setMobileMenuOpen(false)}>Security</a>
           <a href="#loans" onClick={() => setMobileMenuOpen(false)}>Loans</a>
           <a href="#investments" onClick={() => setMobileMenuOpen(false)}>Investments</a>
-          <a href="#features" onClick={() => setMobileMenuOpen(false)}>Capabilities</a>
+          <Link to="/susu-management-software-ghana" onClick={() => setMobileMenuOpen(false)}>
+            Susu software
+          </Link>
+          <Link to="/faq" onClick={() => setMobileMenuOpen(false)}>
+            FAQ
+          </Link>
           <a href="#contact" onClick={() => setMobileMenuOpen(false)}>Contact</a>
         </nav>
 
@@ -450,7 +460,15 @@ export function LandingPage() {
             <a href="#security" onClick={() => setMobileMenuOpen(false)}>Security</a>
             <a href="#loans" onClick={() => setMobileMenuOpen(false)}>Loans</a>
             <a href="#investments" onClick={() => setMobileMenuOpen(false)}>Investments</a>
-            <a href="#features" onClick={() => setMobileMenuOpen(false)}>Capabilities</a>
+            <Link to="/susu-management-software-ghana" onClick={() => setMobileMenuOpen(false)}>
+              Susu software
+            </Link>
+            <Link to="/microfinance-management-software" onClick={() => setMobileMenuOpen(false)}>
+              Microfinance
+            </Link>
+            <Link to="/faq" onClick={() => setMobileMenuOpen(false)}>
+              FAQ
+            </Link>
             <a href="#contact" onClick={() => setMobileMenuOpen(false)}>Contact</a>
             <div className="landing-mobile-drawer__actions">
               {session?.accessToken && user ? (
@@ -480,17 +498,17 @@ export function LandingPage() {
       <section className="landing-hero">
         <div className="landing-hero-copy">
           <p className="landing-eyebrow landing-animate-in landing-animate-in--1">
-            Multi-branch Susu, agency banking &amp; fraud-proof cash controls
+            Ghana Susu, cooperative &amp; microfinance software
           </p>
           <h1 className="landing-animate-in landing-animate-in--2">
             Run every counter, vault, and{" "}
             <span className="landing-gradient-text">branch desk with total control</span>
           </h1>
           <p className="landing-lead landing-animate-in landing-animate-in--3">
-            aabanker unifies daily Susu collections, a single Teller Counter with Paystack
-            partner-bank verification, disciplined Till Float and slip call-over, loans and
-            investments, Universal Operations for staff, and owner-grade security—with instant SMS
-            alerts and an immutable SHA-256 audit trail.
+            AABanker unifies daily Susu collections for Ghanaian cooperatives and MFIs, a single
+            Teller Counter with Paystack partner-bank verification, disciplined Till Float and slip
+            call-over, loans and investments, Universal Operations for staff, and owner-grade
+            security—with instant SMS alerts and an immutable SHA-256 audit trail.
           </p>
           <ul
             className="landing-hero-badges landing-animate-in landing-animate-in--4"
@@ -993,7 +1011,7 @@ export function LandingPage() {
           <h2>Start with savings. Scale with bank-grade cash controls.</h2>
           <p className="muted">
             Sign in with credentials from your administrator, or contact us to onboard and migrate
-            your cooperative onto aabanker.
+            your cooperative onto AABanker.
           </p>
           <div className="landing-cta-band__actions">
             <Link to="/login" className="button landing-cta-primary">
@@ -1016,9 +1034,17 @@ export function LandingPage() {
 
       <footer className="landing-footer">
         <p>
-          <strong>aabanker</strong> — Banking Management System for cooperative &amp; MFI
-          operations.
+          <strong>AABanker</strong> — Susu, cooperative, microfinance, agency banking, and loan
+          software for Ghana.
         </p>
+        <nav className="landing-footer-links" aria-label="Solutions">
+          {MARKETING_PAGES.map((page) => (
+            <Link key={page.path} to={page.path}>
+              {page.navLabel}
+            </Link>
+          ))}
+          <Link to="/faq">FAQ</Link>
+        </nav>
         <p className="muted">
           Contact us: <a href={`mailto:${BMS_CONTACT_EMAIL}`}>{BMS_CONTACT_EMAIL}</a> ·{" "}
           <a href={`tel:${BMS_CONTACT_PHONE}`}>{BMS_CONTACT_PHONE}</a>

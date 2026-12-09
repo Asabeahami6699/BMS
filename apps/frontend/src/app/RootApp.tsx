@@ -3,6 +3,9 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { ProtectedRoute } from "../auth/ProtectedRoute";
 import { LandingPage } from "../pages/LandingPage";
 import { LoginPage } from "../pages/LoginPage";
+import { FaqPage } from "../pages/marketing/FaqPage";
+import { MARKETING_PAGES } from "../pages/marketing/siteMeta";
+import { MarketingSolutionPage } from "../pages/marketing/MarketingSolutionPage";
 import { PlatformApp } from "./PlatformApp";
 import { TenantApp } from "./TenantApp";
 
@@ -14,6 +17,19 @@ export function RootApp() {
     <Routes>
       <Route path="/" element={isTenantSubdomain ? <Navigate to="/login" replace /> : <LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/faq"
+        element={isTenantSubdomain ? <Navigate to="/login" replace /> : <FaqPage />}
+      />
+      {MARKETING_PAGES.map((page) => (
+        <Route
+          key={page.path}
+          path={page.path}
+          element={
+            isTenantSubdomain ? <Navigate to="/login" replace /> : <MarketingSolutionPage />
+          }
+        />
+      ))}
       <Route
         path="/platform/*"
         element={

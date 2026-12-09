@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Allow: /login
+Allow: /faq
+Allow: /susu-management-software-ghana
+Allow: /microfinance-management-software
+Allow: /cooperative-credit-union-software
+Allow: /agency-banking-software
+Allow: /loan-management-software
+Disallow: /app/
+Disallow: /platform/
+
+Sitemap: https://aabanker.com/sitemap.xml
