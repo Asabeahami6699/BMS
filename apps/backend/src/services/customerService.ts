@@ -3001,12 +3001,12 @@ export type ScheduleNextCardDailySusuResult = {
 };
 
 /**
- * Office-side daily Susu rate change.
+ * Office-side daily Susu rate change (active and pending-approval Susu customers).
  * - If the customer's current Susu card already has contributions recorded, schedules the new
  *   amount on `pending_daily_contribution_amount` so it starts automatically on the next new card
  *   without causing conflicts on the current card.
- * - If the current card has no contributions yet (or the previous card already matured/closed),
- *   applies the new amount immediately so the upcoming card starts with it.
+ * - If the current card has no contributions yet (including never-collected / pending approval),
+ *   applies the new amount immediately so the first or upcoming card starts with it.
  */
 export async function scheduleNextCardDailySusu(
   tenantId: string,
@@ -3022,8 +3022,10 @@ export async function scheduleNextCardDailySusu(
   if (existing.accountType !== "susu") {
     throw new Error("Daily Susu rate changes only apply to Susu accounts");
   }
-  if (existing.status !== "active") {
-    throw new Error("Customer account must be active to change the daily Susu amount");
+  if (existing.status !== "active" && existing.status !== "pending_activation") {
+    throw new Error(
+      "Daily Susu amount can only be changed for active or pending-approval Susu customers"
+    );
   }
 
   const {

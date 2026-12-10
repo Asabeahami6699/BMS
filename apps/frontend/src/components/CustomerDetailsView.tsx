@@ -184,6 +184,9 @@ export function CustomerDetailsView({
   const ledger = useCustomerLedgerStore((s) => selectLedgerForCustomer(s, customerProp.id));
   const ledgerLoading = useCustomerLedgerStore((s) => Boolean(s.loadingByCustomer[customerProp.id]));
   const ledgerError = useCustomerLedgerStore((s) => s.errorByCustomer[customerProp.id] ?? null);
+  const passbookSummary = useSusuCycleCommissionStore(
+    (s) => s.summaryByCustomer[customerProp.id]
+  );
 
   useEffect(() => {
     if (customerProp.routeId || liveCustomer?.routeId) {
@@ -224,6 +227,21 @@ export function CustomerDetailsView({
     store.startLiveSync();
     return () => useCustomerLedgerStore.getState().stopLiveSync();
   }, [customerProp.id, customerProp.accountType, showFinancials]);
+
+  useEffect(() => {
+    if (showFinancials) {
+      return;
+    }
+    if ((customerProp.accountType ?? "susu") !== "susu") {
+      return;
+    }
+    if (customerProp.status !== "pending_activation") {
+      return;
+    }
+    void useSusuCycleCommissionStore
+      .getState()
+      .ensureCustomerPassbook(customerProp.id, { force: true });
+  }, [customerProp.id, customerProp.accountType, customerProp.status, showFinancials]);
 
   const accountLabel = customer.accountType
     ? (ACCOUNT_TYPE_LABELS[customer.accountType] ?? customer.accountType)
@@ -297,14 +315,31 @@ export function CustomerDetailsView({
     setUpgradeIdNumber("");
   }, [customerProp.id]);
 
+  const officeCanEditDailySusu =
+    user?.role === "admin" ||
+    user?.role === "super_admin" ||
+    user?.role === "coordinator" ||
+    user?.role === "teller" ||
+    user?.role === "customer_service";
   const canScheduleDailySusu =
     customer.accountType === "susu" &&
-    customer.status === "active" &&
-    (user?.role === "admin" ||
-      user?.role === "super_admin" ||
-      user?.role === "coordinator" ||
-      user?.role === "teller" ||
-      user?.role === "customer_service");
+    (customer.status === "active" || customer.status === "pending_activation") &&
+    officeCanEditDailySusu;
+
+  const hasContributionsOnOpenCard = (() => {
+    if (customer.status === "pending_activation") {
+      return false;
+    }
+    const cards = passbookSummary?.passbook.cards ?? [];
+    const activeCard =
+      cards.find((c) => c.cycleNumber === passbookSummary?.passbook.activeCardNumber) ??
+      cards[cards.length - 1] ??
+      null;
+    return Boolean(
+      activeCard && activeCard.status === "open" && activeCard.grossContributions > 0.005
+    );
+  })();
+  const emptyBook = !hasContributionsOnOpenCard;
 
   async function handleSaveNextCardDailySusu(amountOverride?: number | null) {
     const nextValue =
@@ -921,11 +956,13 @@ export function CustomerDetailsView({
                             setEditingNextDaily(true);
                           }}
                         >
-                          {customer.pendingDailyContributionAmount
-                            ? "Edit next card daily Susu"
-                            : "Change daily Susu (next card)"}
+                          {emptyBook
+                            ? "Correct daily Susu"
+                            : customer.pendingDailyContributionAmount
+                              ? "Edit next card daily Susu"
+                              : "Change daily Susu (next card)"}
                         </button>
-                        {customer.pendingDailyContributionAmount ? (
+                        {!emptyBook && customer.pendingDailyContributionAmount ? (
                           <button
                             type="button"
                             className="button secondary"
@@ -939,9 +976,22 @@ export function CustomerDetailsView({
                     ) : (
                       <div className="cif-next-daily-editor">
                         <p className="muted cif-next-daily-hint">
-                          Current card stays at{" "}
-                          <strong>GHS {formatAccountAmount(customer.dailyContributionAmount)} / box</strong>{" "}
-                          to avoid conflicts. The new amount starts automatically when the next card opens.
+                          {emptyBook ? (
+                            <>
+                              No collections on this card yet. The new amount applies immediately so
+                              the first page uses the correct daily figure (for example if the
+                              mobilizer entered the wrong rate).
+                            </>
+                          ) : (
+                            <>
+                              Current card stays at{" "}
+                              <strong>
+                                GHS {formatAccountAmount(customer.dailyContributionAmount)} / box
+                              </strong>{" "}
+                              to avoid conflicts. The new amount starts automatically when the next
+                              card opens.
+                            </>
+                          )}
                         </p>
                         <div className="cif-next-daily-controls">
                           <label className="field">
@@ -963,7 +1013,11 @@ export function CustomerDetailsView({
                             disabled={savingNextDaily}
                             onClick={() => void handleSaveNextCardDailySusu()}
                           >
-                            {savingNextDaily ? "Saving…" : "Save for next card"}
+                            {savingNextDaily
+                              ? "Saving…"
+                              : emptyBook
+                                ? "Save daily Susu"
+                                : "Save for next card"}
                           </button>
                           <button
                             type="button"
