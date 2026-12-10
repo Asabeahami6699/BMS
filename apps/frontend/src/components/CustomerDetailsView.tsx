@@ -326,20 +326,21 @@ export function CustomerDetailsView({
     (customer.status === "active" || customer.status === "pending_activation") &&
     officeCanEditDailySusu;
 
-  const hasContributionsOnOpenCard = (() => {
-    if (customer.status === "pending_activation") {
-      return false;
-    }
-    const cards = passbookSummary?.passbook.cards ?? [];
-    const activeCard =
-      cards.find((c) => c.cycleNumber === passbookSummary?.passbook.activeCardNumber) ??
-      cards[cards.length - 1] ??
-      null;
-    return Boolean(
-      activeCard && activeCard.status === "open" && activeCard.grossContributions > 0.005
-    );
-  })();
-  const emptyBook = !hasContributionsOnOpenCard;
+  const passbook = passbookSummary?.passbook;
+  const openPassbookCard =
+    passbook?.cards.find((c) => c.cycleNumber === passbook.activeCardNumber) ??
+    passbook?.cards.find((c) => c.status === "open") ??
+    passbook?.cards[passbook.cards.length - 1];
+  const openCardHasCollections = Boolean(
+    openPassbookCard &&
+      ((openPassbookCard.checkedBoxes ?? 0) > 0 ||
+        (openPassbookCard.partialBoxAmount ?? 0) > 0.005 ||
+        (openPassbookCard.grossContributions ?? 0) > 0.005)
+  );
+  const emptyBook =
+    customer.status === "pending_activation" ||
+    (passbook?.totalGrossCollected ?? 0) <= 0.005 ||
+    !openCardHasCollections;
 
   async function handleSaveNextCardDailySusu(amountOverride?: number | null) {
     const nextValue =
@@ -922,6 +923,13 @@ export function CustomerDetailsView({
                       : "Not configured"
                   }
                 />
+                {canScheduleDailySusu && emptyBook ? (
+                  <InfoRow
+                    label="Rate change"
+                    fullWidth
+                    value="No collections yet — a correction applies to this card immediately, not the next book."
+                  />
+                ) : null}
                 {customer.accountType === "susu" && customer.pendingDailyContributionAmount ? (
                   <InfoRow
                     label="Next card rate"
