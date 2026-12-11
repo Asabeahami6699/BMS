@@ -1,11 +1,15 @@
 import {
   BUILTIN_ROLE_LABELS,
+  HOME_SUSU_ONLY_STAFF_ROLES,
+  homeSusuStaffRoleLabel,
   isBuiltinRole,
+  isHomeSusuOnlyTenant,
   roleRequiresBranch,
   TELLER_TYPE_OPTIONS,
   tellerTypeLabel,
   TENANT_STAFF_ROLES
 } from "@bms/shared";
+import { useAuth } from "../auth/AuthContext";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { AppRole, Branch, RoleDefinition, UserRecord } from "./api";
 import {
@@ -59,6 +63,9 @@ async function syncCustomRoleAssignments(
 }
 
 export function UserFormModal({ open, mode, user, branches, createDefaults, onClose, onSaved }: Props) {
+  const { user: actor } = useAuth();
+  const homeSusuOnly = isHomeSusuOnlyTenant(actor?.subscribedModules);
+  const staffRoles = homeSusuOnly ? HOME_SUSU_ONLY_STAFF_ROLES : TENANT_STAFF_ROLES;
   const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
   const [fullName, setFullName] = useState("");
@@ -197,7 +204,9 @@ export function UserFormModal({ open, mode, user, branches, createDefaults, onCl
 
   function resolveRoleDisplayLabel(roleKey: string, slot: "" | "1" | "2" | "3" | "4"): string {
     const base = isBuiltinRole(roleKey)
-      ? BUILTIN_ROLE_LABELS[roleKey]
+      ? homeSusuOnly
+        ? homeSusuStaffRoleLabel(roleKey)
+        : BUILTIN_ROLE_LABELS[roleKey]
       : (allTenantRoles.find((r) => r.roleKey === roleKey)?.displayName ??
         roleKey.replace(/_/g, " "));
     if (roleKey === "teller" && slot) {
@@ -303,15 +312,26 @@ export function UserFormModal({ open, mode, user, branches, createDefaults, onCl
         createdCredentials
           ? "Forward the login details directly to this user via Share or Copy."
           : mode === "create"
-            ? "Set a system job title plus optional custom roles. Field agents must be assigned to a branch."
+            ? homeSusuOnly
+              ? "Add an Admin (leader) or a Collector. Collectors must be assigned to a branch."
+              : "Set a system job title plus optional custom roles. Field agents must be assigned to a branch."
             : "Update profile, job title, custom roles, scope, branch, or account status."
       }
       onClose={handleCloseModal}
       footer={
         createdCredentials ? (
-          <button type="button" className="button" onClick={handleCloseModal}>
-            Done
-          </button>
+          <>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => document.getElementById("credentials-share-btn")?.click()}
+            >
+              Share details
+            </button>
+            <button type="button" className="button" onClick={handleCloseModal}>
+              Done
+            </button>
+          </>
         ) : (
           <>
             <button type="button" className="button secondary" onClick={handleCloseModal}>
@@ -369,13 +389,13 @@ export function UserFormModal({ open, mode, user, branches, createDefaults, onCl
           <span>Job title</span>
           <select value={userRole} onChange={(e) => handleRoleChange(e.target.value)}>
             <optgroup label="System job titles">
-              {TENANT_STAFF_ROLES.map((r) => (
+              {staffRoles.map((r) => (
                 <option key={r} value={r}>
-                  {BUILTIN_ROLE_LABELS[r]}
+                  {homeSusuOnly ? homeSusuStaffRoleLabel(r) : BUILTIN_ROLE_LABELS[r]}
                 </option>
               ))}
             </optgroup>
-            {tenantJobTitles.length > 0 ? (
+            {!homeSusuOnly && tenantJobTitles.length > 0 ? (
               <optgroup label="Your company job titles">
                 {tenantJobTitles.map((jobTitle) => (
                   <option key={jobTitle.roleKey} value={jobTitle.roleKey}>
@@ -386,11 +406,13 @@ export function UserFormModal({ open, mode, user, branches, createDefaults, onCl
             ) : null}
           </select>
           <small className="muted">
-            Primary access level — system titles or custom titles you create under Roles &amp; permissions.
+            {homeSusuOnly
+              ? "Admin runs the company. Collector visits members and sends cash rounds to admin."
+              : "Primary access level — system titles or custom titles you create under Roles & permissions."}
           </small>
         </label>
 
-        {userRole === "teller" ? (
+        {userRole === "teller" && !homeSusuOnly ? (
           <label className="field">
             <span>Teller type</span>
             <select
@@ -411,6 +433,7 @@ export function UserFormModal({ open, mode, user, branches, createDefaults, onCl
           </label>
         ) : null}
 
+        {homeSusuOnly ? null : (
         <fieldset className="field roles-page__custom-role-picker">
           <legend>Extra duty bundles (optional)</legend>
           <small className="muted">
@@ -436,6 +459,7 @@ export function UserFormModal({ open, mode, user, branches, createDefaults, onCl
             </div>
           )}
         </fieldset>
+        )}
 
         {requiresBranch ? (
           <label className="field">
@@ -449,7 +473,9 @@ export function UserFormModal({ open, mode, user, branches, createDefaults, onCl
               ))}
             </select>
             <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>
-              Required for field agents — used for customer registration and collections.
+              {homeSusuOnly
+                ? "Required for collectors — they only see this branch’s groups."
+                : "Required for field agents — used for customer registration and collections."}
             </p>
           </label>
         ) : (

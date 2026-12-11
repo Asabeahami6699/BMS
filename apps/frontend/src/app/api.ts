@@ -29,12 +29,20 @@ import type {
   InvestmentAuditEvent,
   AddHomeSusuMemberInput,
   CreateHomeSusuGroupInput,
+  HomeSusuCollectBook,
+  HomeSusuCollectionBatch,
+  HomeSusuDirectoryMember,
+  HomeSusuMemberProposal,
+  ProposeHomeSusuMemberInput,
+  ReviewHomeSusuMemberProposalInput,
   HomeSusuGroup,
   HomeSusuGroupDetail,
   HomeSusuPublicView,
   HomeSusuSummary,
   RecordHomeSusuContributionInput,
   RecordHomeSusuPayoutInput,
+  ReturnHomeSusuCollectionInput,
+  SubmitHomeSusuCollectionInput,
   UpdateHomeSusuGroupInput
 } from "@bms/shared";
 import { isNetworkError, toUserFacingError, withNetworkRetry } from "../lib/networkError";
@@ -807,6 +815,15 @@ type AuthSession = {
 
 let authSession: AuthSession | null = loadStoredSession();
 
+if (authSession?.user) {
+  runtimeContext.tenantId = authSession.user.tenantId;
+  if (authSession.user.scopeType === "branch" && authSession.user.branchId) {
+    runtimeContext.branchId = authSession.user.branchId;
+  } else {
+    runtimeContext.branchId = ALL_BRANCHES_SCOPE;
+  }
+}
+
 /**
  * Session tokens live in sessionStorage (not localStorage) so a stolen XSS
  * payload cannot keep credentials after the tab closes, and shared PCs are safer.
@@ -830,7 +847,7 @@ function loadStoredSession(): AuthSession | null {
   }
 }
 
-function persistSession(session: AuthSession | null): void {
+function persistSession(session: AuthSession | null, options?: { resetBranchContext?: boolean }): void {
   authSession = session;
   try {
     localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -855,6 +872,15 @@ function persistSession(session: AuthSession | null): void {
     runtimeContext.branchId = session.user.branchId;
     try {
       localStorage.setItem(BRANCH_CONTEXT_STORAGE_KEY, session.user.branchId);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  if (options?.resetBranchContext) {
+    runtimeContext.branchId = ALL_BRANCHES_SCOPE;
+    try {
+      localStorage.setItem(BRANCH_CONTEXT_STORAGE_KEY, ALL_BRANCHES_SCOPE);
     } catch {
       /* ignore */
     }
@@ -1037,7 +1063,7 @@ export async function login(email: string, password: string): Promise<AuthSessio
         tenantSubdomain: parseTenantSubdomain(window.location.hostname) ?? undefined
       })
     });
-    persistSession(payload);
+    persistSession(payload, { resetBranchContext: true });
     return payload;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Login failed";
@@ -1581,6 +1607,7 @@ export type TenantSmsSettings = {
   notifyDeposit: boolean;
   notifyWithdrawal: boolean;
   notifyDailySusu: boolean;
+  notifyHomeSusu?: boolean;
   /** Debit active customers this amount once per calendar month. */
   smsChargesEnabled: boolean;
   smsChargeAmountGhs: number;
@@ -1609,6 +1636,7 @@ export async function updateTenantSmsSettings(
       | "notifyDeposit"
       | "notifyWithdrawal"
       | "notifyDailySusu"
+      | "notifyHomeSusu"
       | "smsChargesEnabled"
       | "smsChargeAmountGhs"
     >
@@ -6382,6 +6410,74 @@ export async function getMobilizerActivityReportApi(params: {
 
 export async function listHomeSusuGroups(): Promise<{ groups: HomeSusuGroup[]; summary: HomeSusuSummary }> {
   return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups`, { headers: authHeaders() });
+}
+
+export async function listHomeSusuMembers(): Promise<{ members: HomeSusuDirectoryMember[] }> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/members`, { headers: authHeaders() });
+}
+
+export async function listHomeSusuMemberProposals(): Promise<{ proposals: HomeSusuMemberProposal[] }> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/member-proposals`, { headers: authHeaders() });
+}
+
+export async function proposeHomeSusuMember(
+  payload: ProposeHomeSusuMemberInput
+): Promise<HomeSusuMemberProposal> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/member-proposals`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function reviewHomeSusuMemberProposal(
+  proposalId: string,
+  payload: ReviewHomeSusuMemberProposalInput
+): Promise<HomeSusuMemberProposal> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/member-proposals/${proposalId}/review`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function getHomeSusuCollectBook(): Promise<HomeSusuCollectBook> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/collect-book`, { headers: authHeaders() });
+}
+
+export async function listHomeSusuCollections(): Promise<{ batches: HomeSusuCollectionBatch[] }> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/collections`, { headers: authHeaders() });
+}
+
+export async function submitHomeSusuCollection(
+  payload: SubmitHomeSusuCollectionInput
+): Promise<HomeSusuCollectionBatch> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/collections`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function postHomeSusuCollection(
+  batchId: string,
+  idempotencyKey: string = crypto.randomUUID()
+): Promise<HomeSusuCollectionBatch> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/collections/${batchId}/post`, {
+    method: "POST",
+    headers: { ...authHeaders(), "Idempotency-Key": idempotencyKey }
+  });
+}
+
+export async function returnHomeSusuCollection(
+  batchId: string,
+  payload: ReturnHomeSusuCollectionInput
+): Promise<HomeSusuCollectionBatch> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/collections/${batchId}/return`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(payload)
+  });
 }
 
 export async function getHomeSusuGroup(groupId: string): Promise<HomeSusuGroupDetail> {

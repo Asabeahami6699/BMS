@@ -30,8 +30,8 @@ export function HomeSusuPublicPage() {
 
   if (error) {
     return (
-      <main className="home-susu-public">
-        <article className="card">
+      <main className="hs-public">
+        <article className="hs-empty">
           <h1>Home Susu</h1>
           <p>{error}</p>
         </article>
@@ -41,47 +41,69 @@ export function HomeSusuPublicPage() {
 
   if (!view) {
     return (
-      <main className="home-susu-public">
-        <p className="muted">Loading…</p>
+      <main className="hs-public">
+        <p className="hs-panel__hint">Loading…</p>
       </main>
     );
   }
 
+  const progress = view.memberCount > 0 ? Math.min(100, (view.paidCount / view.memberCount) * 100) : 0;
+
   return (
-    <main className="home-susu-public">
-      <article className="card">
-        <p className="muted">Home Susu</p>
-        <h1>{view.groupName}</h1>
-        <p>
-          Hello <strong>{view.yourName}</strong> — you are position {view.yourPosition}.
-        </p>
-        <p>
-          Contribution GHS {formatAccountAmount(view.contributionAmount)} {HOME_SUSU_FREQUENCY_LABELS[view.frequency]}.
-          Pot GHS {formatAccountAmount(view.expectedPot)}.
-        </p>
-        {view.cycleStatus === "none" ? (
-          <p className="muted">No cycle is collecting yet.</p>
-        ) : (
-          <p>
-            Cycle {view.cycleNumber}: {view.paidCount}/{view.memberCount} paid.
-            {view.payoutRecipientName ? ` This round pays ${view.payoutRecipientName}.` : ""}
+    <main className="hs-public">
+      <header className="hs-hero hs-hero--public">
+        <div className="hs-hero__glow" aria-hidden />
+        <div className="hs-hero__content">
+          <p className="hs-hero__eyebrow">Home Susu</p>
+          <h1>{view.groupName}</h1>
+          <p className="hs-hero__subtitle">
+            GHS {formatAccountAmount(view.contributionAmount)} {HOME_SUSU_FREQUENCY_LABELS[view.frequency]} · pot GHS{" "}
+            {formatAccountAmount(view.expectedPot)}
           </p>
-        )}
-        <p className={view.youHavePaid ? "home-susu-you-paid" : "home-susu-you-due"}>
-          {view.youHavePaid ? "You have paid this cycle." : "Your contribution is still due."}
+        </div>
+      </header>
+
+      <article className={`hs-you ${view.youHavePaid ? "hs-you--paid" : "hs-you--due"}`}>
+        <p>
+          Hello <strong>{view.yourName}</strong>
         </p>
-        <ul className="home-susu-members">
-          {view.members.map((m) => (
-            <li key={m.position} className="home-susu-member">
-              <span>
-                {m.position}. {m.displayName}
-                {m.isYou ? " (you)" : ""}
-              </span>
-              <span>{m.paid ? "Paid" : "Due"}</span>
-            </li>
-          ))}
-        </ul>
+        <p>You are position {view.yourPosition}.</p>
+        <strong>{view.youHavePaid ? "You have paid this cycle." : "Your contribution is still due."}</strong>
       </article>
+
+      {view.cycleStatus === "none" ? (
+        <p className="hs-panel__hint">No cycle is collecting yet.</p>
+      ) : (
+        <article className="hs-panel">
+          <div className="hs-panel__head">
+            <h2>Cycle {view.cycleNumber}</h2>
+            <span>
+              {view.paidCount}/{view.memberCount} paid
+            </span>
+          </div>
+          {view.payoutRecipientName ? (
+            <p className="hs-panel__hint">This round pays {view.payoutRecipientName}.</p>
+          ) : null}
+          <div className="hs-progress hs-progress--lg" aria-hidden>
+            <span style={{ width: `${progress}%` }} />
+          </div>
+        </article>
+      )}
+
+      <ul className="hs-member-list">
+        {view.members.map((m) => (
+          <li key={m.position} className={`hs-member${m.paid ? " hs-member--paid" : ""}`}>
+            <span className="hs-avatar hs-avatar--sm">{m.position}</span>
+            <div className="hs-member__info">
+              <strong>
+                {m.displayName}
+                {m.isYou ? " (you)" : ""}
+              </strong>
+            </div>
+            <span className={`hs-chip ${m.paid ? "hs-chip--ok" : "hs-chip--due"}`}>{m.paid ? "Paid" : "Due"}</span>
+          </li>
+        ))}
+      </ul>
     </main>
   );
 }

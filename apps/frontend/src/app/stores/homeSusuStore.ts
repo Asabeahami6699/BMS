@@ -1,6 +1,20 @@
 import { create } from "zustand";
-import type { HomeSusuGroup, HomeSusuGroupDetail, HomeSusuSummary } from "@bms/shared";
-import { getHomeSusuGroup, getTenantId, listHomeSusuGroups } from "../api";
+import type {
+  HomeSusuCollectBook,
+  HomeSusuDirectoryMember,
+  HomeSusuGroup,
+  HomeSusuMemberProposal,
+  HomeSusuGroupDetail,
+  HomeSusuSummary
+} from "@bms/shared";
+import {
+  getHomeSusuCollectBook,
+  getHomeSusuGroup,
+  getTenantId,
+  listHomeSusuGroups,
+  listHomeSusuMemberProposals,
+  listHomeSusuMembers
+} from "../api";
 import { toUserFacingError } from "../../lib/networkError";
 import {
   createLiveSyncManager,
@@ -11,6 +25,8 @@ import {
 
 type HomeSusuState = {
   groups: HomeSusuGroup[];
+  members: HomeSusuDirectoryMember[];
+  proposals: HomeSusuMemberProposal[];
   summary: HomeSusuSummary | null;
   loading: boolean;
   error: string | null;
@@ -27,29 +43,45 @@ type HomeSusuState = {
   detailLoadingById: Record<string, boolean>;
   detailErrorById: Record<string, string | null>;
   ensureDetail: (groupId: string, options?: { force?: boolean }) => Promise<void>;
+  collectBook: HomeSusuCollectBook | null;
+  collectLoading: boolean;
+  collectError: string | null;
+  collectFetchedAt: number | null;
+  refreshCollect: () => Promise<void>;
+  refreshCollectSilent: () => Promise<void>;
 };
 
 let fetchInFlight: Promise<void> | null = null;
+let collectInFlight: Promise<void> | null = null;
 let lastSnapshotKey = "";
 const silentScheduler = createSilentRefreshScheduler();
 const liveSync = createLiveSyncManager();
 const detailInFlight = new Map<string, Promise<void>>();
 
-function snapshotKey(groups: HomeSusuGroup[], summary: HomeSusuSummary | null): string {
+function snapshotKey(
+  groups: HomeSusuGroup[],
+  members: HomeSusuDirectoryMember[],
+  proposals: HomeSusuMemberProposal[],
+  summary: HomeSusuSummary | null
+): string {
   const g = groups
     .map(
       (row) =>
         `${row.id}:${row.status}:${row.memberCount}:${row.paidThisCycle}:${row.activeCycleStatus ?? ""}:${row.currentCycleNumber}`
     )
     .join("|");
+  const m = members.map((row) => `${row.id}:${row.groupId}:${row.status}:${row.fullName}`).join("|");
+  const p = proposals.map((row) => `${row.id}:${row.status}:${row.groupId}`).join("|");
   const s = summary
     ? `${summary.groups}:${summary.activeGroups}:${summary.collectingCycles}:${summary.members}`
     : "";
-  return `${g}::${s}`;
+  return `${g}::${m}::${p}::${s}`;
 }
 
 export const useHomeSusuStore = create<HomeSusuState>((set, get) => ({
   groups: [],
+  members: [],
+  proposals: [],
   summary: null,
   loading: false,
   error: null,
@@ -58,6 +90,10 @@ export const useHomeSusuStore = create<HomeSusuState>((set, get) => ({
   detailById: {},
   detailLoadingById: {},
   detailErrorById: {},
+  collectBook: null,
+  collectLoading: false,
+  collectError: null,
+  collectFetchedAt: null,
 
   hydrate: (options) => {
     const { loading, lastFetchedAt } = get();
@@ -78,8 +114,12 @@ export const useHomeSusuStore = create<HomeSusuState>((set, get) => ({
     set({ loading: true, error: null });
     fetchInFlight = (async () => {
       try {
-        const data = await listHomeSusuGroups();
-        const key = snapshotKey(data.groups, data.summary);
+        const [data, directory, proposed] = await Promise.all([
+          listHomeSusuGroups(),
+          listHomeSusuMembers(),
+          listHomeSusuMemberProposals().catch(() => ({ proposals: [] as HomeSusuMemberProposal[] }))
+        ]);
+        const key = snapshotKey(data.groups, directory.members, proposed.proposals, data.summary);
         if (key === lastSnapshotKey) {
           set({ loading: false, lastFetchedAt: Date.now(), error: null });
           return;
@@ -87,6 +127,8 @@ export const useHomeSusuStore = create<HomeSusuState>((set, get) => ({
         lastSnapshotKey = key;
         set({
           groups: data.groups,
+          members: directory.members,
+          proposals: proposed.proposals,
           summary: data.summary,
           loading: false,
           lastFetchedAt: Date.now(),
@@ -110,8 +152,12 @@ export const useHomeSusuStore = create<HomeSusuState>((set, get) => ({
     }
     fetchInFlight = (async () => {
       try {
-        const data = await listHomeSusuGroups();
-        const key = snapshotKey(data.groups, data.summary);
+        const [data, directory, proposed] = await Promise.all([
+          listHomeSusuGroups(),
+          listHomeSusuMembers(),
+          listHomeSusuMemberProposals().catch(() => ({ proposals: [] as HomeSusuMemberProposal[] }))
+        ]);
+        const key = snapshotKey(data.groups, directory.members, proposed.proposals, data.summary);
         if (key === lastSnapshotKey) {
           set({ lastFetchedAt: Date.now(), error: null });
           return;
@@ -119,6 +165,8 @@ export const useHomeSusuStore = create<HomeSusuState>((set, get) => ({
         lastSnapshotKey = key;
         set({
           groups: data.groups,
+          members: directory.members,
+          proposals: proposed.proposals,
           summary: data.summary,
           lastFetchedAt: Date.now(),
           error: null
@@ -139,9 +187,18 @@ export const useHomeSusuStore = create<HomeSusuState>((set, get) => ({
     }
     liveSync.start({
       getTenantId: () => getTenantId(),
-      tables: ["home_susu_groups", "home_susu_members", "home_susu_cycles", "home_susu_contributions"],
+      tables: [
+        "home_susu_groups",
+        "home_susu_members",
+        "home_susu_cycles",
+        "home_susu_contributions",
+        "home_susu_collection_batches",
+        "home_susu_collection_lines",
+        "home_susu_member_proposals"
+      ],
       onRefresh: () => {
         void get().refreshSilent();
+        void get().refreshCollectSilent();
       },
       isStale: () => !isFresh(get().lastFetchedAt)
     });
@@ -169,6 +226,9 @@ export const useHomeSusuStore = create<HomeSusuState>((set, get) => ({
   },
 
   ensureDetail: async (groupId, options) => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(groupId)) {
+      return;
+    }
     const existing = get().detailById[groupId];
     if (existing && !options?.force) {
       return;
@@ -201,5 +261,48 @@ export const useHomeSusuStore = create<HomeSusuState>((set, get) => ({
     })();
     detailInFlight.set(groupId, run);
     return run;
+  },
+
+  refreshCollect: async () => {
+    if (collectInFlight) {
+      return collectInFlight;
+    }
+    set({ collectLoading: true, collectError: null });
+    collectInFlight = (async () => {
+      try {
+        const book = await getHomeSusuCollectBook();
+        set({
+          collectBook: book,
+          collectLoading: false,
+          collectFetchedAt: Date.now(),
+          collectError: null
+        });
+      } catch (error) {
+        set({
+          collectLoading: false,
+          collectError: toUserFacingError(error, "Could not load collections")
+        });
+      } finally {
+        collectInFlight = null;
+      }
+    })();
+    return collectInFlight;
+  },
+
+  refreshCollectSilent: async () => {
+    if (collectInFlight) {
+      return collectInFlight;
+    }
+    collectInFlight = (async () => {
+      try {
+        const book = await getHomeSusuCollectBook();
+        set({ collectBook: book, collectFetchedAt: Date.now(), collectError: null });
+      } catch {
+        // keep last book
+      } finally {
+        collectInFlight = null;
+      }
+    })();
+    return collectInFlight;
   }
 }));

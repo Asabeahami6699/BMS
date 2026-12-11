@@ -138,6 +138,7 @@ type SettingsWorkspaceState = {
         | "notifyDeposit"
         | "notifyWithdrawal"
         | "notifyDailySusu"
+        | "notifyHomeSusu"
         | "smsChargesEnabled"
         | "smsChargeAmountGhs"
       >

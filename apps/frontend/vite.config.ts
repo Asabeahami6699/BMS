@@ -34,9 +34,18 @@ export default defineConfig({
         globIgnores: ["**/favIconBms-*.png"],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) =>
-              url.pathname.startsWith("/api/") || url.pathname.startsWith("/pwa/"),
-            handler: "NetworkOnly"
+            urlPattern: ({ sameOrigin, url }) =>
+              sameOrigin &&
+              (url.pathname.startsWith("/api/") || url.pathname.startsWith("/pwa/")),
+            handler: "NetworkOnly",
+            options: {
+              plugins: [
+                {
+                  handlerDidError: async () =>
+                    new Response("", { status: 504, statusText: "Gateway Timeout" })
+                }
+              ]
+            }
           }
         ]
       },

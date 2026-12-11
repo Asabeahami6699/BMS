@@ -21,6 +21,7 @@ function mapRow(tenantId: string, row: Record<string, unknown>): TenantSmsSettin
     notifyDeposit: Boolean(row.notify_deposit ?? true),
     notifyWithdrawal: Boolean(row.notify_withdrawal ?? true),
     notifyDailySusu: Boolean(row.notify_daily_susu ?? true),
+    notifyHomeSusu: row.notify_home_susu !== false,
     smsChargesEnabled: Boolean(row.sms_charges_enabled ?? false),
     smsChargeAmountGhs: amount,
     senderId: row.sender_id ? String(row.sender_id) : undefined,
@@ -112,6 +113,7 @@ export async function upsertTenantSmsSettings(
       notify_deposit: next.notifyDeposit,
       notify_withdrawal: next.notifyWithdrawal,
       notify_daily_susu: next.notifyDailySusu,
+      notify_home_susu: next.notifyHomeSusu,
       sms_charges_enabled: next.smsChargesEnabled,
       sms_charge_amount_ghs: next.smsChargeAmountGhs,
       sender_id: next.senderId ?? null,
@@ -119,12 +121,27 @@ export async function upsertTenantSmsSettings(
       updated_by: userId
     });
     if (error) {
-      if (/sms_charges_enabled|sms_charge_amount|does not exist|schema cache/i.test(error.message)) {
+      if (/notify_home_susu/i.test(error.message)) {
+        const retry = await supabase.from("tenant_sms_settings").upsert({
+          tenant_id: tenantId,
+          enabled: next.enabled,
+          notify_deposit: next.notifyDeposit,
+          notify_withdrawal: next.notifyWithdrawal,
+          notify_daily_susu: next.notifyDailySusu,
+          sms_charges_enabled: next.smsChargesEnabled,
+          sms_charge_amount_ghs: next.smsChargeAmountGhs,
+          sender_id: next.senderId ?? null,
+          updated_at: next.updatedAt,
+          updated_by: userId
+        });
+        if (retry.error && !/tenant_sms_settings|does not exist/i.test(retry.error.message)) {
+          throw new Error(`Failed to save SMS settings: ${retry.error.message}`);
+        }
+      } else if (/sms_charges_enabled|sms_charge_amount|does not exist|schema cache/i.test(error.message)) {
         throw new Error(
           "Failed to save SMS settings: run Supabase migration 093_tenant_sms_monthly_charges.sql"
         );
-      }
-      if (!/tenant_sms_settings|does not exist/i.test(error.message)) {
+      } else if (!/tenant_sms_settings|does not exist/i.test(error.message)) {
         throw new Error(`Failed to save SMS settings: ${error.message}`);
       }
     }

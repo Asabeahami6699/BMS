@@ -6,7 +6,7 @@ import { useToast } from "../../components/Toast";
 import { toUserFacingError } from "../../lib/networkError";
 import { AgentCashVariancePanel } from "../components/AgentCashVariancePanel";
 import { OfflineSyncInspector } from "../components/OfflineSyncInspector";
-import { hasTenantModule } from "@bms/shared";
+import { hasTenantModule, isHomeSusuOnlyTenant } from "@bms/shared";
 import { useAuth } from "../../auth/AuthContext";
 import { useFieldAgentCapabilities } from "../hooks/useFieldAgentCapabilities";
 import { useAgentCollectionStore } from "../stores/agentCollectionStore";
@@ -18,6 +18,7 @@ export function AgentHomePage() {
   const { user } = useAuth();
   const { canRegisterCustomers, canRequestWithdrawals } = useFieldAgentCapabilities();
   const showHomeSusu = hasTenantModule(user?.subscribedModules, "home_susu");
+  const homeSusuOnly = isHomeSusuOnlyTenant(user?.subscribedModules);
   const online = typeof navigator === "undefined" ? true : navigator.onLine;
   const stats = useAgentCustomerStore(useShallow(selectCustomerStats));
   const hydrated = useAgentCustomerStore((s) => s.hydrated);
@@ -50,7 +51,7 @@ export function AgentHomePage() {
   return (
     <div className="agent-page">
       <OfflineSyncInspector />
-      {batchSequence >= 2 && (batchStatus === "draft" || batchStatus === "rejected") ? (
+      {!homeSusuOnly && batchSequence >= 2 && (batchStatus === "draft" || batchStatus === "rejected") ? (
         <article className="card agent-card agent-extra-batch-banner" role="status">
           <div className="agent-extra-batch-banner__head">
             <span className="status-pill status-pill--pending">Batch #{batchSequence} unlocked</span>
@@ -62,7 +63,7 @@ export function AgentHomePage() {
           {unlockReason ? <p className="muted">Reason: {unlockReason}</p> : null}
         </article>
       ) : null}
-      {priorUnsubmittedBatches.length > 0 ? (
+      {!homeSusuOnly && priorUnsubmittedBatches.length > 0 ? (
         <article className="card agent-card eod-guard-banner" role="alert">
           <div className="eod-guard-banner__body">
             <strong>Unsubmitted prior collections</strong>
@@ -99,14 +100,18 @@ export function AgentHomePage() {
       ) : null}
 
       <article className="card agent-card">
-        <h2>Field agent</h2>
-        <p className="muted">Collect contributions, manage customers, and call over your day.</p>
+        <h2>{homeSusuOnly ? "Home Susu" : "Field agent"}</h2>
+        <p className="muted">
+          {homeSusuOnly
+            ? "Open a group, collect from members, and pay out the pot."
+            : "Collect contributions, manage customers, and call over your day."}
+        </p>
         <div className="agent-status-row">
           <span className={`status-pill status-pill--${online ? "active" : "inactive"}`}>
             {online ? "Online" : "Offline"}
           </span>
         </div>
-        {hydrated ? (
+        {homeSusuOnly || !hydrated ? null : (
           <p className="muted agent-home-stats">
             <strong>{stats.active || "—"}</strong> ready to collect · <strong>{stats.pending || "—"}</strong>{" "}
             awaiting approval
@@ -117,10 +122,10 @@ export function AgentHomePage() {
               </>
             ) : null}
           </p>
-        ) : null}
+        )}
       </article>
 
-      {stats.rejected > 0 ? (
+      {!homeSusuOnly && stats.rejected > 0 ? (
         <article className="card agent-card agent-extra-batch-banner" role="alert">
           <div className="agent-extra-batch-banner__head">
             <span className="status-pill status-pill--inactive">
@@ -137,9 +142,16 @@ export function AgentHomePage() {
         </article>
       ) : null}
 
-      <AgentCashVariancePanel />
+      {homeSusuOnly ? null : <AgentCashVariancePanel />}
 
       <div className="agent-action-grid">
+        {homeSusuOnly ? (
+          <Link to="/app/agent/home-susu" className="agent-action-card agent-action-card--primary">
+            <strong>Groups</strong>
+            <p className="muted">Run rotating household groups and mark contributions</p>
+          </Link>
+        ) : (
+          <>
         <Link to="/app/agent/customers" className="agent-action-card agent-action-card--primary">
           <strong>Customers</strong>
           <p className="muted">
@@ -172,6 +184,8 @@ export function AgentHomePage() {
             <p className="muted">Requested, approved, and cash from office</p>
           </Link>
         ) : null}
+          </>
+        )}
       </div>
     </div>
   );

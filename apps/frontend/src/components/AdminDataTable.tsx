@@ -22,6 +22,8 @@ type Props<T> = {
   variant?: "default" | "desk";
   title?: string;
   subtitle?: string;
+  /** Stack rows as labeled cards on phones instead of a horizontal table. */
+  stackOnMobile?: boolean;
 };
 
 export function filterRowsBySearch<T extends Record<string, unknown>>(
@@ -51,11 +53,16 @@ export function AdminDataTable<T>({
   toolbar,
   variant = "default",
   title,
-  subtitle
+  subtitle,
+  stackOnMobile = false
 }: Props<T>) {
   const isDesk = variant === "desk";
   const table = (
-    <div className={`admin-table-wrap${isDesk ? " desk-data-table__body" : ""}`}>
+    <div
+      className={`admin-table-wrap${isDesk ? " desk-data-table__body" : ""}${
+        stackOnMobile ? " admin-table-wrap--stack" : ""
+      }`}
+    >
       <div className="admin-table-toolbar">
         <label className="admin-table-search">
           <span className="sr-only">Search</span>
@@ -107,13 +114,14 @@ export function AdminDataTable<T>({
                   role={onRowClick ? "button" : undefined}
                 >
                   {columns.map((col) => (
-                    <td key={col.key} className={col.className}>
+                    <td key={col.key} className={col.className} data-label={col.label}>
                       {col.render ? col.render(row) : String((row as Record<string, unknown>)[col.key] ?? "—")}
                     </td>
                   ))}
                   {actions ? (
                     <td
                       className="admin-table-actions"
+                      data-label="Actions"
                       onClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => e.stopPropagation()}
                     >

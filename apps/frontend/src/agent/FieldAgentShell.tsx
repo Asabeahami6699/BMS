@@ -17,6 +17,7 @@ type Props = {
   online: boolean;
   canCreateAccount: boolean;
   onCreateAccount: () => void;
+  homeSusuOnly?: boolean;
   children: ReactNode;
 };
 
@@ -28,6 +29,7 @@ export function FieldAgentShell({
   online,
   canCreateAccount,
   onCreateAccount,
+  homeSusuOnly = false,
   children
 }: Props) {
   const [profileOpen, setProfileOpen] = useState(false);
@@ -68,7 +70,7 @@ export function FieldAgentShell({
           </button>
 
           <div className="agent-topbar__brand">
-            <span className="agent-topbar__brand-title">Field agent</span>
+            <span className="agent-topbar__brand-title">{homeSusuOnly ? "Home Susu" : "Field agent"}</span>
             <span
               className={`agent-topbar__live${online ? " agent-topbar__live--on" : " agent-topbar__live--off"}`}
             >
@@ -109,21 +111,23 @@ export function FieldAgentShell({
 
       <AgentNetworkStatusBar />
       <SystemLockOverlay variant="agent" />
-      <FloatingAnnouncementBar variant="agent" />
+      {homeSusuOnly ? null : <FloatingAnnouncementBar variant="agent" />}
       <main className="agent-main">{children}</main>
 
       <nav className="agent-bottom-nav" aria-label="Field agent navigation">
         <div className="agent-bottom-nav__glass">
           <NavLink
-            to="/app/agent/home"
-            end
+            to={homeSusuOnly ? "/app/agent/home-susu" : "/app/agent/home"}
+            end={!homeSusuOnly}
             className={({ isActive }) => `agent-tab${isActive ? " active" : ""}`}
           >
             <span className="agent-tab__glyph" aria-hidden>
               ⌂
             </span>
-            Home
+            {homeSusuOnly ? "Groups" : "Home"}
           </NavLink>
+          {homeSusuOnly ? null : (
+            <>
           <NavLink
             to="/app/agent/customers"
             className={({ isActive }) => `agent-tab${isActive ? " active" : ""}`}
@@ -151,6 +155,8 @@ export function FieldAgentShell({
             </span>
             Call over
           </NavLink>
+            </>
+          )}
         </div>
 
         <NavLink

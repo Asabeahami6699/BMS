@@ -284,7 +284,9 @@ export const permissionSchema = z.enum([
   "home_susu.read",
   "home_susu.groups.manage",
   "home_susu.members.manage",
+  "home_susu.members.propose",
   "home_susu.collect",
+  "home_susu.collect.submit",
   "home_susu.payout",
   "home_susu.payout.override",
   "home_susu.sms.send"

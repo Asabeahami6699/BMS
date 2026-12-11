@@ -18,9 +18,15 @@ applyTheme(getStoredTheme());
 bootstrapDocumentBrandingFromCache(API_BASE_URL);
 initPwaInstallCapture();
 
-// Service worker (vite-plugin-pwa → /sw.js). Required for full Chrome installability
-// alongside the dynamic tenant manifest; also enables future push if wired later.
-registerSW({ immediate: true });
+if (import.meta.env.DEV && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.getRegistrations().then(async (regs) => {
+    await Promise.all(regs.map((reg) => reg.unregister()));
+    const keys = await caches.keys();
+    await Promise.all(keys.map((key) => caches.delete(key)));
+  });
+} else if (!import.meta.env.DEV) {
+  registerSW({ immediate: true });
+}
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -16,6 +16,10 @@ export function requireTenantModuleForRequest(req: Request, res: Response, next:
   }
 
   const path = req.originalUrl.split("?")[0] ?? req.path;
+  if (path.startsWith("/api/v1/customers/notifications")) {
+    next();
+    return;
+  }
   const required = modulesForApiPath(path);
   if (!required?.length) {
     next();

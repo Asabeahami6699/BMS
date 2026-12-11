@@ -17,40 +17,28 @@ export function TopbarBranchMenu({
 }: Props) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const closeTimerRef = useRef<number | null>(null);
 
   const activeValue = selectedBranch || allBranchesScope;
+
+  const activeBranch = useMemo(
+    () => branches.find((b) => b.id === activeValue) ?? null,
+    [activeValue, branches]
+  );
 
   const activeLabel = useMemo(() => {
     if (activeValue === allBranchesScope) {
       return "All branches";
     }
-    const found = branches.find((b) => b.id === activeValue);
-    if (found) {
-      return `${found.name} (${found.code})`;
+    if (activeBranch) {
+      return `${activeBranch.name} (${activeBranch.code})`;
     }
     return formatBranchLabel(activeValue, branches);
-  }, [activeValue, allBranchesScope, branches]);
+  }, [activeValue, activeBranch, allBranchesScope, branches]);
 
   const missingBranchOption =
     activeValue !== allBranchesScope && !branches.some((b) => b.id === activeValue)
       ? { id: activeValue, label: formatBranchLabel(activeValue, branches) }
       : null;
-
-  function cancelClose() {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }
-
-  function scheduleClose() {
-    cancelClose();
-    closeTimerRef.current = window.setTimeout(() => {
-      setOpen(false);
-      closeTimerRef.current = null;
-    }, 160);
-  }
 
   useEffect(() => {
     function onDocClick(e: MouseEvent) {
@@ -68,7 +56,6 @@ export function TopbarBranchMenu({
     return () => {
       document.removeEventListener("mousedown", onDocClick);
       document.removeEventListener("keydown", onKeyDown);
-      cancelClose();
     };
   }, []);
 
@@ -77,26 +64,13 @@ export function TopbarBranchMenu({
     setOpen(false);
   }
 
+  const filtered = activeValue !== allBranchesScope;
+
   return (
-    <div
-      className={`dash-header-branch${open ? " is-open" : ""}`}
-      ref={rootRef}
-      onPointerEnter={(e) => {
-        if (e.pointerType === "mouse") {
-          cancelClose();
-          setOpen(true);
-        }
-      }}
-      onPointerLeave={(e) => {
-        if (e.pointerType === "mouse") {
-          scheduleClose();
-        }
-      }}
-    >
+    <div className={`dash-header-branch${open ? " is-open" : ""}`} ref={rootRef}>
       <span className="dash-header-branch__label" id="active-branch-context-label">
         Branch context
       </span>
-
       <button
         id="active-branch-context"
         type="button"
@@ -119,6 +93,36 @@ export function TopbarBranchMenu({
         >
           <path d="M4 6l4 4 4-4" />
         </svg>
+      </button>
+      <button
+        type="button"
+        className={`dash-icon-btn dash-header-branch__trigger${filtered ? " has-filter" : ""}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Branch context: ${activeLabel}`}
+        title={activeLabel}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <svg
+          className="dash-header-branch__glyph"
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M4 20V9.5L12 4l8 5.5V20"
+            stroke="currentColor"
+            strokeWidth="1.85"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M9 20v-6h6v6M8 11h.01M12 11h.01M16 11h.01M8 14.5h.01M16 14.5h.01"
+            stroke="currentColor"
+            strokeWidth="1.85"
+            strokeLinecap="round"
+          />
+        </svg>
+        {filtered ? <span className="dash-header-branch__badge" aria-hidden /> : null}
       </button>
 
       {open ? (

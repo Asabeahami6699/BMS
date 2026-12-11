@@ -367,6 +367,7 @@ async function applyFallbackBlobManifest(options: {
     start_url: `${origin}/`,
     scope: `${origin}/`,
     display: "standalone",
+    display_override: ["standalone", "minimal-ui"],
     orientation: "any",
     lang: "en",
     dir: "ltr",

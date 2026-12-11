@@ -13,6 +13,8 @@ import {
   updateTenantUserSchema,
   roleRequiresBranch,
   roleRequiresTransactionPin,
+  isHomeSusuOnlyTenant,
+  HOME_SUSU_ONLY_STAFF_ROLES,
   type Role,
   type ScopeType,
   type UserJobTitle
@@ -839,6 +841,16 @@ const internalCreateUserSchema = withBranchAssignmentRefine(
   })
 );
 
+function assertHomeSusuOnlyStaffRole(tenantId: string, role: UserJobTitle): void {
+  const tenant = getTenantFromStore(tenantId);
+  if (!isHomeSusuOnlyTenant(tenant?.subscribedModules)) {
+    return;
+  }
+  if (!(HOME_SUSU_ONLY_STAFF_ROLES as readonly string[]).includes(role)) {
+    throw new Error("This company can only add Admin or Collector accounts");
+  }
+}
+
 async function assertUserBranchAssignment(
   tenantId: string,
   role: UserJobTitle,
@@ -897,6 +909,7 @@ export async function createAuthUser(input: {
     throw new Error("Cannot create super_admin through tenant APIs");
   }
 
+  assertHomeSusuOnlyStaffRole(parsed.data.tenantId, parsed.data.role);
   assertTenantActive(parsed.data.tenantId);
   await assertValidUserJobTitle(parsed.data.tenantId, parsed.data.role);
   await assertUserBranchAssignment(
@@ -1109,6 +1122,10 @@ export async function updateTenantUser(
 
   if (parsed.data.role === "super_admin") {
     throw new Error("Cannot assign super_admin to tenant users");
+  }
+
+  if (parsed.data.role !== undefined) {
+    assertHomeSusuOnlyStaffRole(tenantId, parsed.data.role);
   }
 
   const nextRole = parsed.data.role ?? existing.role;

@@ -1,6 +1,7 @@
 import { defaultRegistrationFormSetup, type RegistrationFormSetup } from "@bms/shared";
 import { downloadHtmlDocument, printHtmlDocument } from "./printHtml";
 import {
+  buildMebaDaakyeRegistrationFormDocumentHtml,
   buildRegistrationFormDocumentHtml,
   buildSimplifiedKycRegistrationFormDocumentHtml
 } from "./registrationFormDocument";
@@ -79,4 +80,34 @@ export function downloadSimplifiedKycRegistrationForm(
     simplifiedKycDocumentHtml(setup, context),
     "simplified-kyc-registration-form.html"
   );
+}
+
+function mebaDaakyeDocumentHtml(
+  setup: RegistrationFormSetup,
+  context: RegistrationFormPrintContext
+): string {
+  return buildMebaDaakyeRegistrationFormDocumentHtml({
+    setup,
+    companyName: context.companyName,
+    companyPhone: context.companyPhone,
+    companyAddress: context.companyAddress,
+    companyLogoUrl: context.companyLogoUrl
+  });
+}
+
+export function printMebaDaakyeRegistrationForm(
+  setup: RegistrationFormSetup,
+  context: RegistrationFormPrintContext = {}
+): void {
+  printHtmlDocument(
+    mebaDaakyeDocumentHtml(setup, context),
+    "Pop-up blocked. Allow pop-ups to print the Meba Daakye registration form."
+  );
+}
+
+export function downloadMebaDaakyeRegistrationForm(
+  setup: RegistrationFormSetup,
+  context: RegistrationFormPrintContext = {}
+): void {
+  downloadHtmlDocument(mebaDaakyeDocumentHtml(setup, context), "meba-daakye-registration-form.html");
 }

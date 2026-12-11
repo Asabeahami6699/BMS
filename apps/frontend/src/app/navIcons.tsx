@@ -13,6 +13,15 @@ const iconByLabel: Record<string, string> = {
   "Documents Center": "📄",
   "Incident Reporting": "🚨",
   "Susu Management": "◎",
+  "Home Susu": "◎",
+  Groups: "◎",
+  Branches: "⌂",
+  Notifications: "🔔",
+  Company: "🏢",
+  Subscription: "💳",
+  Users: "👤",
+  Member: "👤",
+  Collect: "₵",
   Loans: "◈",
   "Investment Management": "◆",
   Treasury: "◇",
@@ -108,7 +117,11 @@ const iconByPath: Record<string, string> = {
   announcements: "📢",
   "settings/system-lock": "🔒",
   "system-lock": "🔒",
-  "settings/audit-logs": "📋"
+  "settings/audit-logs": "📋",
+  "home-susu": "◎",
+  "home-susu/members": "👤",
+  "home-susu/collect": "₵",
+  "home-susu/alerts": "🔔"
 };
 
 export function getNavIcon(label: string, path?: string): string {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { getAuthSession, setRuntimeBranchId } from "../app/api";
 import { useNetworkStatus } from "../lib/useNetworkStatus";
@@ -7,6 +7,7 @@ import { useAgentCollectionStore } from "./stores/agentCollectionStore";
 import { useToast } from "../components/Toast";
 import { getPendingCount, OFFLINE_QUEUE_EVENT } from "../lib/offlineQueue";
 import { toUserFacingError } from "../lib/networkError";
+import { isHomeSusuOnlyTenant, usesHomeSusuCollectorApp } from "@bms/shared";
 import { useAgentCustomerLiveSync } from "./hooks/useAgentCustomerLiveSync";
 import { useAgentRequestToasts } from "./hooks/useAgentRequestToasts";
 import { useFieldAgentCapabilities } from "./hooks/useFieldAgentCapabilities";
@@ -20,6 +21,7 @@ import { AgentHomePage } from "./pages/AgentHomePage";
 import { AgentWithdrawalsPage } from "./pages/AgentWithdrawalsPage";
 import { HomeSusuGroupsPage } from "../app/homeSusu/HomeSusuGroupsPage";
 import { HomeSusuGroupPage } from "../app/homeSusu/HomeSusuGroupPage";
+import { HomeSusuMembersPage } from "../app/homeSusu/HomeSusuMembersPage";
 import { useNotificationsStore } from "../app/stores/notificationsStore";
 import { useAgentBalanceStore } from "./stores/agentBalanceStore";
 import { useAgentCustomerStore } from "./stores/agentCustomerStore";
@@ -35,6 +37,8 @@ export function FieldAgentApp() {
 
   const { online } = useNetworkStatus();
   const { canRegisterCustomers } = useFieldAgentCapabilities();
+  const homeSusuOnly = isHomeSusuOnlyTenant(user?.subscribedModules);
+  const homeSusuCollector = usesHomeSusuCollectorApp(user?.role, user?.subscribedModules);
 
   useAgentCustomerLiveSync(user?.tenantId);
   useAgentRequestToasts();
@@ -108,6 +112,10 @@ export function FieldAgentApp() {
     return () => window.removeEventListener("online", onOnline);
   }, [handleSync]);
 
+  if (homeSusuCollector) {
+    return <Navigate to="/app/home-susu/collect" replace />;
+  }
+
   async function handleLogout() {
     await logout();
     navigate("/login", { replace: true });
@@ -128,11 +136,12 @@ export function FieldAgentApp() {
       syncing={syncing}
       pendingCount={pendingCount}
       online={online}
-      canCreateAccount={canRegisterCustomers}
+      canCreateAccount={homeSusuOnly ? false : canRegisterCustomers}
       onCreateAccount={handleCreateAccount}
+      homeSusuOnly={homeSusuOnly}
     >
       <Routes>
-        <Route index element={<Navigate to="home" replace />} />
+        <Route index element={<Navigate to={homeSusuOnly ? "home-susu" : "home"} replace />} />
         <Route path="home" element={<AgentHomePage />} />
         <Route
           path="customers"
@@ -159,8 +168,11 @@ export function FieldAgentApp() {
         <Route path="callover" element={<AgentCallOverPage />} />
         <Route path="alerts" element={<AgentAlertsPage />} />
         <Route path="withdrawals" element={<AgentWithdrawalsPage />} />
-        <Route path="home-susu" element={<HomeSusuGroupsPage basePath="/app/agent/home-susu" />} />
-        <Route path="home-susu/:groupId" element={<HomeSusuGroupPage basePath="/app/agent/home-susu" />} />
+        <Route path="home-susu" element={<Outlet />}>
+          <Route index element={<HomeSusuGroupsPage basePath="/app/agent/home-susu" />} />
+          <Route path="members" element={<HomeSusuMembersPage basePath="/app/agent/home-susu" />} />
+          <Route path=":groupId" element={<HomeSusuGroupPage basePath="/app/agent/home-susu" />} />
+        </Route>
         <Route path="*" element={<Navigate to="home" replace />} />
       </Routes>
     </FieldAgentShell>

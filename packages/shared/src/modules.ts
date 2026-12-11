@@ -78,6 +78,17 @@ export function listSubscribedProductModules(
   return TENANT_PRODUCT_MODULES.filter((module) => hasTenantModule(modules, module));
 }
 
+/** Tenant is subscribed only to Home Susu (no banking, daily Susu, loans, etc.). */
+export function isHomeSusuOnlyTenant(modules: TenantProductModule[] | undefined): boolean {
+  const list = listSubscribedProductModules(modules);
+  return list.length === 1 && list[0] === "home_susu";
+}
+
+/** Home Susu collectors (not daily-Susu field agents): home_susu on, daily Susu off. */
+export function isHomeSusuCollectorWorkspace(modules: TenantProductModule[] | undefined): boolean {
+  return hasTenantModule(modules, "home_susu") && !hasTenantModule(modules, "susu_management");
+}
+
 /**
  * Susu ↔ Loans bridge is available only when both products are subscribed
  * and the tenant has explicitly enabled the setting (default off).

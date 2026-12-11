@@ -2,28 +2,47 @@ import { randomBytes, randomUUID } from "node:crypto";
 import {
   addHomeSusuMemberSchema,
   createHomeSusuGroupSchema,
+  homeSusuAdminCanEditRoster,
   homeSusuExpectedPot,
   homeSusuPayoutPosition,
   normalizeHomeSusuPhone,
+  proposeHomeSusuMemberSchema,
   recordHomeSusuContributionSchema,
   recordHomeSusuPayoutSchema,
+  returnHomeSusuCollectionSchema,
+  reviewHomeSusuMemberProposalSchema,
+  submitHomeSusuCollectionSchema,
   updateHomeSusuGroupSchema,
   type AddHomeSusuMemberInput,
   type CreateHomeSusuGroupInput,
+  type HomeSusuCollectBook,
+  type HomeSusuCollectionBatch,
+  type HomeSusuCollectionLine,
+  type HomeSusuCollectionStatus,
   type HomeSusuContribution,
   type HomeSusuCycle,
+  type HomeSusuCycleStatus,
+  type HomeSusuDirectoryMember,
   type HomeSusuFrequency,
   type HomeSusuGroup,
   type HomeSusuGroupDetail,
   type HomeSusuGroupStatus,
   type HomeSusuMember,
+  type HomeSusuMemberProposal,
+  type HomeSusuMemberProposalStatus,
   type HomeSusuPublicView,
   type HomeSusuSummary,
+  type ProposeHomeSusuMemberInput,
   type RecordHomeSusuContributionInput,
   type RecordHomeSusuPayoutInput,
+  type ReturnHomeSusuCollectionInput,
+  type ReviewHomeSusuMemberProposalInput,
+  type SubmitHomeSusuCollectionInput,
   type UpdateHomeSusuGroupInput
 } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { listBranches, resolveBranchId } from "./branchService.js";
+import { fetchTenantUserNameMap, userDisplayName } from "./userNameResolver.js";
 import {
   notifyHomeSusuContribution,
   notifyHomeSusuCycleStart,
@@ -57,8 +76,12 @@ function canSeeAllGroups(actor: Actor): boolean {
   return actor.role === "admin" || actor.role === "coordinator" || actor.role === "auditor" || actor.role === "accountant";
 }
 
+function isCollector(actor: Actor): boolean {
+  return actor.role === "field_agent";
+}
+
 function assertGroupAccess(actor: Actor, group: { leader_user_id: string; branch_id: string }): void {
-  if (canSeeAllGroups(actor)) {
+  if (canSeeAllGroups(actor) || isCollector(actor)) {
     if (actor.scopeType === "branch" && actor.branchId && actor.branchId !== String(group.branch_id)) {
       throw new Error("You do not have access to this Home Susu group");
     }
@@ -82,6 +105,21 @@ function mapMember(row: Record<string, unknown>): HomeSusuMember {
     position: num(row.position, 1),
     status: row.status === "left" ? "left" : "active"
   };
+}
+
+function mapCycleStatus(value: unknown): HomeSusuCycleStatus {
+  const status = String(value);
+  if (status === "ready_to_payout" || status === "paid" || status === "cancelled") {
+    return status;
+  }
+  return "collecting";
+}
+
+function assertAdminMayAddMembers(open: Record<string, unknown> | null): void {
+  const status = open ? mapCycleStatus(open.status) : null;
+  if (!homeSusuAdminCanEditRoster(status)) {
+    throw new Error("Admin can add members only when this cycle is due");
+  }
 }
 
 function mapCycle(row: Record<string, unknown>): HomeSusuCycle {
@@ -268,7 +306,7 @@ export async function listHomeSusuGroups(
   } else if (branchFilter) {
     query = query.eq("branch_id", branchFilter);
   }
-  if (!canSeeAllGroups(actor)) {
+  if (!canSeeAllGroups(actor) && !isCollector(actor)) {
     query = query.eq("leader_user_id", actor.userId);
   }
   const { data, error } = await query.order("created_at", { ascending: false });
@@ -324,6 +362,42 @@ export async function listHomeSusuGroups(
   return { groups, summary };
 }
 
+export async function listHomeSusuMembers(
+  actor: Actor,
+  branchFilter?: string
+): Promise<{ members: HomeSusuDirectoryMember[] }> {
+  const { groups } = await listHomeSusuGroups(actor, branchFilter);
+  if (groups.length === 0) {
+    return { members: [] };
+  }
+  const supabase = requireDb();
+  const { data, error } = await supabase
+    .from("home_susu_members")
+    .select("*")
+    .eq("tenant_id", actor.tenantId)
+    .eq("status", "active")
+    .in(
+      "group_id",
+      groups.map((g) => g.id)
+    )
+    .order("full_name", { ascending: true });
+  if (error) {
+    throw new Error(error.message);
+  }
+  const groupById = new Map(groups.map((g) => [g.id, g]));
+  return {
+    members: ((data ?? []) as Record<string, unknown>[]).map((row) => {
+      const member = mapMember(row);
+      const group = groupById.get(member.groupId);
+      return {
+        ...member,
+        groupName: group?.name ?? "Group",
+        groupStatus: group?.status ?? "draft"
+      };
+    })
+  };
+}
+
 export async function getHomeSusuGroupDetail(actor: Actor, groupId: string): Promise<HomeSusuGroupDetail> {
   const row = await loadGroupRow(actor.tenantId, groupId);
   assertGroupAccess(actor, { leader_user_id: String(row.leader_user_id), branch_id: String(row.branch_id) });
@@ -354,14 +428,32 @@ export async function getHomeSusuGroupDetail(actor: Actor, groupId: string): Pro
   return { group, members, cycle, contributions, payoutRecipient };
 }
 
+async function resolveHomeSusuBranchId(actor: Actor, requested?: string | null): Promise<string> {
+  if (actor.scopeType === "branch" && actor.branchId) {
+    return actor.branchId;
+  }
+  const ref = requested?.trim();
+  if (ref && ref.toLowerCase() !== "all") {
+    const resolved = await resolveBranchId(actor.tenantId, ref);
+    if (resolved) {
+      return resolved;
+    }
+  }
+  const branches = await listBranches(actor.tenantId);
+  const first = branches[0]?.id;
+  if (!first) {
+    throw new Error("Create a branch before starting Home Susu groups");
+  }
+  return first;
+}
+
 export async function createHomeSusuGroup(
   actor: Actor,
   input: CreateHomeSusuGroupInput
 ): Promise<HomeSusuGroup> {
   const parsed = createHomeSusuGroupSchema.parse(input);
   const supabase = requireDb();
-  const branchId =
-    actor.scopeType === "branch" && actor.branchId ? actor.branchId : parsed.branchId;
+  const branchId = await resolveHomeSusuBranchId(actor, parsed.branchId);
   const leaderUserId = parsed.leaderUserId?.trim() || actor.userId;
   const now = new Date().toISOString();
   const row = {
@@ -442,22 +534,18 @@ export async function updateHomeSusuGroup(
   return getHomeSusuGroupDetail(actor, groupId);
 }
 
-export async function addHomeSusuMember(
+async function insertHomeSusuMemberRow(
   actor: Actor,
-  groupId: string,
-  input: AddHomeSusuMemberInput
-): Promise<HomeSusuGroupDetail> {
-  const parsed = addHomeSusuMemberSchema.parse(input);
-  const row = await loadGroupRow(actor.tenantId, groupId);
-  assertGroupAccess(actor, { leader_user_id: String(row.leader_user_id), branch_id: String(row.branch_id) });
-  if (String(row.status) === "completed" || String(row.status) === "cancelled") {
+  groupRow: Record<string, unknown>,
+  input: { fullName: string; phone: string }
+): Promise<{ memberId: string; accessToken: string }> {
+  const groupId = String(groupRow.id);
+  if (String(groupRow.status) === "completed" || String(groupRow.status) === "cancelled") {
     throw new Error("This group is closed");
   }
   const open = await activeCollectingCycle(groupId);
-  if (open) {
-    throw new Error("Roster is frozen while a cycle is in progress");
-  }
-  const phoneKey = normalizeHomeSusuPhone(parsed.phone);
+  assertAdminMayAddMembers(open);
+  const phoneKey = normalizeHomeSusuPhone(input.phone);
   if (!phoneKey) {
     throw new Error("Enter a valid Ghana phone number");
   }
@@ -470,8 +558,8 @@ export async function addHomeSusuMember(
     id: memberId,
     tenant_id: actor.tenantId,
     group_id: groupId,
-    full_name: parsed.fullName,
-    phone: parsed.phone.trim(),
+    full_name: input.fullName,
+    phone: input.phone.trim(),
     phone_key: phoneKey,
     position,
     access_token: accessToken,
@@ -483,24 +571,244 @@ export async function addHomeSusuMember(
     }
     throw new Error(error.message);
   }
+  if (open && mapCycleStatus(open.status) === "collecting") {
+    const count = existing.length + 1;
+    const amount = num(open.contribution_amount_snapshot);
+    const { error: cycleError } = await supabase
+      .from("home_susu_cycles")
+      .update({
+        member_count_snapshot: count,
+        expected_pot: homeSusuExpectedPot(amount, count)
+      })
+      .eq("id", String(open.id));
+    if (cycleError) {
+      throw new Error(cycleError.message);
+    }
+  }
   await writeAudit({
     tenantId: actor.tenantId,
     groupId,
     actorId: actor.userId,
     action: "member.add",
-    payload: { memberId, fullName: parsed.fullName }
+    payload: { memberId, fullName: input.fullName }
   });
   void notifyHomeSusuInvite({
     tenantId: actor.tenantId,
-    groupSmsEnabled: row.sms_enabled !== false,
-    groupName: String(row.name),
-    amount: num(row.contribution_amount),
-    frequency: (String(row.frequency) as HomeSusuFrequency) || "daily",
-    phone: parsed.phone,
+    groupSmsEnabled: groupRow.sms_enabled !== false,
+    groupName: String(groupRow.name),
+    amount: num(groupRow.contribution_amount),
+    frequency: (String(groupRow.frequency) as HomeSusuFrequency) || "daily",
+    phone: input.phone,
     accessToken,
     memberId
   });
+  return { memberId, accessToken };
+}
+
+export async function addHomeSusuMember(
+  actor: Actor,
+  groupId: string,
+  input: AddHomeSusuMemberInput
+): Promise<HomeSusuGroupDetail> {
+  const parsed = addHomeSusuMemberSchema.parse(input);
+  const row = await loadGroupRow(actor.tenantId, groupId);
+  assertGroupAccess(actor, { leader_user_id: String(row.leader_user_id), branch_id: String(row.branch_id) });
+  await insertHomeSusuMemberRow(actor, row, parsed);
   return getHomeSusuGroupDetail(actor, groupId);
+}
+
+function mapProposalStatus(value: unknown): HomeSusuMemberProposalStatus {
+  if (value === "approved" || value === "rejected") {
+    return value;
+  }
+  return "pending";
+}
+
+function mapProposal(
+  row: Record<string, unknown>,
+  extras: { groupName: string; submittedByName: string }
+): HomeSusuMemberProposal {
+  return {
+    id: String(row.id),
+    groupId: String(row.group_id),
+    groupName: extras.groupName,
+    fullName: String(row.full_name),
+    phone: String(row.phone),
+    status: mapProposalStatus(row.status),
+    submittedBy: String(row.submitted_by),
+    submittedByName: extras.submittedByName,
+    submittedAt: String(row.submitted_at),
+    reviewedAt: row.reviewed_at ? String(row.reviewed_at) : null,
+    reviewNote: row.review_note ? String(row.review_note) : null,
+    memberId: row.member_id ? String(row.member_id) : null
+  };
+}
+
+export async function listHomeSusuMemberProposals(
+  actor: Actor
+): Promise<{ proposals: HomeSusuMemberProposal[] }> {
+  const supabase = requireDb();
+  let query = supabase
+    .from("home_susu_member_proposals")
+    .select("*")
+    .eq("tenant_id", actor.tenantId)
+    .order("submitted_at", { ascending: false })
+    .limit(120);
+  if (isCollector(actor) && !actor.permissions.includes("home_susu.members.manage")) {
+    query = query.eq("submitted_by", actor.userId);
+  }
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(error.message);
+  }
+  const rows = (data ?? []) as Record<string, unknown>[];
+  const visible: Record<string, unknown>[] = [];
+  const groupCache = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    try {
+      const groupId = String(row.group_id);
+      let group = groupCache.get(groupId);
+      if (!group) {
+        group = await loadGroupRow(actor.tenantId, groupId);
+        groupCache.set(groupId, group);
+      }
+      assertGroupAccess(actor, { leader_user_id: String(group.leader_user_id), branch_id: String(group.branch_id) });
+      visible.push(row);
+    } catch {
+      // skip
+    }
+  }
+  const names = await fetchTenantUserNameMap(actor.tenantId);
+  return {
+    proposals: visible.map((row) => {
+      const group = groupCache.get(String(row.group_id));
+      const submitter = String(row.submitted_by);
+      return mapProposal(row, {
+        groupName: group ? String(group.name) : "Group",
+        submittedByName: names.get(submitter) ?? userDisplayName(null, null, submitter)
+      });
+    })
+  };
+}
+
+export async function proposeHomeSusuMember(
+  actor: Actor,
+  input: ProposeHomeSusuMemberInput
+): Promise<HomeSusuMemberProposal> {
+  const parsed = proposeHomeSusuMemberSchema.parse(input);
+  const group = await loadGroupRow(actor.tenantId, parsed.groupId);
+  assertGroupAccess(actor, { leader_user_id: String(group.leader_user_id), branch_id: String(group.branch_id) });
+  if (String(group.status) === "completed" || String(group.status) === "cancelled") {
+    throw new Error("This group is closed");
+  }
+  const phoneKey = normalizeHomeSusuPhone(parsed.phone);
+  if (!phoneKey) {
+    throw new Error("Enter a valid Ghana phone number");
+  }
+  const supabase = requireDb();
+  const { data: existingMember } = await supabase
+    .from("home_susu_members")
+    .select("id")
+    .eq("group_id", parsed.groupId)
+    .eq("phone_key", phoneKey)
+    .eq("status", "active")
+    .maybeSingle();
+  if (existingMember) {
+    throw new Error("That phone number is already in this group");
+  }
+  const id = randomUUID();
+  const { error } = await supabase.from("home_susu_member_proposals").insert({
+    id,
+    tenant_id: actor.tenantId,
+    group_id: parsed.groupId,
+    full_name: parsed.fullName,
+    phone: parsed.phone.trim(),
+    phone_key: phoneKey,
+    status: "pending",
+    submitted_by: actor.userId
+  });
+  if (error) {
+    if (/unique|duplicate/i.test(error.message)) {
+      throw new Error("That person is already waiting for admin");
+    }
+    throw new Error(error.message);
+  }
+  await writeAudit({
+    tenantId: actor.tenantId,
+    groupId: parsed.groupId,
+    actorId: actor.userId,
+    action: "member.propose",
+    payload: { proposalId: id, fullName: parsed.fullName }
+  });
+  const { proposals } = await listHomeSusuMemberProposals(actor);
+  const created = proposals.find((row) => row.id === id);
+  if (!created) {
+    throw new Error("Registration was sent but could not be reloaded");
+  }
+  return created;
+}
+
+export async function reviewHomeSusuMemberProposal(
+  actor: Actor,
+  proposalId: string,
+  input: ReviewHomeSusuMemberProposalInput
+): Promise<HomeSusuMemberProposal> {
+  if (isCollector(actor)) {
+    throw new Error("Only admin can approve a member registration");
+  }
+  const parsed = reviewHomeSusuMemberProposalSchema.parse(input);
+  const supabase = requireDb();
+  const { data: row, error } = await supabase
+    .from("home_susu_member_proposals")
+    .select("*")
+    .eq("id", proposalId)
+    .eq("tenant_id", actor.tenantId)
+    .maybeSingle();
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!row) {
+    throw new Error("Registration not found");
+  }
+  if (String(row.status) !== "pending") {
+    throw new Error("This registration was already reviewed");
+  }
+  const group = await loadGroupRow(actor.tenantId, String(row.group_id));
+  assertGroupAccess(actor, { leader_user_id: String(group.leader_user_id), branch_id: String(group.branch_id) });
+  let memberId: string | null = null;
+  if (parsed.action === "approve") {
+    const inserted = await insertHomeSusuMemberRow(actor, group, {
+      fullName: String(row.full_name),
+      phone: String(row.phone)
+    });
+    memberId = inserted.memberId;
+  }
+  const { error: updateError } = await supabase
+    .from("home_susu_member_proposals")
+    .update({
+      status: parsed.action === "approve" ? "approved" : "rejected",
+      reviewed_by: actor.userId,
+      reviewed_at: new Date().toISOString(),
+      review_note: parsed.reason?.trim() || null,
+      member_id: memberId
+    })
+    .eq("id", proposalId);
+  if (updateError) {
+    throw new Error(updateError.message);
+  }
+  await writeAudit({
+    tenantId: actor.tenantId,
+    groupId: String(row.group_id),
+    actorId: actor.userId,
+    action: parsed.action === "approve" ? "member.propose.approve" : "member.propose.reject",
+    payload: { proposalId, memberId }
+  });
+  const { proposals } = await listHomeSusuMemberProposals(actor);
+  const updated = proposals.find((item) => item.id === proposalId);
+  if (!updated) {
+    throw new Error("Reviewed registration could not be reloaded");
+  }
+  return updated;
 }
 
 export async function removeHomeSusuMember(
@@ -609,6 +917,9 @@ export async function recordHomeSusuContribution(
   groupId: string,
   input: RecordHomeSusuContributionInput
 ): Promise<HomeSusuGroupDetail> {
+  if (isCollector(actor)) {
+    throw new Error("Collectors send rounds to admin for review instead of marking paid");
+  }
   const parsed = recordHomeSusuContributionSchema.parse(input);
   const row = await loadGroupRow(actor.tenantId, groupId);
   assertGroupAccess(actor, { leader_user_id: String(row.leader_user_id), branch_id: String(row.branch_id) });
@@ -667,7 +978,7 @@ export async function recordHomeSusuContribution(
     paidCount,
     memberCount,
     expectedPot: num(cycleRow.expected_pot),
-    phones: members.map((m) => String(m.phone)),
+    phone: String(member.phone),
     contributionId
   });
   return getHomeSusuGroupDetail(actor, groupId);
@@ -857,4 +1168,409 @@ export async function getHomeSusuPublicView(token: string): Promise<HomeSusuPubl
       };
     })
   };
+}
+
+function mapCollectionStatus(value: unknown): HomeSusuCollectionStatus {
+  if (value === "posted" || value === "returned") {
+    return value;
+  }
+  return "submitted";
+}
+
+async function hydrateCollectionBatches(
+  actor: Actor,
+  batchRows: Record<string, unknown>[]
+): Promise<HomeSusuCollectionBatch[]> {
+  if (batchRows.length === 0) {
+    return [];
+  }
+  const supabase = requireDb();
+  const batchIds = batchRows.map((row) => String(row.id));
+  const groupIds = [...new Set(batchRows.map((row) => String(row.group_id)))];
+  const cycleIds = [...new Set(batchRows.map((row) => String(row.cycle_id)))];
+  const { data: lineRows, error: lineError } = await supabase
+    .from("home_susu_collection_lines")
+    .select("*")
+    .in("batch_id", batchIds);
+  if (lineError) {
+    throw new Error(lineError.message);
+  }
+  const memberIds = [
+    ...new Set(((lineRows ?? []) as Record<string, unknown>[]).map((row) => String(row.member_id)))
+  ];
+  const { data: memberRows } = memberIds.length
+    ? await supabase
+        .from("home_susu_members")
+        .select("id, full_name, phone, group_id")
+        .eq("tenant_id", actor.tenantId)
+        .in("id", memberIds)
+    : { data: [] };
+  const { data: groupRows } = await supabase
+    .from("home_susu_groups")
+    .select("id, name")
+    .in("id", groupIds);
+  const { data: cycleRows } = await supabase
+    .from("home_susu_cycles")
+    .select("id, cycle_number")
+    .in("id", cycleIds);
+  const names = await fetchTenantUserNameMap(actor.tenantId);
+  const memberById = new Map(
+    ((memberRows ?? []) as Record<string, unknown>[]).map((row) => [String(row.id), row])
+  );
+  const groupById = new Map(((groupRows ?? []) as Record<string, unknown>[]).map((row) => [String(row.id), row]));
+  const cycleById = new Map(((cycleRows ?? []) as Record<string, unknown>[]).map((row) => [String(row.id), row]));
+  const linesByBatch = new Map<string, HomeSusuCollectionLine[]>();
+  for (const row of (lineRows ?? []) as Record<string, unknown>[]) {
+    const batchId = String(row.batch_id);
+    const member = memberById.get(String(row.member_id));
+    const line: HomeSusuCollectionLine = {
+      id: String(row.id),
+      memberId: String(row.member_id),
+      fullName: member ? String(member.full_name) : "Member",
+      phone: member ? String(member.phone) : "",
+      amount: num(row.amount),
+      note: row.note ? String(row.note) : null
+    };
+    const list = linesByBatch.get(batchId) ?? [];
+    list.push(line);
+    linesByBatch.set(batchId, list);
+  }
+  return batchRows.map((row) => {
+    const lines = linesByBatch.get(String(row.id)) ?? [];
+    const group = groupById.get(String(row.group_id));
+    const cycle = cycleById.get(String(row.cycle_id));
+    const collectorId = String(row.collector_user_id);
+    return {
+      id: String(row.id),
+      groupId: String(row.group_id),
+      groupName: group ? String(group.name) : "Group",
+      cycleId: String(row.cycle_id),
+      cycleNumber: cycle ? num(cycle.cycle_number, 1) : 1,
+      collectorUserId: collectorId,
+      collectorName: names.get(collectorId) ?? userDisplayName(null, null, collectorId),
+      status: mapCollectionStatus(row.status),
+      submittedAt: String(row.submitted_at),
+      reviewedAt: row.reviewed_at ? String(row.reviewed_at) : null,
+      reviewedBy: row.reviewed_by ? String(row.reviewed_by) : null,
+      reviewNote: row.review_note ? String(row.review_note) : null,
+      amount: lines.reduce((sum, line) => sum + line.amount, 0),
+      memberCount: lines.length,
+      lines
+    };
+  });
+}
+
+export async function listHomeSusuCollections(actor: Actor): Promise<{ batches: HomeSusuCollectionBatch[] }> {
+  const supabase = requireDb();
+  let query = supabase
+    .from("home_susu_collection_batches")
+    .select("*")
+    .eq("tenant_id", actor.tenantId)
+    .order("submitted_at", { ascending: false })
+    .limit(80);
+  if (isCollector(actor)) {
+    query = query.eq("collector_user_id", actor.userId);
+  }
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(error.message);
+  }
+  const rows = (data ?? []) as Record<string, unknown>[];
+  const visible = [];
+  for (const row of rows) {
+    try {
+      const group = await loadGroupRow(actor.tenantId, String(row.group_id));
+      assertGroupAccess(actor, { leader_user_id: String(group.leader_user_id), branch_id: String(group.branch_id) });
+      visible.push(row);
+    } catch {
+      // skip out of scope
+    }
+  }
+  return { batches: await hydrateCollectionBatches(actor, visible) };
+}
+
+export async function getHomeSusuCollectBook(actor: Actor): Promise<HomeSusuCollectBook> {
+  const { groups } = await listHomeSusuGroups(actor);
+  const open = groups.filter(
+    (g) => g.activeCycleId && (g.activeCycleStatus === "collecting" || g.activeCycleStatus === "ready_to_payout")
+  );
+  const { batches } = await listHomeSusuCollections(actor);
+  if (open.length === 0) {
+    return { groups: [], batches };
+  }
+  const supabase = requireDb();
+  const groupIds = open.map((g) => g.id);
+  const cycleIds = open.map((g) => g.activeCycleId!).filter(Boolean);
+  const { data: memberRows } = await supabase
+    .from("home_susu_members")
+    .select("*")
+    .eq("tenant_id", actor.tenantId)
+    .eq("status", "active")
+    .in("group_id", groupIds)
+    .order("position", { ascending: true });
+  const { data: paidRows } = await supabase
+    .from("home_susu_contributions")
+    .select("cycle_id, member_id")
+    .in("cycle_id", cycleIds);
+  const { data: heldRows } = await supabase
+    .from("home_susu_collection_batches")
+    .select("id, cycle_id, status")
+    .eq("tenant_id", actor.tenantId)
+    .eq("status", "submitted")
+    .in("cycle_id", cycleIds);
+  const heldIds = ((heldRows ?? []) as { id: string }[]).map((row) => row.id);
+  const { data: heldLines } = heldIds.length
+    ? await supabase.from("home_susu_collection_lines").select("batch_id, member_id").in("batch_id", heldIds)
+    : { data: [] };
+  const paid = new Set(
+    ((paidRows ?? []) as { cycle_id: string; member_id: string }[]).map((row) => `${row.cycle_id}:${row.member_id}`)
+  );
+  const held = new Set(
+    ((heldLines ?? []) as { member_id: string }[]).map((row) => String(row.member_id))
+  );
+  const membersByGroup = new Map<string, Record<string, unknown>[]>();
+  for (const row of (memberRows ?? []) as Record<string, unknown>[]) {
+    const gid = String(row.group_id);
+    const list = membersByGroup.get(gid) ?? [];
+    list.push(row);
+    membersByGroup.set(gid, list);
+  }
+  return {
+    groups: open.map((group) => {
+      const cycleId = group.activeCycleId!;
+      const due = (membersByGroup.get(group.id) ?? [])
+        .map(mapMember)
+        .filter((member) => !paid.has(`${cycleId}:${member.id}`) && !held.has(member.id))
+        .map((member) => ({
+          memberId: member.id,
+          fullName: member.fullName,
+          phone: member.phone,
+          position: member.position,
+          amount: group.contributionAmount
+        }));
+      return {
+        groupId: group.id,
+        groupName: group.name,
+        cycleId,
+        cycleNumber: group.currentCycleNumber,
+        amount: group.contributionAmount,
+        due
+      };
+    }),
+    batches
+  };
+}
+
+export async function submitHomeSusuCollection(
+  actor: Actor,
+  input: SubmitHomeSusuCollectionInput
+): Promise<HomeSusuCollectionBatch> {
+  const parsed = submitHomeSusuCollectionSchema.parse(input);
+  const uniqueIds = [...new Set(parsed.memberIds)];
+  const groupRow = await loadGroupRow(actor.tenantId, parsed.groupId);
+  assertGroupAccess(actor, { leader_user_id: String(groupRow.leader_user_id), branch_id: String(groupRow.branch_id) });
+  const cycleRow = await activeCollectingCycle(parsed.groupId);
+  if (!cycleRow) {
+    throw new Error("Start a cycle before collecting");
+  }
+  const members = await listActiveMembers(parsed.groupId);
+  const memberById = new Map(members.map((row) => [String(row.id), row]));
+  for (const id of uniqueIds) {
+    if (!memberById.has(id)) {
+      throw new Error("One of the selected people is not in this group");
+    }
+  }
+  const supabase = requireDb();
+  const cycleId = String(cycleRow.id);
+  const { data: paidRows } = await supabase
+    .from("home_susu_contributions")
+    .select("member_id")
+    .eq("cycle_id", cycleId)
+    .in("member_id", uniqueIds);
+  if ((paidRows ?? []).length > 0) {
+    throw new Error("One of the selected members is already marked paid");
+  }
+  const { data: heldBatches } = await supabase
+    .from("home_susu_collection_batches")
+    .select("id")
+    .eq("cycle_id", cycleId)
+    .eq("status", "submitted");
+  const heldIds = ((heldBatches ?? []) as { id: string }[]).map((row) => row.id);
+  if (heldIds.length > 0) {
+    const { data: heldLines } = await supabase
+      .from("home_susu_collection_lines")
+      .select("member_id")
+      .in("batch_id", heldIds)
+      .in("member_id", uniqueIds);
+    if ((heldLines ?? []).length > 0) {
+      throw new Error("One of the selected members is already in a round waiting for admin");
+    }
+  }
+  const batchId = randomUUID();
+  const amount = num(cycleRow.contribution_amount_snapshot);
+  const { error: batchError } = await supabase.from("home_susu_collection_batches").insert({
+    id: batchId,
+    tenant_id: actor.tenantId,
+    group_id: parsed.groupId,
+    cycle_id: cycleId,
+    collector_user_id: actor.userId,
+    status: "submitted",
+    review_note: parsed.note ?? null
+  });
+  if (batchError) {
+    throw new Error(batchError.message);
+  }
+  const { error: lineError } = await supabase.from("home_susu_collection_lines").insert(
+    uniqueIds.map((memberId) => ({
+      tenant_id: actor.tenantId,
+      batch_id: batchId,
+      member_id: memberId,
+      amount,
+      note: parsed.note ?? null
+    }))
+  );
+  if (lineError) {
+    await supabase.from("home_susu_collection_batches").delete().eq("id", batchId);
+    throw new Error(lineError.message);
+  }
+  await writeAudit({
+    tenantId: actor.tenantId,
+    groupId: parsed.groupId,
+    cycleId,
+    actorId: actor.userId,
+    action: "collection.submit",
+    payload: { batchId, memberIds: uniqueIds }
+  });
+  const { batches } = await listHomeSusuCollections(actor);
+  const created = batches.find((row) => row.id === batchId);
+  if (!created) {
+    throw new Error("Collection was sent but could not be reloaded");
+  }
+  return created;
+}
+
+export async function postHomeSusuCollection(actor: Actor, batchId: string): Promise<HomeSusuCollectionBatch> {
+  if (isCollector(actor)) {
+    throw new Error("Only admin can post a collector round");
+  }
+  const supabase = requireDb();
+  const { data: batch, error } = await supabase
+    .from("home_susu_collection_batches")
+    .select("*")
+    .eq("id", batchId)
+    .eq("tenant_id", actor.tenantId)
+    .maybeSingle();
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!batch) {
+    throw new Error("Collection not found");
+  }
+  if (String(batch.status) !== "submitted") {
+    throw new Error("This round is not waiting for review");
+  }
+  const groupId = String(batch.group_id);
+  const groupRow = await loadGroupRow(actor.tenantId, groupId);
+  assertGroupAccess(actor, { leader_user_id: String(groupRow.leader_user_id), branch_id: String(groupRow.branch_id) });
+  const { data: lines, error: lineError } = await supabase
+    .from("home_susu_collection_lines")
+    .select("*")
+    .eq("batch_id", batchId);
+  if (lineError) {
+    throw new Error(lineError.message);
+  }
+  for (const line of (lines ?? []) as Record<string, unknown>[]) {
+    try {
+      await recordHomeSusuContribution(actor, groupId, {
+        memberId: String(line.member_id),
+        amount: num(line.amount),
+        note: line.note ? String(line.note) : undefined
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to post collection";
+      if (!/already paid/i.test(message)) {
+        throw err;
+      }
+    }
+  }
+  const { error: updateError } = await supabase
+    .from("home_susu_collection_batches")
+    .update({
+      status: "posted",
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: actor.userId
+    })
+    .eq("id", batchId);
+  if (updateError) {
+    throw new Error(updateError.message);
+  }
+  await writeAudit({
+    tenantId: actor.tenantId,
+    groupId,
+    cycleId: String(batch.cycle_id),
+    actorId: actor.userId,
+    action: "collection.post",
+    payload: { batchId }
+  });
+  const { batches } = await listHomeSusuCollections(actor);
+  const posted = batches.find((row) => row.id === batchId);
+  if (!posted) {
+    throw new Error("Posted collection could not be reloaded");
+  }
+  return posted;
+}
+
+export async function returnHomeSusuCollection(
+  actor: Actor,
+  batchId: string,
+  input: ReturnHomeSusuCollectionInput
+): Promise<HomeSusuCollectionBatch> {
+  if (isCollector(actor)) {
+    throw new Error("Only admin can return a collector round");
+  }
+  const parsed = returnHomeSusuCollectionSchema.parse(input);
+  const supabase = requireDb();
+  const { data: batch, error } = await supabase
+    .from("home_susu_collection_batches")
+    .select("*")
+    .eq("id", batchId)
+    .eq("tenant_id", actor.tenantId)
+    .maybeSingle();
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!batch) {
+    throw new Error("Collection not found");
+  }
+  if (String(batch.status) !== "submitted") {
+    throw new Error("This round is not waiting for review");
+  }
+  const groupRow = await loadGroupRow(actor.tenantId, String(batch.group_id));
+  assertGroupAccess(actor, { leader_user_id: String(groupRow.leader_user_id), branch_id: String(groupRow.branch_id) });
+  const { error: updateError } = await supabase
+    .from("home_susu_collection_batches")
+    .update({
+      status: "returned",
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: actor.userId,
+      review_note: parsed.reason
+    })
+    .eq("id", batchId);
+  if (updateError) {
+    throw new Error(updateError.message);
+  }
+  await writeAudit({
+    tenantId: actor.tenantId,
+    groupId: String(batch.group_id),
+    cycleId: String(batch.cycle_id),
+    actorId: actor.userId,
+    action: "collection.return",
+    payload: { batchId, reason: parsed.reason }
+  });
+  const { batches } = await listHomeSusuCollections(actor);
+  const returned = batches.find((row) => row.id === batchId);
+  if (!returned) {
+    throw new Error("Returned collection could not be reloaded");
+  }
+  return returned;
 }

@@ -18,6 +18,7 @@ export type { DashboardNavItem };
 
 type Props = {
   workspaceSubtitle: string;
+  layoutVariant?: "default" | "home-susu";
   navItems: DashboardNavItem[];
   companyName?: string;
   companyLogoUrl?: string;
@@ -49,6 +50,40 @@ function pathMatchesRoute(currentPath: string, navTo: string): boolean {
   return currentPath === target || currentPath.endsWith(target);
 }
 
+function pathMatchesNav(currentPath: string, navTo: string): boolean {
+  const normalized = navTo.replace(/^\/+/, "").replace(/^app\//, "");
+  const target = `/app/${normalized}`;
+  if (currentPath === target) {
+    return true;
+  }
+  if (!currentPath.startsWith(`${target}/`)) {
+    return false;
+  }
+  if (normalized === "home-susu") {
+    const rest = currentPath.slice(`${target}/`.length);
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rest);
+  }
+  return true;
+}
+
+function flattenNavLinks(items: DashboardNavItem[]): Array<{ to: string; label: string }> {
+  const links: Array<{ to: string; label: string }> = [];
+  for (const item of items) {
+    if (item.kind === "link") {
+      links.push({ to: item.to, label: item.label });
+      continue;
+    }
+    for (const child of item.children) {
+      if (child.kind === "link") {
+        links.push({ to: child.to, label: child.label });
+      } else {
+        links.push(...child.children);
+      }
+    }
+  }
+  return links;
+}
+
 function childIsActive(currentPath: string, child: DashboardNavChild): boolean {
   if (child.kind === "link") {
     return pathMatchesRoute(currentPath, child.to);
@@ -74,6 +109,7 @@ function initialsFromName(name: string): string {
 
 export function DashboardShell({
   workspaceSubtitle,
+  layoutVariant = "default",
   navItems,
   companyName,
   companyLogoUrl,
@@ -91,7 +127,13 @@ export function DashboardShell({
   const location = useLocation();
   const navigate = useNavigate();
   const currentPath = location.pathname;
-  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => {
+    const preset = new Set<string>();
+    if (layoutVariant === "home-susu") {
+      preset.add("home_susu");
+    }
+    return preset;
+  });
   const [openSubgroups, setOpenSubgroups] = useState<Set<string>>(() => new Set());
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -124,6 +166,20 @@ export function DashboardShell({
   useEffect(() => {
     setMobileNavOpen(false);
   }, [currentPath]);
+
+  useEffect(() => {
+    if (layoutVariant !== "home-susu") {
+      return;
+    }
+    setOpenGroups((prev) => {
+      if (prev.has("home_susu")) {
+        return prev;
+      }
+      const next = new Set(prev);
+      next.add("home_susu");
+      return next;
+    });
+  }, [layoutVariant]);
 
   useEffect(() => {
     if (!mobileNavOpen) {
@@ -242,10 +298,19 @@ export function DashboardShell({
 
   const initials = userInitials ?? initialsFromName(userName);
   const pageLoading = useDashboardPageLoading();
+  const homeSusuLinks = layoutVariant === "home-susu" ? flattenNavLinks(navItems) : [];
+  const homeSusuTabs = homeSusuLinks
+    .filter((link) => {
+      const to = link.to.replace(/^\/+/, "").replace(/^app\//, "");
+      return !to.startsWith("settings/");
+    })
+    .slice(0, 4);
+  const showWorkspaceSearch = canSearchCustomers || canSearchUsers;
+  const iconSearch = layoutVariant === "home-susu";
 
   return (
     <div
-      className="dash-root"
+      className={`dash-root${layoutVariant === "home-susu" ? " dash-root--home-susu" : ""}`}
       style={
         brandColor ? brandColorStyle(brandColor) : undefined
       }
@@ -304,7 +369,25 @@ export function DashboardShell({
         </div>
 
         <nav className="dash-nav">
-          {navItems.map((item) => {
+          {layoutVariant === "home-susu"
+            ? homeSusuLinks.map((link) => (
+                <NavLink
+                  key={link.to}
+                  to={link.to}
+                  title={link.label}
+                  aria-label={link.label}
+                  onClick={() => setMobileNavOpen(false)}
+                  className={() =>
+                    `dash-nav-link${pathMatchesNav(currentPath, link.to) ? " active" : ""}`
+                  }
+                >
+                  <span className="dash-nav-icon" aria-hidden>
+                    {getNavIcon(link.label, link.to)}
+                  </span>
+                  <span className="dash-nav-label">{link.label}</span>
+                </NavLink>
+              ))
+            : navItems.map((item) => {
             if (item.kind === "link") {
               return (
                 <NavLink
@@ -421,16 +504,18 @@ export function DashboardShell({
           })}
         </nav>
 
-        <div className="dash-sidebar-promo">
-          <p className="dash-promo-title">Cooperative operations</p>
-          <p className="dash-promo-text">{workspaceSubtitle}</p>
-        </div>
+        {layoutVariant === "home-susu" ? null : (
+          <div className="dash-sidebar-promo">
+            <p className="dash-promo-title">Cooperative operations</p>
+            <p className="dash-promo-text">{workspaceSubtitle}</p>
+          </div>
+        )}
       </aside>
 
       <div className="dash-main">
         <div className="dash-header-shell">
           <SystemLockOverlay variant="desktop" />
-          <FloatingAnnouncementBar variant="desktop" />
+          {layoutVariant === "home-susu" ? null : <FloatingAnnouncementBar variant="desktop" />}
           <header className="dash-header">
             <div className="dash-header-start">
               <button
@@ -449,13 +534,24 @@ export function DashboardShell({
                   />
                 </svg>
               </button>
-              <GlobalSearch canSearchCustomers={canSearchCustomers} canSearchUsers={canSearchUsers} />
+              {layoutVariant === "home-susu" ? (
+                <p className="dash-mobile-title">Home Susu</p>
+              ) : null}
+              {showWorkspaceSearch && !iconSearch ? (
+                <GlobalSearch canSearchCustomers={canSearchCustomers} canSearchUsers={canSearchUsers} />
+              ) : null}
             </div>
 
             {topbarActions ? <div className="dash-header-center">{topbarActions}</div> : null}
 
             <div className="dash-header-end">
-              <ThemeToggle />
+              {showWorkspaceSearch && iconSearch ? (
+                <GlobalSearch
+                  iconMode
+                  canSearchCustomers={canSearchCustomers}
+                  canSearchUsers={canSearchUsers}
+                />
+              ) : null}
               <DashboardNotifications enabled={notificationsEnabled} />
 
               <div
@@ -555,7 +651,36 @@ export function DashboardShell({
 
         <section className="dash-content">{children}</section>
       </div>
-      <AiHelpPanel />
+      {layoutVariant === "home-susu" && homeSusuTabs.length > 0 ? (
+        <nav className="hs-app-tabs" aria-label="Home Susu">
+          {homeSusuTabs.map((link) => (
+            <NavLink
+              key={link.to}
+              to={link.to}
+              className={() => `hs-app-tab${pathMatchesNav(currentPath, link.to) ? " is-active" : ""}`}
+            >
+              <span className="hs-app-tab__icon" aria-hidden>
+                {getNavIcon(link.label, link.to)}
+              </span>
+              {link.label}
+            </NavLink>
+          ))}
+          {homeSusuLinks.length > homeSusuTabs.length ? (
+            <button
+              type="button"
+              className="hs-app-tab hs-app-tab--more"
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen(true)}
+            >
+              <span className="hs-app-tab__icon" aria-hidden>
+                ☰
+              </span>
+              More
+            </button>
+          ) : null}
+        </nav>
+      ) : null}
+      {layoutVariant === "home-susu" ? null : <AiHelpPanel />}
     </div>
   );
 }

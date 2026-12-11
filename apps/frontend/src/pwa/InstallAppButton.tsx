@@ -9,9 +9,16 @@ type Props = {
   onInstalled?: () => void;
 };
 
+function isChromeBrowser(): boolean {
+  if (typeof navigator === "undefined") {
+    return false;
+  }
+  return /Chrome|Chromium|Edg/i.test(navigator.userAgent) && !/OPR|Opera/i.test(navigator.userAgent);
+}
+
 export function InstallAppButton({ variant = "button", className, onInstalled }: Props) {
   const { canInstall, installed, isIos, promptInstall } = usePwaInstall();
-  const [iosHintOpen, setIosHintOpen] = useState(false);
+  const [hintOpen, setHintOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   if (installed) {
@@ -19,16 +26,19 @@ export function InstallAppButton({ variant = "button", className, onInstalled }:
   }
 
   const showIosHint = isIos && !canInstall;
-  if (!canInstall && !showIosHint) {
+  const showChromeHint = !canInstall && !isIos && isChromeBrowser();
+  if (!canInstall && !showIosHint && !showChromeHint) {
     return null;
   }
 
   const label = "Install app";
 
   const handleClick = async () => {
-    if (showIosHint) {
-      setIosHintOpen((open) => !open);
-      return;
+    if (showIosHint || showChromeHint) {
+      setHintOpen((open) => !open);
+      if (!canInstall) {
+        return;
+      }
     }
     setBusy(true);
     try {
@@ -59,9 +69,14 @@ export function InstallAppButton({ variant = "button", className, onInstalled }:
       >
         <span aria-hidden>⇩</span> {busy ? "Installing…" : label}
       </button>
-      {iosHintOpen ? (
+      {hintOpen && showIosHint ? (
         <p className="install-app__hint muted" role="status">
           On iPhone/iPad: tap Share, then <strong>Add to Home Screen</strong>.
+        </p>
+      ) : null}
+      {hintOpen && showChromeHint ? (
+        <p className="install-app__hint muted" role="status">
+          In Chrome: open the menu (⋮), then <strong>Install app</strong> or <strong>Cast, save, and share → Install page as app</strong>.
         </p>
       ) : null}
     </div>

@@ -17,9 +17,11 @@ import { useToast } from "../../components/Toast";
 import { useSettingsWorkspaceStore } from "../stores/settingsWorkspaceStore";
 import {
   downloadDefaultRegistrationForm,
+  downloadMebaDaakyeRegistrationForm,
   downloadRegistrationForm,
   downloadSimplifiedKycRegistrationForm,
   printDefaultRegistrationForm,
+  printMebaDaakyeRegistrationForm,
   printRegistrationForm,
   printSimplifiedKycRegistrationForm,
   type RegistrationFormPrintContext
@@ -173,6 +175,23 @@ export function SettingsFormSetupPage() {
       showToast("Simplified KYC registration form downloaded", "success");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Could not download the Simplified KYC form", "error");
+    }
+  }
+
+  function handlePrintMebaDaakyeForm() {
+    try {
+      printMebaDaakyeRegistrationForm(currentSetupForPrint(), printContext);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not open the print dialog", "error");
+    }
+  }
+
+  function handleDownloadMebaDaakyeForm() {
+    try {
+      downloadMebaDaakyeRegistrationForm(currentSetupForPrint(), printContext);
+      showToast("Meba Daakye registration form downloaded", "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not download the Meba Daakye form", "error");
     }
   }
 
@@ -365,6 +384,34 @@ export function SettingsFormSetupPage() {
           </button>
           <button type="button" className="button secondary" onClick={handleDownloadDefaultForm}>
             Download default form
+          </button>
+        </div>
+      </section>
+
+      <section className="form-setup-print" aria-label="Meba Daakye paper registration form">
+        <div>
+          <h3>Meba Daakye paper form (child savings)</h3>
+          <p className="muted">
+            Separate one-page form for the child (owner), savings plan, and the mother or relative as
+            controller only. Not the Susu / Savings / Group sheet.
+          </p>
+        </div>
+        <div className="form-setup-print__actions">
+          <button
+            type="button"
+            className="button"
+            disabled={!setup.forms.some((form) => form.id === "meba_daakye" && form.enabled)}
+            onClick={handlePrintMebaDaakyeForm}
+          >
+            Print Meba Daakye form
+          </button>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={!setup.forms.some((form) => form.id === "meba_daakye" && form.enabled)}
+            onClick={handleDownloadMebaDaakyeForm}
+          >
+            Download Meba Daakye form
           </button>
         </div>
       </section>

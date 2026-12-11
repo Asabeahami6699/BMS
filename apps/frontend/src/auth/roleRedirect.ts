@@ -1,5 +1,11 @@
 import type { AppRole } from "../app/api";
-import { hasTenantModule, isBuiltinRole, type TenantProductModule } from "@bms/shared";
+import {
+  hasTenantModule,
+  isBuiltinRole,
+  isHomeSusuOnlyTenant,
+  usesHomeSusuCollectorApp,
+  type TenantProductModule
+} from "@bms/shared";
 import { agencyDeskPathForRole } from "../app/banking/roleDeskConfig";
 
 /** First page for a company that does not include the department they just tried to open. */
@@ -28,7 +34,7 @@ export function getHomePathForRole(role: string, modules?: TenantProductModule[]
     return "/platform/companies";
   }
   if (role === "field_agent") {
-    return "/app/agent/home";
+    return usesHomeSusuCollectorApp(role, modules) ? "/app/home-susu/collect" : "/app/agent/home";
   }
 
   const bankingDesk = isBuiltinRole(role) ? agencyDeskPathForRole(role as AppRole) : null;
@@ -36,6 +42,9 @@ export function getHomePathForRole(role: string, modules?: TenantProductModule[]
     return bankingDesk;
   }
 
+  if (isHomeSusuOnlyTenant(modules)) {
+    return "/app/home-susu";
+  }
   if (role === "admin" && modules?.length === 1 && hasTenantModule(modules, "susu_management")) {
     return "/app/susu/overview";
   }

@@ -118,6 +118,7 @@ export function BranchManagementCard({ role }: Props) {
         {loading ? <p className="muted">Loading branches…</p> : null}
 
         <AdminDataTable
+          stackOnMobile
           columns={[
             { key: "code", label: "Code" },
             { key: "name", label: "Name" },

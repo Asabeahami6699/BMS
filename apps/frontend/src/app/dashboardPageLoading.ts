@@ -473,8 +473,16 @@ export function computeDashboardPageLoading(pathname: string): boolean {
   if (path.startsWith("home-susu") || path.startsWith("agent/home-susu")) {
     const s = useHomeSusuStore.getState();
     const groupMatch = path.match(/home-susu\/([^/]+)/);
-    if (groupMatch) {
+    if (
+      groupMatch &&
+      groupMatch[1] !== "members" &&
+      groupMatch[1] !== "collect" &&
+      groupMatch[1] !== "alerts"
+    ) {
       return Boolean(s.detailLoadingById[groupMatch[1]!]) || s.loading;
+    }
+    if (groupMatch?.[1] === "collect") {
+      return s.collectLoading || s.loading;
     }
     return s.loading;
   }

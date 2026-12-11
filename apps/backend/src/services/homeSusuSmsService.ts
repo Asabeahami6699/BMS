@@ -100,7 +100,7 @@ export async function canSendHomeSusuSms(tenantId: string, groupSmsEnabled: bool
     return false;
   }
   const settings = await getTenantSmsSettings(tenantId);
-  return settings.enabled;
+  return settings.enabled && settings.notifyHomeSusu !== false;
 }
 
 async function sendOne(input: {
@@ -183,32 +183,27 @@ export async function notifyHomeSusuContribution(input: {
   paidCount: number;
   memberCount: number;
   expectedPot: number;
-  phones: string[];
+  phone: string;
   contributionId: string;
 }): Promise<void> {
   if (!(await canSendHomeSusuSms(input.tenantId, input.groupSmsEnabled))) {
     return;
   }
   const brand = await resolveTenantName(input.tenantId);
-  const message = buildHomeSusuContributionMessage({
-    brand,
-    groupName: input.groupName,
-    amount: input.amount,
-    paidCount: input.paidCount,
-    memberCount: input.memberCount,
-    expectedPot: input.expectedPot
+  await sendOne({
+    tenantId: input.tenantId,
+    eventType: "home_susu_contribution",
+    phone: input.phone,
+    message: buildHomeSusuContributionMessage({
+      brand,
+      groupName: input.groupName,
+      amount: input.amount,
+      paidCount: input.paidCount,
+      memberCount: input.memberCount,
+      expectedPot: input.expectedPot
+    }),
+    idempotencyKey: `home-susu-contrib:${input.contributionId}`
   });
-  await Promise.all(
-    input.phones.map((phone, index) =>
-      sendOne({
-        tenantId: input.tenantId,
-        eventType: "home_susu_contribution",
-        phone,
-        message,
-        idempotencyKey: `home-susu-contrib:${input.contributionId}:${index}`
-      })
-    )
-  );
 }
 
 export async function notifyHomeSusuPayout(input: {

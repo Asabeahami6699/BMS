@@ -1,4 +1,9 @@
-import { APP_BRAND_NAME, type RegistrationFormSetup } from "@bms/shared";
+import {
+  APP_BRAND_NAME,
+  MEBA_CONTROLLER_NOTICE,
+  MEBA_CONTRIBUTION_CADENCE_LABELS,
+  type RegistrationFormSetup
+} from "@bms/shared";
 
 export type RegistrationFormDocumentOptions = {
   setup: RegistrationFormSetup;
@@ -11,7 +16,7 @@ export type RegistrationFormDocumentOptions = {
 };
 
 /** Fixed paper labels for account-type checkboxes (single-line bar). */
-const PAPER_ACCOUNT_TYPE_LABELS = ["Susu", "Savings", "Group", "Meba Daakye"] as const;
+const PAPER_ACCOUNT_TYPE_LABELS = ["Susu", "Savings", "Group"] as const;
 
 const DOCUMENT_STYLES = `
   * { box-sizing: border-box; }
@@ -319,12 +324,6 @@ export function buildRegistrationFormDocumentHtml(options: RegistrationFormDocum
     ...(fields.dailyContribution !== "hidden" ||
     options.setup.forms.some((form) => form.id === "susu" && form.enabled)
       ? [{ label: "Daily savings amount (GHS — Susu only)" }]
-      : []),
-    ...(options.setup.forms.some((form) => form.id === "meba_daakye" && form.enabled)
-      ? [
-          { label: "Meba cadence (daily / weekly / monthly / flexible)" },
-          { label: "Meba contribution / target (GHS)" }
-        ]
       : [])
   ];
 
@@ -340,20 +339,11 @@ export function buildRegistrationFormDocumentHtml(options: RegistrationFormDocum
   const personalFields = personalFieldDefs.map((field) => blankField(field.label, field.wide)).join("");
 
   const showNextOfKin = fields.nextOfKin !== "hidden";
-  const showMeba = options.setup.forms.some((form) => form.id === "meba_daakye" && form.enabled);
   const kinFields = [
     blankField("Next of kin full name"),
     blankField("Next of kin phone"),
     blankField("Next of kin location"),
     blankField("Next of kin house number")
-  ].join("");
-  const mebaControllerFields = [
-    blankField("Controller full name"),
-    blankField("Relationship to the child"),
-    blankField("Controller phone"),
-    blankField("Controller Ghana Card"),
-    blankField("Controller location"),
-    blankField("Controller house number")
   ].join("");
 
   const officeFields = [
@@ -408,19 +398,6 @@ export function buildRegistrationFormDocumentHtml(options: RegistrationFormDocum
         <div class="reg-doc__sign-line">Date</div>
       </div>
     </section>
-
-    ${
-      showMeba
-        ? `<section class="reg-doc__section">
-      <h2>Meba Daakye controller (not the account owner)</h2>
-      <p class="reg-doc__note">
-        The child owns this account. The mother or relative is only the controller and must not treat
-        the balance as their own savings.
-      </p>
-      <div class="reg-doc__grid">${mebaControllerFields}</div>
-    </section>`
-        : ""
-    }
 
     ${
       showNextOfKin
@@ -674,6 +651,131 @@ export function buildSimplifiedKycRegistrationFormDocumentHtml(
       <div class="reg-doc__sign-block">
         <div class="reg-doc__sign-line">Field agent / staff signature</div>
         <div class="reg-doc__sign-line">Coordinator approval signature &amp; date</div>
+      </div>
+    </section>
+  </article>
+</body>
+</html>`;
+}
+
+export function buildMebaDaakyeRegistrationFormDocumentHtml(
+  options: RegistrationFormDocumentOptions
+): string {
+  const company = options.companyName?.trim() || APP_BRAND_NAME;
+  const fields = options.setup.fields;
+  const mebaForm = options.setup.forms.find((form) => form.id === "meba_daakye");
+  const logoUrl = isUsableLogoUrl(options.companyLogoUrl) ? options.companyLogoUrl.trim() : undefined;
+  const contactParts = [
+    options.companyAddress?.trim(),
+    options.companyPhone?.trim() ? `Tel: ${options.companyPhone.trim()}` : undefined
+  ].filter((part): part is string => Boolean(part));
+  const contactHtml =
+    contactParts.length > 0
+      ? `<p class="reg-doc__contact">${escapeHtml(contactParts.join("  •  "))}</p>`
+      : "";
+  const logoHtml = logoUrl
+    ? `<img class="reg-doc__logo" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(company)} logo" />`
+    : "";
+  const cadenceBoxes = (Object.values(MEBA_CONTRIBUTION_CADENCE_LABELS) as string[])
+    .map(
+      (label) => `<label class="reg-doc__account">
+      <span class="reg-doc__box" aria-hidden="true"></span>
+      <span>${escapeHtml(label)}</span>
+    </label>`
+    )
+    .join("");
+  const childFieldDefs: Array<{ label: string; wide?: boolean }> = [
+    { label: "Child full name" },
+    { label: "Date of birth (must be under 18)" },
+    { label: "Sex (M / F)" },
+    ...(fields.houseNumber !== "hidden" ? [{ label: "House number" }] : []),
+    { label: "Location / area" },
+    ...(fields.email !== "hidden" ? [{ label: "Email (optional)" }] : [])
+  ];
+  if (childFieldDefs.length % 2 === 1) {
+    const last = childFieldDefs[childFieldDefs.length - 1];
+    if (last) last.wide = true;
+  }
+  const childFields = childFieldDefs.map((field) => blankField(field.label, field.wide)).join("");
+  const planFields = [
+    blankField("Contribution amount (GHS)"),
+    blankField("Target amount (GHS, optional)"),
+    blankField("Maturity date (optional)"),
+    blankField(`Preset contribution on this form: GHS ${(mebaForm?.defaultDailyContributionGhs ?? 20).toFixed(2)}`)
+  ].join("");
+  const controllerFields = [
+    blankField("Controller full name"),
+    blankField("Relationship to the child (Mother / Father / Relative)"),
+    blankField("Controller phone (10 digits)"),
+    blankField("Controller Ghana Card (GHA-XXXXXXXXX-X)"),
+    blankField("Controller location"),
+    blankField("Controller house number")
+  ].join("");
+  const officeFields = [
+    blankField("Home branch"),
+    blankField("Assigned field agent"),
+    blankField("Account number"),
+    blankField("Registration date"),
+    blankField("Staff name"),
+    blankField("Approved by")
+  ].join("");
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Meba Daakye Registration Form</title>
+  <style>${DOCUMENT_STYLES}${SIMPLIFIED_KYC_EXTRA_STYLES}</style>
+</head>
+<body>
+  <article class="reg-doc reg-doc--kyc">
+    <header class="reg-doc__masthead">
+      <div class="reg-doc__masthead-left">
+        <div class="reg-doc__brand">
+          ${logoHtml}
+          <div class="reg-doc__brand-text">
+            <h1 class="reg-doc__company">${escapeHtml(company)}</h1>
+            ${contactHtml}
+            <p class="reg-doc__title">Meba Daakye Registration Form (Child Savings)</p>
+            <span class="reg-doc__kyc-pill">Child owns the account · Controller is not the owner</span>
+          </div>
+        </div>
+        <div class="reg-doc__account-bar" role="group" aria-label="Contribution cadence">
+          <span class="reg-doc__account-heading">Cadence:</span>
+          <div class="reg-doc__accounts">${cadenceBoxes}</div>
+        </div>
+      </div>
+      <div class="reg-doc__photo">
+        <div class="reg-doc__photo-inner">Child<br />Photo</div>
+      </div>
+    </header>
+
+    <section class="reg-doc__section">
+      <h2>1. Child (account owner)</h2>
+      <div class="reg-doc__grid">${childFields}</div>
+    </section>
+
+    <section class="reg-doc__section">
+      <h2>2. Savings plan</h2>
+      <div class="reg-doc__grid">${planFields}</div>
+    </section>
+
+    <section class="reg-doc__section reg-doc__introducer">
+      <h2>3. Controller (mother or relative — not the owner)</h2>
+      <p class="reg-doc__note">${escapeHtml(MEBA_CONTROLLER_NOTICE)}</p>
+      <div class="reg-doc__grid">${controllerFields}</div>
+      <div class="reg-doc__sign-block">
+        <div class="reg-doc__sign-line">Controller signature / thumbprint</div>
+        <div class="reg-doc__sign-line">Date</div>
+      </div>
+    </section>
+
+    <section class="reg-doc__section reg-doc__office">
+      <h2>4. Office use only</h2>
+      <div class="reg-doc__grid">${officeFields}</div>
+      <div class="reg-doc__sign-block">
+        <div class="reg-doc__sign-line">Staff signature</div>
+        <div class="reg-doc__sign-line">Approved by &amp; date</div>
       </div>
     </section>
   </article>

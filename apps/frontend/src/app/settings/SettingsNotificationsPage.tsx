@@ -3,8 +3,11 @@ import { useShallow } from "zustand/react/shallow";
 import {
   formatAccountAmount,
   hasTenantAddon,
+  hasTenantModule,
+  isHomeSusuOnlyTenant,
   MAX_SMS_MONTHLY_CHARGE_GHS,
-  type TenantAddon
+  type TenantAddon,
+  type TenantProductModule
 } from "@bms/shared";
 import { sendTenantTestSms, type MessageLogItem, type TenantSmsSettings } from "../api";
 import { useToast } from "../../components/Toast";
@@ -12,12 +15,17 @@ import { useSettingsWorkspaceStore } from "../stores/settingsWorkspaceStore";
 
 type Props = {
   subscribedAddons: TenantAddon[] | undefined;
+  subscribedModules?: TenantProductModule[];
 };
 
 const EVENT_LABELS: Record<string, string> = {
   deposit: "Deposit credited",
   withdrawal: "Withdrawal debited",
   daily_susu: "Daily susu",
+  home_susu_invite: "Home Susu invite",
+  home_susu_contribution: "Home Susu contribution",
+  home_susu_payout: "Home Susu payout",
+  home_susu_cycle: "Home Susu cycle",
   account_opened: "Account opened",
   owner_alert: "Owner security alert",
   test: "Test"
@@ -77,6 +85,7 @@ function formatWhen(iso: string): string {
 function withSmsChargeDefaults(settings: TenantSmsSettings): TenantSmsSettings {
   return {
     ...settings,
+    notifyHomeSusu: settings.notifyHomeSusu !== false,
     smsChargesEnabled: Boolean(settings.smsChargesEnabled),
     smsChargeAmountGhs: Math.min(
       MAX_SMS_MONTHLY_CHARGE_GHS,
@@ -85,9 +94,13 @@ function withSmsChargeDefaults(settings: TenantSmsSettings): TenantSmsSettings {
   };
 }
 
-export function SettingsNotificationsPage({ subscribedAddons }: Props) {
+export function SettingsNotificationsPage({ subscribedAddons, subscribedModules }: Props) {
   const hasSms = hasTenantAddon(subscribedAddons, "sms_notifications");
   const hasEmail = hasTenantAddon(subscribedAddons, "email_notifications");
+  const hasHomeSusu = hasTenantModule(subscribedModules, "home_susu");
+  const homeSusuOnly = isHomeSusuOnlyTenant(subscribedModules);
+  const showLedgerAlerts =
+    hasTenantModule(subscribedModules, "banking") || hasTenantModule(subscribedModules, "susu_management");
   const { showToast } = useToast();
   const [testing, setTesting] = useState(false);
   const [testPhone, setTestPhone] = useState("");
@@ -199,6 +212,7 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
         notifyDeposit: smsSettings.notifyDeposit,
         notifyWithdrawal: smsSettings.notifyWithdrawal,
         notifyDailySusu: smsSettings.notifyDailySusu,
+        notifyHomeSusu: smsSettings.notifyHomeSusu !== false,
         smsChargesEnabled: Boolean(smsSettings.smsChargesEnabled),
         smsChargeAmountGhs: Math.min(
           MAX_SMS_MONTHLY_CHARGE_GHS,
@@ -317,22 +331,26 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
   );
 
   return (
-    <div className="notifications-page">
+    <div className={`notifications-page${homeSusuOnly ? " notifications-page--simple" : ""}`}>
       <section className="notifications-hero">
         <div>
-          <p className="notifications-hero__eyebrow">Communications · Arkesel SMS &amp; Email</p>
-          <h2>Notification Settings</h2>
+          <p className="notifications-hero__eyebrow">{homeSusuOnly ? "Home Susu" : "Communications"}</p>
+          <h2>{homeSusuOnly ? "SMS & alerts" : "Notification Settings"}</h2>
           <p className="muted">
-            Configure customer alerts, monthly SMS billing, and monitor live carrier delivery status.
+            {homeSusuOnly
+              ? "Turn on SMS so members get invites, contribution reminders, and payout messages on their phone."
+              : "Configure customer alerts, monthly SMS billing, and monitor live carrier delivery status."}
           </p>
         </div>
         <div className="notifications-hero__badges">
           <span className={`status-pill status-pill--${hasSms ? "active" : "inactive"}`}>
             SMS: {hasSms ? (smsReady === false ? "Needs API key" : "Active") : "Not enabled"}
           </span>
-          <span className={`status-pill status-pill--${hasEmail ? "active" : "inactive"}`}>
-            Email: {hasEmail ? "Active" : "Not enabled"}
-          </span>
+          {homeSusuOnly ? null : (
+            <span className={`status-pill status-pill--${hasEmail ? "active" : "inactive"}`}>
+              Email: {hasEmail ? "Active" : "Not enabled"}
+            </span>
+          )}
         </div>
       </section>
 
@@ -340,8 +358,12 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
         <article className="card notifications-channel-card">
           <div className="notifications-channel-card__head">
             <div>
-              <h3>SMS Notifications (Arkesel)</h3>
-              <p className="muted">Automated customer SMS receipts and account alerts.</p>
+              <h3>{homeSusuOnly ? "SMS to members" : "SMS Notifications (Arkesel)"}</h3>
+              <p className="muted">
+                {homeSusuOnly
+                  ? "Messages go to the phone numbers on each Home Susu group."
+                  : "Automated customer SMS receipts and account alerts."}
+              </p>
             </div>
             <span className={`status-pill status-pill--${hasSms ? "active" : "inactive"}`}>
               {hasSms ? "Active add-on" : "Not on subscription"}
@@ -361,8 +383,13 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                 </div>
               ) : (
                 <p className="muted notifications-channel-card__desc">
-                  Customers receive SMS when deposits, withdrawals, or daily susu collections are posted to their
-                  account.
+                  {homeSusuOnly
+                    ? "Members receive SMS when they are invited, a cycle starts, they pay, or they receive the pot."
+                    : `Customers receive SMS when deposits, withdrawals, or daily susu collections are posted to their account${
+                        hasHomeSusu
+                          ? ", and Home Susu members receive invite, cycle, contribution, and payout alerts"
+                          : ""
+                      }.`}
                 </p>
               )}
 
@@ -374,44 +401,67 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                     onChange={(e) => updateSettings({ enabled: e.target.checked })}
                   />
                   <span>
-                    <strong>Enable customer SMS alerts</strong>
-                    <small className="muted">Master switch for all automated customer SMS messages</small>
+                    <strong>{homeSusuOnly ? "Send SMS to members" : "Enable customer SMS alerts"}</strong>
+                    <small className="muted">
+                      {homeSusuOnly
+                        ? "Master switch. You can still turn SMS off on a single group."
+                        : "Master switch for all automated customer SMS messages"}
+                    </small>
                   </span>
                 </label>
 
                 <div className="notifications-toggle-subgrid">
-                  <label className="checkbox-row notifications-toggle-row">
-                    <input
-                      type="checkbox"
-                      checked={smsSettings.notifyDeposit}
-                      disabled={!smsSettings.enabled}
-                      onChange={(e) => updateSettings({ notifyDeposit: e.target.checked })}
-                    />
-                    <span>Deposit credited</span>
-                  </label>
+                  {showLedgerAlerts ? (
+                    <>
+                      <label className="checkbox-row notifications-toggle-row">
+                        <input
+                          type="checkbox"
+                          checked={smsSettings.notifyDeposit}
+                          disabled={!smsSettings.enabled}
+                          onChange={(e) => updateSettings({ notifyDeposit: e.target.checked })}
+                        />
+                        <span>Deposit credited</span>
+                      </label>
 
-                  <label className="checkbox-row notifications-toggle-row">
-                    <input
-                      type="checkbox"
-                      checked={smsSettings.notifyWithdrawal}
-                      disabled={!smsSettings.enabled}
-                      onChange={(e) => updateSettings({ notifyWithdrawal: e.target.checked })}
-                    />
-                    <span>Withdrawal debited</span>
-                  </label>
+                      <label className="checkbox-row notifications-toggle-row">
+                        <input
+                          type="checkbox"
+                          checked={smsSettings.notifyWithdrawal}
+                          disabled={!smsSettings.enabled}
+                          onChange={(e) => updateSettings({ notifyWithdrawal: e.target.checked })}
+                        />
+                        <span>Withdrawal debited</span>
+                      </label>
 
-                  <label className="checkbox-row notifications-toggle-row">
-                    <input
-                      type="checkbox"
-                      checked={smsSettings.notifyDailySusu}
-                      disabled={!smsSettings.enabled}
-                      onChange={(e) => updateSettings({ notifyDailySusu: e.target.checked })}
-                    />
-                    <span>Daily susu collection posted</span>
-                  </label>
+                      <label className="checkbox-row notifications-toggle-row">
+                        <input
+                          type="checkbox"
+                          checked={smsSettings.notifyDailySusu}
+                          disabled={!smsSettings.enabled}
+                          onChange={(e) => updateSettings({ notifyDailySusu: e.target.checked })}
+                        />
+                        <span>Daily susu collection posted</span>
+                      </label>
+                    </>
+                  ) : null}
+                  {hasHomeSusu ? (
+                    <label className="checkbox-row notifications-toggle-row">
+                      <input
+                        type="checkbox"
+                        checked={smsSettings.notifyHomeSusu !== false}
+                        disabled={!smsSettings.enabled}
+                        onChange={(e) => updateSettings({ notifyHomeSusu: e.target.checked })}
+                      />
+                      <span>
+                        Home Susu alerts
+                        <small className="muted">Invites, cycle start, contributions, and payouts. Each group can still turn SMS off.</small>
+                      </span>
+                    </label>
+                  ) : null}
                 </div>
               </div>
 
+              {homeSusuOnly ? null : (
               <div className="settings-sms-charges">
                 <strong>Monthly SMS charges</strong>
                 <p className="muted">
@@ -459,9 +509,10 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                   </span>
                 </label>
               </div>
+              )}
 
               <label className="field">
-                <span>Sender ID</span>
+                <span>Name on the SMS (Sender ID)</span>
                 <input
                   type="text"
                   maxLength={11}
@@ -509,6 +560,7 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
           ) : null}
         </article>
 
+        {homeSusuOnly ? null : (
         <article className="card notifications-channel-card notifications-channel-card--compact">
           <div className="notifications-channel-card__head">
             <div>
@@ -525,16 +577,18 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
               : "Contact platform support to add email notifications to your subscription."}
           </p>
         </article>
+        )}
       </div>
 
       {hasSms || hasEmail ? (
         <section className="card message-log message-log--modern">
           <div className="message-log__head">
             <div className="message-log__title-group">
-              <h3>Message log</h3>
+              <h3>{homeSusuOnly ? "Sent messages" : "Message log"}</h3>
               <p className="muted">
-                Recent customer SMS and email. Delivery status is verified live against Arkesel v2 — messages rejected
-                by the carrier are marked Failed with the reason, while queued messages stay Submitted until confirmed.
+                {homeSusuOnly
+                  ? "What went out to members. Failed means the phone did not receive it — tap Resend."
+                  : "Recent customer SMS and email. Delivery status is verified live against Arkesel v2 — messages rejected by the carrier are marked Failed with the reason, while queued messages stay Submitted until confirmed."}
               </p>
             </div>
             <div className="message-log__actions">
@@ -610,6 +664,8 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
             </button>
           </div>
 
+          <details className="message-log__filters-details" open>
+            <summary>Search and filter</summary>
           <form
             className="message-log__toolbar"
             onSubmit={(e) => {
@@ -706,6 +762,7 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
               ) : null}
             </div>
           </form>
+          </details>
 
           {logLoading && logItems.length === 0 ? (
             <div className="message-log__empty">Loading message log…</div>
@@ -721,6 +778,40 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
             </div>
           ) : (
             <>
+              <ul className="message-log__cards">
+                {logItems.map((item) => {
+                  const canRetry =
+                    item.status === "failed" ||
+                    item.status === "pending" ||
+                    (item.channel === "email" && item.status === "logged");
+                  const isRetrying = bulkBusy || retryingMessageIds.includes(item.id);
+                  return (
+                    <li key={item.id} className="message-log__card">
+                      <div className="message-log__card-top">
+                        <span className={statusClass(item)}>{statusLabel(item)}</span>
+                        <time className="message-log__when">{formatWhen(item.createdAt)}</time>
+                      </div>
+                      <p className="message-log__card-event">{eventLabel(item.eventType)}</p>
+                      <p className="message-log__recipient">
+                        {item.customerName ? `${item.customerName} · ` : ""}
+                        {item.recipient}
+                      </p>
+                      <p className="message-log__preview">{item.preview || "—"}</p>
+                      {item.errorMessage ? <p className="message-log__error">{item.errorMessage}</p> : null}
+                      {canRetry ? (
+                        <button
+                          type="button"
+                          className="button secondary message-log__retry-btn"
+                          disabled={isRetrying}
+                          onClick={() => void handleRetryItem(item)}
+                        >
+                          {isRetrying ? "Sending…" : "Resend"}
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
               <div className="admin-table-scroll message-log__table-wrap">
                 <table className="admin-table message-log__table">
                   <thead>
@@ -743,20 +834,24 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                       const isRetrying = bulkBusy || retryingMessageIds.includes(item.id);
                       return (
                         <tr key={item.id}>
-                          <td className="message-log__when">{formatWhen(item.createdAt)}</td>
-                          <td>
+                          <td className="message-log__when" data-label="When">
+                            {formatWhen(item.createdAt)}
+                          </td>
+                          <td data-label="Channel">
                             <span
                               className={`message-log__channel-pill message-log__channel-pill--${item.channel}`}
                             >
                               {item.channel === "sms" ? "SMS" : "Email"}
                             </span>
                           </td>
-                          <td>{eventLabel(item.eventType)}</td>
-                          <td>
+                          <td data-label="Event">{eventLabel(item.eventType)}</td>
+                          <td data-label="Customer">
                             <strong>{item.customerName || "—"}</strong>
                           </td>
-                          <td className="message-log__recipient">{item.recipient}</td>
-                          <td>
+                          <td className="message-log__recipient" data-label="Sent to">
+                            {item.recipient}
+                          </td>
+                          <td data-label="Status">
                             <div className="message-log__status-row">
                               <span className={statusClass(item)}>{statusLabel(item)}</span>
                               {canRetry ? (
@@ -774,7 +869,9 @@ export function SettingsNotificationsPage({ subscribedAddons }: Props) {
                               <p className="message-log__error">{item.errorMessage}</p>
                             ) : null}
                           </td>
-                          <td className="message-log__preview">{item.preview || "—"}</td>
+                          <td className="message-log__preview" data-label="Message">
+                            {item.preview || "—"}
+                          </td>
                         </tr>
                       );
                     })}

@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { roleRequiresTransactionPin, tellerTypeLabel } from "@bms/shared";
+import {
+  homeSusuStaffRoleLabel,
+  isHomeSusuOnlyTenant,
+  roleRequiresTransactionPin,
+  tellerTypeLabel
+} from "@bms/shared";
+import { useAuth } from "../auth/AuthContext";
 import { useShallow } from "zustand/react/shallow";
-import type { AppRole, Branch, UserRecord } from "./api";
-import { deleteUser, exportUsersCsv, updateUser } from "./api";
+import type { AppRole, Branch, UserPasswordReference, UserRecord } from "./api";
+import { deleteUser, exportUsersCsv, getAuthSession, updateUser } from "./api";
 import { AdminDataTable, filterRowsBySearch } from "../components/AdminDataTable";
 import { RowActionsMenu } from "../components/RowActionsMenu";
+import { CredentialsSharePanel } from "../components/CredentialsSharePanel";
+import { Modal } from "../components/Modal";
 import { ResetPasswordModal } from "./ResetPasswordModal";
 import { ResetTransactionPinModal } from "./ResetTransactionPinModal";
 import { UserFormModal } from "./UserFormModal";
@@ -51,6 +59,8 @@ function branchLabel(branchId: string | undefined, branches: Branch[]): string {
 }
 
 export function UserManagementCard({ role }: Props) {
+  const { user } = useAuth();
+  const homeSusuOnly = isHomeSusuOnlyTenant(user?.subscribedModules);
   const canManage = role === "admin";
   const { showToast } = useToast();
   const { confirm, dialogProps } = useConfirmDialog();
@@ -83,6 +93,7 @@ export function UserManagementCard({ role }: Props) {
   const [passwordResetUser, setPasswordResetUser] = useState<UserRecord | null>(null);
   const [resetPinOpen, setResetPinOpen] = useState(false);
   const [pinResetUser, setPinResetUser] = useState<UserRecord | null>(null);
+  const [shareRef, setShareRef] = useState<UserPasswordReference | null>(null);
 
   useEffect(() => {
     hydrateRoster();
@@ -122,6 +133,19 @@ export function UserManagementCard({ role }: Props) {
     setModalMode("edit");
     setEditingUser(user);
     setModalOpen(true);
+  }
+
+  async function openShare(row: UserRecord) {
+    try {
+      const ref = await useHrDeskStore.getState().fetchUserPasswordReference(row.userId);
+      if (!ref?.password) {
+        showToast("No saved password to share. Reset the password first.", "error");
+        return;
+      }
+      setShareRef(ref);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not load login details", "error");
+    }
   }
 
   function openReset(user: UserRecord) {
@@ -187,8 +211,12 @@ export function UserManagementCard({ role }: Props) {
       <section className="card admin-mgmt-card admin-mgmt-card--users">
         <div className="admin-mgmt-head">
           <div>
-            <h2>User management</h2>
-            <p className="muted">Staff accounts with roles, scope, and login access.</p>
+            <h2>{homeSusuOnly ? "Admin & collectors" : "User management"}</h2>
+            <p className="muted">
+              {homeSusuOnly
+                ? "Only Admin and Collector logins. Members of a group do not get an account."
+                : "Staff accounts with roles, scope, and login access."}
+            </p>
           </div>
           {canManage ? (
             <div className="admin-mgmt-head-actions">
@@ -196,7 +224,7 @@ export function UserManagementCard({ role }: Props) {
                 Export CSV
               </button>
               <button type="button" className="button" onClick={openCreate}>
-                + Add user
+                {homeSusuOnly ? "+ Add collector or admin" : "+ Add user"}
               </button>
             </div>
           ) : null}
@@ -231,9 +259,11 @@ export function UserManagementCard({ role }: Props) {
               label: "Role",
               className: "admin-table-role",
               render: (row) => {
-                const base = row.role.replace(/_/g, " ");
+                const base = homeSusuOnly
+                  ? homeSusuStaffRoleLabel(row.role)
+                  : row.role.replace(/_/g, " ");
                 const label =
-                  row.role === "teller" && row.tellerType
+                  !homeSusuOnly && row.role === "teller" && row.tellerType
                     ? `${base} · ${tellerTypeLabel(row.tellerType)}`
                     : base;
                 return (
@@ -308,6 +338,7 @@ export function UserManagementCard({ role }: Props) {
                     ariaLabel={`Actions for ${row.fullName ?? row.email}`}
                     items={[
                       { label: "Edit", onClick: () => openEdit(row) },
+                      { label: "Share login details", onClick: () => void openShare(row) },
                       { label: "Reset password", onClick: () => openReset(row) },
                       ...(roleRequiresTransactionPin(row.role)
                         ? [{ label: "Reset transaction PIN", onClick: () => openResetPin(row) }]
@@ -335,6 +366,40 @@ export function UserManagementCard({ role }: Props) {
             onClose={() => setModalOpen(false)}
             onSaved={() => void refreshRoster()}
           />
+          <Modal
+            open={Boolean(shareRef)}
+            title="Share login details"
+            subtitle="Copy or share the saved password with this user."
+            onClose={() => setShareRef(null)}
+            footer={
+              <>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => document.getElementById("credentials-share-btn")?.click()}
+                >
+                  Share details
+                </button>
+                <button type="button" className="button" onClick={() => setShareRef(null)}>
+                  Done
+                </button>
+              </>
+            }
+          >
+            {shareRef ? (
+              <CredentialsSharePanel
+                title={`Login details for ${shareRef.fullName || shareRef.email}`}
+                shareTitle={`${getAuthSession()?.user?.tenantName?.trim() || "aabanker"} login details — ${shareRef.fullName || shareRef.email}`}
+                shareButtonLabel="Share with user"
+                defaultRevealed
+                fields={[
+                  { label: "Full name", value: shareRef.fullName || "—" },
+                  { label: "Email (login)", value: shareRef.email },
+                  { label: "Password", value: shareRef.password ?? "", secret: true }
+                ]}
+              />
+            ) : null}
+          </Modal>
           <ResetPasswordModal
             open={resetOpen}
             user={passwordResetUser}

@@ -116,7 +116,12 @@ export function CredentialsSharePanel({
         <button type="button" className="button secondary" onClick={() => copyText(buildShareText(), "All details")}>
           Copy all details
         </button>
-        <button type="button" className="button" onClick={handleShare}>
+        <button
+          type="button"
+          id="credentials-share-btn"
+          className="button"
+          onClick={() => void handleShare()}
+        >
           {shareButtonLabel}
         </button>
       </div>

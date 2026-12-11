@@ -4,6 +4,8 @@ import {
   hasAnyPermission,
   hasTenantModule,
   isBuiltinRole,
+  isHomeSusuCollectorWorkspace,
+  isHomeSusuOnlyTenant,
   HOME_SUSU_NAV_VISIBILITY,
   INVESTMENTS_NAV_VISIBILITY,
   LOANS_NAV_VISIBILITY,
@@ -408,6 +410,61 @@ function buildHomeSusuChildren(): NavChildDef[] {
   return HOME_SUSU_CHILDREN;
 }
 
+/** Compact workspace for Home Susu–only tenants (no Universal Ops or banking settings). */
+const HOME_SUSU_ONLY_CHILDREN: NavChildDef[] = [
+  {
+    to: "home-susu",
+    label: "Groups",
+    roleCheck: (r) => r === "admin",
+    anyPermissions: ["home_susu.read"]
+  },
+  {
+    to: "home-susu/collect",
+    label: "Collect",
+    roleCheck: STAFF_NAV_ROLE_CHECK,
+    anyPermissions: ["home_susu.read"]
+  },
+  {
+    to: "home-susu/members",
+    label: "Member",
+    roleCheck: STAFF_NAV_ROLE_CHECK,
+    anyPermissions: ["home_susu.read"]
+  },
+  {
+    to: "home-susu/alerts",
+    label: "Alert",
+    roleCheck: STAFF_NAV_ROLE_CHECK,
+    anyPermissions: ["home_susu.read"]
+  },
+  {
+    to: "settings/notifications",
+    label: "SMS settings",
+    roleCheck: (r) => r === "admin"
+  },
+  {
+    to: "settings/users",
+    label: "Users",
+    roleCheck: (r) => r === "admin",
+    anyPermissions: ["users.read"]
+  },
+  {
+    to: "settings/profile",
+    label: "Company",
+    roleCheck: (r) => r === "admin"
+  },
+  {
+    to: "settings/subscription",
+    label: "Subscription",
+    roleCheck: (r) => r === "admin"
+  },
+  {
+    to: "settings/branches",
+    label: "Branches",
+    roleCheck: (r) => r === "admin",
+    anyPermissions: ["branches.read"]
+  }
+];
+
 const TREASURY_CHILDREN: NavChildDef[] = TREASURY_NAV_VISIBILITY.map((row) => ({
   to: row.navPath,
   label: row.label,
@@ -422,7 +479,8 @@ function buildGroup(
   role: AppRole | string,
   permissions: Permission[] | undefined,
   modules: TenantProductModule[] | undefined,
-  requiredModule?: TenantProductModule
+  requiredModule?: TenantProductModule,
+  options?: { flatChildren?: boolean }
 ): DashboardNavGroup | null {
   if (requiredModule && !hasTenantModule(modules, requiredModule)) {
     return null;
@@ -435,6 +493,7 @@ function buildGroup(
     kind: "group",
     id,
     label,
+    flatChildren: options?.flatChildren,
     children: filtered.map((child) => ({ kind: "link" as const, ...child }))
   };
 }
@@ -451,6 +510,23 @@ export function buildTenantNav(
   permissions?: Permission[],
   susuNavVisibility?: SusuNavVisibilityRow[]
 ): DashboardNavItem[] {
+  if (
+    isHomeSusuOnlyTenant(subscribedModules) ||
+    (role === "field_agent" && isHomeSusuCollectorWorkspace(subscribedModules))
+  ) {
+    const home = buildGroup(
+      "home_susu",
+      MODULE_LABELS.home_susu,
+      HOME_SUSU_ONLY_CHILDREN,
+      role,
+      permissions,
+      subscribedModules,
+      "home_susu",
+      { flatChildren: true }
+    );
+    return home ? [home] : [];
+  }
+
   const items: DashboardNavItem[] = [{ kind: "link", to: "dashboard", label: "Dashboard" }];
 
   if (hasAnyProduct(subscribedModules)) {

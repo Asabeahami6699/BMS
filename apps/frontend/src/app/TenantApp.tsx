@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import {
   hasAnyPermission,
   hasTenantModule,
+  homeSusuStaffRoleLabel,
+  isHomeSusuOnlyTenant,
+  usesHomeSusuCollectorApp,
   parseTenantSubdomain,
   tenantHasSusuAndLoans
 } from "@bms/shared";
@@ -135,6 +138,9 @@ import { CustomerOnboardingPage } from "./CustomerOnboardingPage";
 import { SusuClosingBalancesPage } from "./SusuClosingBalancesPage";
 import { HomeSusuGroupsPage } from "./homeSusu/HomeSusuGroupsPage";
 import { HomeSusuGroupPage } from "./homeSusu/HomeSusuGroupPage";
+import { HomeSusuMembersPage } from "./homeSusu/HomeSusuMembersPage";
+import { HomeSusuCollectPage } from "./homeSusu/HomeSusuCollectPage";
+import { HomeSusuAlertsPage } from "./homeSusu/HomeSusuAlertsPage";
 
 export function TenantApp() {
   const { user, logout, refreshMe } = useAuth();
@@ -168,7 +174,7 @@ export function TenantApp() {
   useBranchContextSync(showBranchSelector);
 
   useEffect(() => {
-    if (!user?.userId || role === "field_agent") {
+    if (!user?.userId || (role === "field_agent" && !usesHomeSusuCollectorApp(role, user.subscribedModules))) {
       return;
     }
     if (user.scopeType === "branch" && user.branchId) {
@@ -176,8 +182,8 @@ export function TenantApp() {
       setRuntimeBranchId(user.branchId, { silent: true });
       return;
     }
-    const stored = getRuntimeBranchId();
-    setSelectedBranch(stored || ALL_BRANCHES_SCOPE);
+    setSelectedBranch(ALL_BRANCHES_SCOPE);
+    setRuntimeBranchId(ALL_BRANCHES_SCOPE, { silent: true });
   }, [user?.userId, user?.branchId, user?.scopeType, role]);
 
   const modules = user?.subscribedModules;
@@ -196,7 +202,10 @@ export function TenantApp() {
     [role, modules, addons, reportsAnalytics, permissions, user?.susuNavVisibility]
   );
 
-  const canSearchCustomers = Boolean(permissions?.includes("customers.read"));
+  const homeSusuOnly = isHomeSusuOnlyTenant(modules);
+  const homeSusuCollector = usesHomeSusuCollectorApp(role, modules);
+  const homeSusuShell = homeSusuOnly || homeSusuCollector;
+  const canSearchCustomers = Boolean(permissions?.includes("customers.read")) && !homeSusuOnly;
   const canSearchUsers = Boolean(permissions?.includes("users.read"));
   const notificationsEnabled = Boolean(
     permissions?.includes("workspace.notifications") || permissions?.includes("customers.read")
@@ -282,7 +291,7 @@ export function TenantApp() {
     });
   }, [user?.tenantId, activeSubdomain, companyName, companyBrand?.logoUrl, companyBrand?.brandColor]);
 
-  if (role === "field_agent") {
+  if (role === "field_agent" && !homeSusuShell) {
     return (
       <Routes>
         <Route path="/agent/*" element={<FieldAgentApp />} />
@@ -293,13 +302,20 @@ export function TenantApp() {
 
   return (
     <DashboardShell
-      workspaceSubtitle="Department operations for your cooperative."
+      workspaceSubtitle={
+        homeSusuShell
+          ? homeSusuCollector
+            ? "Collect from members and send the round to admin."
+            : "Rotating groups, branches, and SMS for your members."
+          : "Department operations for your cooperative."
+      }
+      layoutVariant={homeSusuShell ? "home-susu" : "default"}
       navItems={navItems}
       companyName={companyName}
       companyLogoUrl={companyBrand?.logoUrl}
       brandColor={companyBrand?.brandColor}
       userName={displayName}
-      userRole={role.replace(/_/g, " ")}
+      userRole={homeSusuShell ? homeSusuStaffRoleLabel(role) : role.replace(/_/g, " ")}
       canSearchCustomers={canSearchCustomers}
       canSearchUsers={canSearchUsers}
       notificationsEnabled={notificationsEnabled}
@@ -319,18 +335,36 @@ export function TenantApp() {
       }
     >
       <Routes>
-        <Route path="/" element={<Navigate to="dashboard" replace />} />
+        <Route
+          path="/"
+          element={
+            <Navigate
+              to={
+                homeSusuShell
+                  ? homeSusuCollector
+                    ? "home-susu/collect"
+                    : "home-susu"
+                  : "dashboard"
+              }
+              replace
+            />
+          }
+        />
         <Route
           path="/dashboard"
           element={
-            <TenantDashboardPage
-              role={role}
-              modules={modules}
-              permissions={permissions}
-              me={user}
-              branches={branches}
-              displayName={displayName}
-            />
+            homeSusuShell ? (
+              <Navigate to={homeSusuCollector ? "/app/home-susu/collect" : "/app/home-susu"} replace />
+            ) : (
+              <TenantDashboardPage
+                role={role}
+                modules={modules}
+                permissions={permissions}
+                me={user}
+                branches={branches}
+                displayName={displayName}
+              />
+            )
           }
         />
         <Route path="/overview" element={<Navigate to="/app/dashboard" replace />} />
@@ -904,22 +938,48 @@ export function TenantApp() {
           element={<TenantLoansRoute route="loans/apply/group" modules={modules} permissions={permissions}><LoanGroupApplyWizard role={role} /></TenantLoansRoute>}
         />
         <Route path="/loans/apply" element={<TenantLoansRoute route="loans/apply" modules={modules} permissions={permissions}><LoanApplyWizard role={role} /></TenantLoansRoute>} />
-        <Route
-          path="/home-susu"
-          element={
-            <TenantHomeSusuRoute route="home-susu" modules={modules} permissions={permissions}>
-              <HomeSusuGroupsPage />
-            </TenantHomeSusuRoute>
-          }
-        />
-        <Route
-          path="/home-susu/:groupId"
-          element={
-            <TenantHomeSusuRoute route="home-susu/group" modules={modules} permissions={permissions}>
-              <HomeSusuGroupPage />
-            </TenantHomeSusuRoute>
-          }
-        />
+        <Route path="home-susu" element={<Outlet />}>
+          <Route
+            index
+            element={
+              <TenantHomeSusuRoute route="home-susu" modules={modules} permissions={permissions}>
+                <HomeSusuGroupsPage />
+              </TenantHomeSusuRoute>
+            }
+          />
+          <Route
+            path="members"
+            element={
+              <TenantHomeSusuRoute route="home-susu/members" modules={modules} permissions={permissions}>
+                <HomeSusuMembersPage />
+              </TenantHomeSusuRoute>
+            }
+          />
+          <Route
+            path="collect"
+            element={
+              <TenantHomeSusuRoute route="home-susu/collect" modules={modules} permissions={permissions}>
+                <HomeSusuCollectPage />
+              </TenantHomeSusuRoute>
+            }
+          />
+          <Route
+            path="alerts"
+            element={
+              <TenantHomeSusuRoute route="home-susu/alerts" modules={modules} permissions={permissions}>
+                <HomeSusuAlertsPage />
+              </TenantHomeSusuRoute>
+            }
+          />
+          <Route
+            path=":groupId"
+            element={
+              <TenantHomeSusuRoute route="home-susu/group" modules={modules} permissions={permissions}>
+                <HomeSusuGroupPage />
+              </TenantHomeSusuRoute>
+            }
+          />
+        </Route>
         <Route
           path="/loans/form"
           element={
@@ -1073,7 +1133,7 @@ export function TenantApp() {
           path="/settings/notifications"
           element={
             <TenantSettingsRoute route="settings/notifications" role={role} permissions={permissions}>
-              <SettingsNotificationsPage subscribedAddons={addons} />
+              <SettingsNotificationsPage subscribedAddons={addons} subscribedModules={modules} />
             </TenantSettingsRoute>
           }
         />

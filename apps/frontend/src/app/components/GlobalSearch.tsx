@@ -1,37 +1,50 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import type { Customer, UserRecord } from "../api";
+import type { UserRecord } from "../api";
 import { searchCustomers } from "../api";
 import { useUsersStore } from "../stores/usersStore";
 
 type Props = {
   canSearchCustomers: boolean;
   canSearchUsers: boolean;
+  /** Compact icon until tapped; the field only shows when active. */
+  iconMode?: boolean;
 };
 
 type SearchHit =
   | { kind: "customer"; id: string; title: string; subtitle: string }
   | { kind: "user"; id: string; title: string; subtitle: string };
 
-export function GlobalSearch({ canSearchCustomers, canSearchUsers }: Props) {
+export function GlobalSearch({ canSearchCustomers, canSearchUsers, iconMode = false }: Props) {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(!iconMode);
   const [error, setError] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const usersCacheRef = useRef<UserRecord[] | null>(null);
 
   useEffect(() => {
     function onDocClick(e: MouseEvent) {
       if (!wrapRef.current?.contains(e.target as Node)) {
         setOpen(false);
+        if (iconMode && !query.trim()) {
+          setExpanded(false);
+        }
       }
     }
     document.addEventListener("mousedown", onDocClick);
     return () => document.removeEventListener("mousedown", onDocClick);
-  }, []);
+  }, [iconMode, query]);
+
+  useEffect(() => {
+    if (iconMode && expanded) {
+      inputRef.current?.focus();
+    }
+  }, [iconMode, expanded]);
 
   useEffect(() => {
     const q = query.trim();
@@ -126,48 +139,95 @@ export function GlobalSearch({ canSearchCustomers, canSearchUsers }: Props) {
     }
     if (e.key === "Escape") {
       setOpen(false);
+      if (iconMode) {
+        setExpanded(false);
+        setQuery("");
+      }
     }
   }
 
   const disabled = !canSearchCustomers && !canSearchUsers;
 
+  if (disabled) {
+    return null;
+  }
+
+  const searchPlaceholder =
+    canSearchCustomers && canSearchUsers
+      ? "Search customers, users…"
+      : canSearchCustomers
+        ? "Search customers by name, phone, account…"
+        : "Search users…";
+
+  const resultsOpen = open && (query.trim().length >= 2 || Boolean(error));
+
   return (
-    <div className="dash-search-wrap global-search" ref={wrapRef}>
-      <span className="dash-search-icon" aria-hidden>
-        ⌕
-      </span>
-      <input
-        className="dash-search"
-        type="search"
-        value={query}
-        disabled={disabled}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          if (e.target.value.trim().length >= 2) {
-            setOpen(true);
-          }
-        }}
-        onFocus={() => {
-          if (query.trim().length >= 2) {
-            setOpen(true);
-          }
-        }}
-        onKeyDown={onKeyDown}
-        placeholder={
-          disabled
-            ? "Search not available for your role"
-            : canSearchCustomers && canSearchUsers
-              ? "Search customers, users…"
-              : canSearchCustomers
-                ? "Search customers by name, phone, account…"
-                : "Search users…"
-        }
-        aria-label="Search workspace"
-        aria-expanded={open}
-        aria-controls="global-search-results"
-        autoComplete="off"
-      />
-      {open && (query.trim().length >= 2 || error) ? (
+    <div
+      className={`dash-search-wrap global-search${iconMode ? " global-search--icon" : ""}${
+        iconMode && expanded ? " is-expanded" : ""
+      }`}
+      ref={wrapRef}
+    >
+      {iconMode && !expanded ? (
+        <button
+          type="button"
+          className="dash-icon-btn global-search__trigger"
+          aria-label="Search"
+          onClick={() => setExpanded(true)}
+        >
+          <span aria-hidden>⌕</span>
+        </button>
+      ) : null}
+
+      {iconMode && expanded ? (
+        <button
+          type="button"
+          className="dash-icon-btn global-search__close"
+          aria-label="Close search"
+          onClick={() => {
+            setExpanded(false);
+            setOpen(false);
+            setQuery("");
+            setHits([]);
+          }}
+        >
+          <span aria-hidden>×</span>
+        </button>
+      ) : null}
+
+      {!iconMode ? (
+        <span className="dash-search-icon" aria-hidden>
+          ⌕
+        </span>
+      ) : null}
+
+      {!iconMode || expanded ? (
+        <input
+          ref={inputRef}
+          className="dash-search"
+          type="search"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (e.target.value.trim().length >= 2) {
+              setOpen(true);
+            }
+          }}
+          onFocus={() => {
+            if (query.trim().length >= 2) {
+              setOpen(true);
+            }
+          }}
+          onKeyDown={onKeyDown}
+          placeholder={searchPlaceholder}
+          aria-label="Search workspace"
+          aria-expanded={open}
+          aria-controls="global-search-results"
+          autoComplete="off"
+        />
+      ) : null}
+
+      {resultsOpen ? (
         <div id="global-search-results" className="global-search__panel" role="listbox">
           {loading ? <p className="global-search__meta muted">Searching…</p> : null}
           {error ? <p className="global-search__meta global-search__error">{error}</p> : null}

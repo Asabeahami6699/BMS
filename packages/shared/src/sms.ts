@@ -24,6 +24,7 @@ export const tenantSmsSettingsSchema = z.object({
   notifyDeposit: z.boolean(),
   notifyWithdrawal: z.boolean(),
   notifyDailySusu: z.boolean(),
+  notifyHomeSusu: z.boolean().default(true),
   /** Debit active customers this amount once per calendar month. */
   smsChargesEnabled: z.boolean().default(false),
   smsChargeAmountGhs: z
@@ -44,6 +45,7 @@ export const updateTenantSmsSettingsSchema = z
     notifyDeposit: z.boolean().optional(),
     notifyWithdrawal: z.boolean().optional(),
     notifyDailySusu: z.boolean().optional(),
+    notifyHomeSusu: z.boolean().optional(),
     smsChargesEnabled: z.boolean().optional(),
     smsChargeAmountGhs: z
       .number()
@@ -84,6 +86,7 @@ export function defaultTenantSmsSettings(tenantId: string): TenantSmsSettings {
     notifyDeposit: true,
     notifyWithdrawal: true,
     notifyDailySusu: true,
+    notifyHomeSusu: true,
     smsChargesEnabled: false,
     smsChargeAmountGhs: 0
   };

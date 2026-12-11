@@ -2,8 +2,12 @@ import { Router, type Request } from "express";
 import {
   addHomeSusuMemberSchema,
   createHomeSusuGroupSchema,
+  proposeHomeSusuMemberSchema,
   recordHomeSusuContributionSchema,
   recordHomeSusuPayoutSchema,
+  returnHomeSusuCollectionSchema,
+  reviewHomeSusuMemberProposalSchema,
+  submitHomeSusuCollectionSchema,
   updateHomeSusuGroupSchema
 } from "@bms/shared";
 import { requireIdempotencyKey } from "../middleware/idempotency.js";
@@ -12,13 +16,22 @@ import { resolveRequestBranchFilter } from "../middleware/branchScope.js";
 import {
   addHomeSusuMember,
   createHomeSusuGroup,
+  getHomeSusuCollectBook,
   getHomeSusuGroupDetail,
+  listHomeSusuCollections,
   listHomeSusuGroups,
+  listHomeSusuMemberProposals,
+  listHomeSusuMembers,
+  postHomeSusuCollection,
+  proposeHomeSusuMember,
   recordHomeSusuContribution,
   recordHomeSusuPayout,
   removeHomeSusuMember,
   resendHomeSusuInvite,
+  returnHomeSusuCollection,
+  reviewHomeSusuMemberProposal,
   startHomeSusuCycle,
+  submitHomeSusuCollection,
   updateHomeSusuGroup
 } from "../services/homeSusuService.js";
 
@@ -44,6 +57,120 @@ homeSusuRouter.get("/groups", requirePermission("home_susu.read"), async (req, r
   }
 });
 
+async function sendHomeSusuMembers(req: Request, res: import("express").Response) {
+  try {
+    res.json(await listHomeSusuMembers(actorFromReq(req), resolveRequestBranchFilter(req)));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "Failed to list members" });
+  }
+}
+
+homeSusuRouter.get("/members", requirePermission("home_susu.read"), sendHomeSusuMembers);
+homeSusuRouter.get("/groups/members", requirePermission("home_susu.read"), sendHomeSusuMembers);
+
+homeSusuRouter.get("/member-proposals", requirePermission("home_susu.read"), async (req, res) => {
+  try {
+    res.json(await listHomeSusuMemberProposals(actorFromReq(req)));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "Failed to list registrations" });
+  }
+});
+
+homeSusuRouter.post("/member-proposals", requirePermission("home_susu.members.propose"), async (req, res) => {
+  const parsed = proposeHomeSusuMemberSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Enter name, phone, and group", details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    res.status(201).json(await proposeHomeSusuMember(actorFromReq(req), parsed.data));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : "Failed to submit member" });
+  }
+});
+
+homeSusuRouter.post(
+  "/member-proposals/:proposalId/review",
+  requirePermission("home_susu.members.manage"),
+  async (req, res) => {
+    const parsed = reviewHomeSusuMemberProposalSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: "Approve or reject this registration", details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      res.json(
+        await reviewHomeSusuMemberProposal(actorFromReq(req), String(req.params.proposalId), parsed.data)
+      );
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : "Failed to review registration" });
+    }
+  }
+);
+
+homeSusuRouter.get("/collect-book", requirePermission("home_susu.read"), async (req, res) => {
+  try {
+    res.json(await getHomeSusuCollectBook(actorFromReq(req)));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "Failed to load collect book" });
+  }
+});
+
+homeSusuRouter.get("/collections", requirePermission("home_susu.read"), async (req, res) => {
+  try {
+    res.json(await listHomeSusuCollections(actorFromReq(req)));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "Failed to list collections" });
+  }
+});
+
+homeSusuRouter.post(
+  "/collections",
+  requirePermission("home_susu.collect.submit"),
+  async (req, res) => {
+    const parsed = submitHomeSusuCollectionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Select at least one member", details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      res.status(201).json(await submitHomeSusuCollection(actorFromReq(req), parsed.data));
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : "Failed to send collection" });
+    }
+  }
+);
+
+homeSusuRouter.post(
+  "/collections/:batchId/post",
+  requirePermission("home_susu.collect"),
+  requireIdempotencyKey,
+  async (req, res) => {
+    try {
+      res.json(await postHomeSusuCollection(actorFromReq(req), String(req.params.batchId)));
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : "Failed to post collection" });
+    }
+  }
+);
+
+homeSusuRouter.post(
+  "/collections/:batchId/return",
+  requirePermission("home_susu.collect"),
+  async (req, res) => {
+    const parsed = returnHomeSusuCollectionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: "Enter a reason", details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      res.json(await returnHomeSusuCollection(actorFromReq(req), String(req.params.batchId), parsed.data));
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : "Failed to return collection" });
+    }
+  }
+);
+
 homeSusuRouter.get("/groups/:groupId", requirePermission("home_susu.read"), async (req, res) => {
   try {
     res.json(await getHomeSusuGroupDetail(actorFromReq(req), String(req.params.groupId)));
@@ -56,7 +183,14 @@ homeSusuRouter.get("/groups/:groupId", requirePermission("home_susu.read"), asyn
 homeSusuRouter.post("/groups", requirePermission("home_susu.groups.manage"), async (req, res) => {
   const parsed = createHomeSusuGroupSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: "Invalid group", details: parsed.error.flatten() });
+    const flat = parsed.error.flatten();
+    const fieldParts = Object.entries(flat.fieldErrors).flatMap(([field, messages]) =>
+      (messages ?? []).map((message) => `${field}: ${message}`)
+    );
+    res.status(400).json({
+      error: fieldParts[0] ?? "Invalid group",
+      details: flat
+    });
     return;
   }
   try {

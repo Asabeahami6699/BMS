@@ -1,4 +1,9 @@
 import type { Permission, Role } from "./auth.js";
+import {
+  isHomeSusuCollectorWorkspace,
+  isHomeSusuOnlyTenant,
+  type TenantProductModule
+} from "./modules.js";
 
 export const permissionsByRole: Record<Role, Permission[]> = {
   super_admin: [
@@ -64,7 +69,9 @@ export const permissionsByRole: Record<Role, Permission[]> = {
     "home_susu.read",
     "home_susu.groups.manage",
     "home_susu.members.manage",
+    "home_susu.members.propose",
     "home_susu.collect",
+    "home_susu.collect.submit",
     "home_susu.payout",
     "home_susu.payout.override",
     "home_susu.sms.send",
@@ -88,6 +95,7 @@ export const permissionsByRole: Record<Role, Permission[]> = {
     "home_susu.read",
     "home_susu.groups.manage",
     "home_susu.members.manage",
+    "home_susu.members.propose",
     "home_susu.collect",
     "home_susu.payout",
     "home_susu.payout.override",
@@ -106,11 +114,8 @@ export const permissionsByRole: Record<Role, Permission[]> = {
     "reports.read",
     "payroll.read",
     "home_susu.read",
-    "home_susu.groups.manage",
-    "home_susu.members.manage",
-    "home_susu.collect",
-    "home_susu.payout",
-    "home_susu.sms.send",
+    "home_susu.collect.submit",
+    "home_susu.members.propose",
     "workspace.notifications"
   ],
   auditor: [
@@ -199,6 +204,9 @@ export const FIELD_AGENT_LOCKED_PERMISSIONS = [
   "transactions.read",
   "ledger.read",
   "reports.read",
+  "home_susu.read",
+  "home_susu.collect.submit",
+  "home_susu.members.propose",
   "workspace.notifications"
 ] as const satisfies readonly Permission[];
 
@@ -292,6 +300,33 @@ export const TENANT_STAFF_ROLES = [
 ] as const satisfies readonly Role[];
 
 export type TenantStaffRole = (typeof TENANT_STAFF_ROLES)[number];
+
+/** Home Susu–only companies: company admin (leader) and collector. */
+export const HOME_SUSU_ONLY_STAFF_ROLES = ["admin", "field_agent"] as const satisfies readonly Role[];
+
+export function isHomeSusuCollectorRole(role: string | undefined): boolean {
+  return role === "field_agent";
+}
+
+export function usesHomeSusuCollectorApp(
+  role: string | undefined,
+  modules: TenantProductModule[] | undefined
+): boolean {
+  if (role !== "field_agent") {
+    return false;
+  }
+  return isHomeSusuCollectorWorkspace(modules) || isHomeSusuOnlyTenant(modules);
+}
+
+export function homeSusuStaffRoleLabel(role: string | undefined): string {
+  if (role === "admin") {
+    return "Admin";
+  }
+  if (role === "field_agent") {
+    return "Collector";
+  }
+  return (role ?? "").replace(/_/g, " ");
+}
 
 export function getPermissionsForRole(role: Role): Permission[] {
   return [...permissionsByRole[role]];

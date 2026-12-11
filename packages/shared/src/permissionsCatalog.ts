@@ -537,9 +537,23 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     requires: ["home_susu.read"]
   },
   {
+    id: "home_susu.members.propose",
+    label: "Submit Home Susu members",
+    description: "Collectors register a person and send them to admin to join a group.",
+    group: "home_susu",
+    requires: ["home_susu.read"]
+  },
+  {
     id: "home_susu.collect",
-    label: "Record Home Susu contributions",
-    description: "Mark a member as paid for the current cycle.",
+    label: "Post Home Susu collections",
+    description: "Review collector rounds and mark members paid, or record a payment as admin.",
+    group: "home_susu",
+    requires: ["home_susu.read"]
+  },
+  {
+    id: "home_susu.collect.submit",
+    label: "Submit Home Susu collections",
+    description: "Collectors tick members who paid and send the round to admin for review.",
     group: "home_susu",
     requires: ["home_susu.read"]
   },
@@ -941,6 +955,27 @@ export const HOME_SUSU_NAV_VISIBILITY: HomeSusuNavVisibilityRow[] = [
     navKey: "groups",
     label: "Groups",
     description: "Rotating Home Susu groups, contributions, and payouts.",
+    anyPermissions: ["home_susu.read"]
+  },
+  {
+    navPath: "home-susu/members",
+    navKey: "groups",
+    label: "Member",
+    description: "All Home Susu group members — add or remove.",
+    anyPermissions: ["home_susu.read"]
+  },
+  {
+    navPath: "home-susu/collect",
+    navKey: "groups",
+    label: "Collect",
+    description: "Collector rounds and admin review of submitted collections.",
+    anyPermissions: ["home_susu.read"]
+  },
+  {
+    navPath: "home-susu/alerts",
+    navKey: "groups",
+    label: "Alert",
+    description: "Home Susu SMS and inbox messages.",
     anyPermissions: ["home_susu.read"]
   }
 ];
