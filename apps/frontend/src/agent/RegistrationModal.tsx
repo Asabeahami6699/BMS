@@ -2,6 +2,7 @@ import type {
   AccountType,
   CustomerIdCardType,
   CustomerRegistrationInput,
+  MebaContributionCadence,
   RegistrationFormSetup
 } from "@bms/shared";
 import {
@@ -11,6 +12,10 @@ import {
   formatGhanaCardInput,
   formatGhs,
   formatIdCardTypeLabel,
+  MEBA_CONTRIBUTION_CADENCE_LABELS,
+  MEBA_CONTROLLER_NOTICE,
+  mebaControllerCardKey,
+  mebaControllerPhoneKey,
   registrationFormIssue,
   registrationPayloadForSetup,
   showDailyContributionForAccountType,
@@ -27,6 +32,7 @@ import {
   getRegistrationFormSetup,
   isRecentDuplicateCustomerError,
   listFieldAgents,
+  lookupMebaController,
   resubmitCustomerRegistration,
   submitCustomerRegistration
 } from "../app/api";
@@ -114,7 +120,18 @@ const EMPTY_FORM = {
   kinLocation: "",
   kinHouseNumber: "",
   dailyContributionAmount: "20",
-  initialDepositAmount: "20"
+  initialDepositAmount: "20",
+  mebaCadence: "daily" as MebaContributionCadence,
+  mebaTargetAmount: "",
+  mebaMaturityDate: "",
+  guardianName: "",
+  guardianPhone: "",
+  guardianRelationship: "Mother",
+  guardianGhanaCard: "",
+  guardianUseChildAddress: true,
+  guardianLocation: "",
+  guardianHouseNumber: "",
+  useControllerPhone: false
 };
 
 function parseDailyContribution(raw: string): number {
@@ -180,7 +197,30 @@ function formStateFromCustomer(customer: Customer): typeof EMPTY_FORM {
     initialDepositAmount:
       customer.initialDepositAmount != null && customer.initialDepositAmount > 0
         ? customer.initialDepositAmount.toFixed(2)
-        : "20"
+        : "20",
+    mebaCadence: (customer.mebaDaakye?.contributionCadence ?? "daily") as MebaContributionCadence,
+    mebaTargetAmount:
+      customer.mebaDaakye?.targetAmount != null && customer.mebaDaakye.targetAmount > 0
+        ? customer.mebaDaakye.targetAmount.toFixed(2)
+        : "",
+    mebaMaturityDate: customer.mebaDaakye?.maturityDate ?? "",
+    guardianName: customer.mebaDaakye?.guardian.fullName ?? customer.nextOfKin?.fullName ?? "",
+    guardianPhone: customer.mebaDaakye?.guardian.phone ?? customer.nextOfKin?.phone ?? "",
+    guardianRelationship: customer.mebaDaakye?.guardian.relationship ?? "Mother",
+    guardianGhanaCard: customer.mebaDaakye?.guardian.ghanaCardNumber ?? "",
+    guardianUseChildAddress: Boolean(
+      customer.mebaDaakye?.guardian.location &&
+        customer.mebaDaakye.guardian.location.trim().toLowerCase() === custLoc.trim().toLowerCase()
+    ),
+    guardianLocation: customer.mebaDaakye?.guardian.location ?? "",
+    guardianHouseNumber: customer.mebaDaakye?.guardian.houseNumber ?? "",
+    useControllerPhone: Boolean(
+      customer.accountType === "meba_daakye" &&
+        customer.mebaDaakye?.guardian.phone &&
+        mebaControllerPhoneKey(customer.phone) &&
+        mebaControllerPhoneKey(customer.phone) ===
+          mebaControllerPhoneKey(customer.mebaDaakye.guardian.phone)
+    )
   };
 }
 
@@ -245,6 +285,10 @@ function RegistrationPreview({
   const showIdPhoto = !isSimplifiedKyc && fields.idCardPhoto !== "hidden" && Boolean(idCardPhotoUrl);
   const showCustomerPhoto = (isSimplifiedKyc || fields.customerPhoto !== "hidden") && Boolean(photoUrl);
   const showPhotosSection = showIdPhoto || showCustomerPhoto;
+  const previewPhone =
+    form.accountType === "meba_daakye" && form.useControllerPhone
+      ? form.guardianPhone
+      : form.phone;
 
   return (
     <div className="agent-reg-preview">
@@ -262,7 +306,7 @@ function RegistrationPreview({
             <span className="agent-reg-preview__pill">{accountLabel}</span>
           </div>
           <div className="agent-reg-preview__hero-meta">
-            <span>{form.phone || "—"}</span>
+            <span>{previewPhone || "—"}</span>
             {customerAddress !== "—" ? (
               <>
                 <span className="agent-reg-preview__sep" aria-hidden="true">·</span>
@@ -314,7 +358,12 @@ function RegistrationPreview({
             </div>
             <div>
               <dt>Phone</dt>
-              <dd>{form.phone || "—"}</dd>
+              <dd>
+                {previewPhone || "—"}
+                {form.accountType === "meba_daakye" && form.useControllerPhone
+                  ? " (controller)"
+                  : ""}
+              </dd>
             </div>
             {fields.email !== "hidden" && form.email ? (
               <div>
@@ -350,8 +399,14 @@ function RegistrationPreview({
             </div>
             {showDailyContribution ? (
               <div>
-                <dt>Daily contribution</dt>
-                <dd>GHS {formatAccountAmount(dailyContribution)}</dd>
+                <dt>
+                  {form.accountType === "meba_daakye"
+                    ? `${MEBA_CONTRIBUTION_CADENCE_LABELS[form.mebaCadence]} contribution`
+                    : "Daily contribution"}
+                </dt>
+                <dd>
+                  {dailyContribution > 0 ? `GHS ${formatAccountAmount(dailyContribution)}` : "Flexible"}
+                </dd>
               </div>
             ) : null}
             {fields.idCardNumber !== "hidden" ? (
@@ -408,7 +463,30 @@ function RegistrationPreview({
           </dl>
         </section>
 
-        {fields.nextOfKin !== "hidden" ? (
+        {form.accountType === "meba_daakye" ? (
+          <section className="agent-reg-preview__card">
+            <h4 className="agent-reg-preview__card-title">Controller (not the owner)</h4>
+            <p className="muted">{MEBA_CONTROLLER_NOTICE}</p>
+            <dl className="agent-reg-preview__grid">
+              <div>
+                <dt>Name</dt>
+                <dd>{form.guardianName || "—"}</dd>
+              </div>
+              <div>
+                <dt>Relationship</dt>
+                <dd>{form.guardianRelationship || "—"}</dd>
+              </div>
+              <div>
+                <dt>Phone</dt>
+                <dd>{form.guardianPhone || "—"}</dd>
+              </div>
+              <div>
+                <dt>Ghana Card</dt>
+                <dd className="agent-reg-preview__mono">{form.guardianGhanaCard || "—"}</dd>
+              </div>
+            </dl>
+          </section>
+        ) : fields.nextOfKin !== "hidden" ? (
           <section className="agent-reg-preview__card">
             <h4 className="agent-reg-preview__card-title">Next of kin</h4>
             <dl className="agent-reg-preview__grid">
@@ -491,6 +569,7 @@ export function RegistrationModal({
   const [assignedFieldAgentId, setAssignedFieldAgentId] = useState("");
   const [agents, setAgents] = useState<FieldAgentOption[]>([]);
   const [recentDuplicates, setRecentDuplicates] = useState<RecentDuplicateCustomerMatch[]>([]);
+  const [controllerMatch, setControllerMatch] = useState<Customer | null>(null);
 
   const activeBranches = useMemo(
     () => branchesProp.filter((b) => b.status !== "inactive"),
@@ -508,6 +587,7 @@ export function RegistrationModal({
   }, [agents, homeBranchId]);
 
   const isSavings = form.accountType === "savings";
+  const isMeba = form.accountType === "meba_daakye";
   const showDailyContribution = showDailyContributionForAccountType(
     form.accountType,
     formSetup.fields.dailyContribution
@@ -562,6 +642,7 @@ export function RegistrationModal({
       setHomeBranchId("");
       setAssignedFieldAgentId("");
       setLoadingExisting(false);
+      setControllerMatch(null);
       return;
     }
     if (!editCustomer) {
@@ -649,6 +730,10 @@ export function RegistrationModal({
       ...prev,
       accountType: active.id,
       dailyContributionAmount: daily,
+      mebaCadence:
+        active.id === "meba_daakye"
+          ? (formSetup.mebaDaakye?.defaultCadence ?? prev.mebaCadence)
+          : prev.mebaCadence,
       initialDepositAmount:
         active.id === "savings"
           ? prev.initialDepositAmount && parseDailyContribution(prev.initialDepositAmount) >= formSetup.savingsOpeningFeeGhs
@@ -657,6 +742,47 @@ export function RegistrationModal({
           : prev.initialDepositAmount
     }));
   }, [open, form.accountType, formSetup]);
+
+  useEffect(() => {
+    if (!open || !isMeba) {
+      return;
+    }
+    const phone = form.guardianPhone.trim();
+    const card = form.guardianGhanaCard.trim();
+    if (!mebaControllerPhoneKey(phone) && !mebaControllerCardKey(card)) {
+      setControllerMatch(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void lookupMebaController({ phone, ghanaCardNumber: card })
+        .then((match) => {
+          if (cancelled) {
+            return;
+          }
+          setControllerMatch(match);
+          if (match) {
+            setForm((prev) => ({
+              ...prev,
+              guardianName: prev.guardianName.trim() || match.fullName,
+              guardianPhone: prev.guardianPhone.trim() || match.phone,
+              guardianGhanaCard: prev.guardianGhanaCard.trim() || match.idCardNumber || prev.guardianGhanaCard,
+              guardianLocation: prev.guardianLocation.trim() || match.location || prev.guardianLocation,
+              guardianHouseNumber: prev.guardianHouseNumber.trim() || match.houseNumber || prev.guardianHouseNumber
+            }));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setControllerMatch(null);
+          }
+        });
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, isMeba, form.guardianPhone, form.guardianGhanaCard]);
 
   useEffect(() => {
     if (!open) {
@@ -724,18 +850,47 @@ export function RegistrationModal({
         : undefined,
       dailyContributionAmount: showDailyContribution
         ? parseDailyContribution(form.dailyContributionAmount)
-        : 0
+        : 0,
+      mebaDaakye: isMeba
+        ? {
+            contributionCadence: form.mebaCadence,
+            targetAmount: form.mebaTargetAmount.trim()
+              ? parseDailyContribution(form.mebaTargetAmount)
+              : null,
+            maturityDate: form.mebaMaturityDate.trim() || null,
+            guardian: {
+              fullName: form.guardianName,
+              phone: form.guardianPhone,
+              relationship: form.guardianRelationship,
+              ghanaCardNumber: form.guardianGhanaCard,
+              location: form.guardianUseChildAddress ? form.location : form.guardianLocation,
+              houseNumber: form.guardianUseChildAddress
+                ? form.houseNumber || undefined
+                : form.guardianHouseNumber || undefined,
+              controllerCustomerId: controllerMatch?.id ?? null
+            }
+          }
+        : undefined
     };
   }
 
-  const phoneDigitsCount = form.phone.replace(/\D/g, "").length;
-  const phoneIssue = form.phone.trim() ? validateCustomerPhoneNumber(form.phone) : null;
+  const accountPhone =
+    isMeba && form.useControllerPhone ? form.guardianPhone.trim() : form.phone.trim();
+  const phoneDigitsCount = accountPhone.replace(/\D/g, "").length;
+  const phoneIssue = accountPhone ? validateCustomerPhoneNumber(accountPhone) : null;
 
   function reviewError(): string | null {
-    if (!form.fullName.trim() || !form.phone.trim() || !form.location.trim()) {
+    if (!form.fullName.trim() || !form.location.trim()) {
+      return "Fill in the customer's name and location.";
+    }
+    if (isMeba && form.useControllerPhone) {
+      if (!form.guardianPhone.trim()) {
+        return "Enter the controller's phone number, or uncheck use controller phone and enter the child's number.";
+      }
+    } else if (!form.phone.trim()) {
       return "Fill in the customer's name, phone, and location.";
     }
-    const phoneErr = validateCustomerPhoneNumber(form.phone);
+    const phoneErr = validateCustomerPhoneNumber(accountPhone);
     if (phoneErr) {
       return phoneErr;
     }
@@ -808,7 +963,7 @@ export function RegistrationModal({
       const payload: CustomerRegistrationInput = {
         fullName: form.fullName,
         email: cleaned.email,
-        phone: form.phone,
+        phone: accountPhone,
         location: form.location,
         houseNumber: cleaned.houseNumber,
         dateOfBirth: cleaned.dateOfBirth,
@@ -844,6 +999,7 @@ export function RegistrationModal({
             }
           : undefined,
         dailyContributionAmount: cleaned.dailyContributionAmount ?? 0,
+        mebaDaakye: isMeba ? cleaned.mebaDaakye : undefined,
         ...(allowDuplicateConfirm ? { allowDuplicateConfirm: true } : {}),
         ...(isOffice
           ? { homeBranchId, assignedFieldAgentId }
@@ -960,13 +1116,14 @@ export function RegistrationModal({
             ) : null}
           </div>
         ) : null}
-        {isOffice ? (
-          <section className="agent-form__section">
-            <h3 className="agent-form__section-title">Branch &amp; servicing</h3>
-            {activeBranches.length === 0 ? (
-              <p className="muted agent-form__section-note">No active branches. Add one under Settings → Branches.</p>
-            ) : null}
-            <div className="agent-form__grid">
+        <section className="agent-form__section">
+          <h3 className="agent-form__section-title">Branch &amp; servicing</h3>
+          {isOffice && activeBranches.length === 0 ? (
+            <p className="muted agent-form__section-note">No active branches. Add one under Settings → Branches.</p>
+          ) : null}
+          <div className="agent-form__grid">
+            {isOffice ? (
+              <>
               <label className="field">
                 <span>
                   Home branch
@@ -1006,16 +1163,37 @@ export function RegistrationModal({
                   <FieldHint>No active field agents for this branch.</FieldHint>
                 ) : null}
               </label>
-            </div>
-          </section>
-        ) : null}
+              </>
+            ) : null}
+            <label className="field agent-form__span-2">
+              <span>
+                Account type
+                <Req />
+              </span>
+              <select
+                value={form.accountType}
+                onChange={(e) => updateField("accountType", e.target.value as AccountType)}
+                aria-describedby="account-type-hint"
+              >
+                {(offeredForms.length > 0 ? offeredForms : formSetup.forms).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+              {accountHint ? (
+                <FieldHint id="account-type-hint">{accountHint}</FieldHint>
+              ) : null}
+            </label>
+          </div>
+        </section>
 
         <section className="agent-form__section">
           <h3 className="agent-form__section-title">Personal details</h3>
           <div className="agent-form__grid">
             <label className="field agent-form__span-2">
               <span>
-                Full name
+                {isMeba ? "Child's full name" : "Full name"}
                 <Req />
               </span>
               <input
@@ -1046,31 +1224,44 @@ export function RegistrationModal({
 
             <label className="field">
               <span>
-                Phone
-                <Req />
+                {isMeba ? "Child's phone" : "Phone"}
+                {isMeba && form.useControllerPhone ? " (optional)" : <Req />}
               </span>
               <input
                 type="tel"
                 inputMode="tel"
-                value={form.phone}
+                value={isMeba && form.useControllerPhone ? form.guardianPhone : form.phone}
                 onChange={(e) => updateField("phone", e.target.value)}
                 placeholder="e.g. 024 123 4567"
                 autoComplete="tel"
+                disabled={isMeba && form.useControllerPhone}
                 aria-invalid={Boolean(phoneIssue)}
                 className={phoneIssue ? "field-input--invalid" : undefined}
-                required
+                required={!(isMeba && form.useControllerPhone)}
               />
+              {isMeba ? (
+                <label className="checkbox-row" style={{ marginTop: "0.35rem" }}>
+                  <input
+                    type="checkbox"
+                    checked={form.useControllerPhone}
+                    onChange={(e) => updateField("useControllerPhone", e.target.checked)}
+                  />
+                  <span>Use the controller&apos;s phone — child has no phone</span>
+                </label>
+              ) : null}
               {phoneIssue ? (
                 <small className="field-phone-hint field-phone-hint--error" role="alert">
                   {phoneIssue}
                 </small>
-              ) : form.phone.trim() ? (
+              ) : accountPhone ? (
                 <small className="field-phone-hint field-phone-hint--ok">
-                  ✓ {phoneDigitsCount} digits — ready for SMS alerts
+                  ✓ {phoneDigitsCount} digits — SMS alerts go to this number
                 </small>
               ) : (
                 <small className="field-phone-hint muted">
-                  Enter a 10-digit mobile number (e.g. 0241234567) for SMS notifications.
+                  {isMeba
+                    ? "Enter the child's number, or tick the box to use the mother/relative's phone."
+                    : "Enter a 10-digit mobile number (e.g. 0241234567) for SMS notifications."}
                 </small>
               )}
             </label>
@@ -1078,15 +1269,15 @@ export function RegistrationModal({
             {formSetup.fields.dateOfBirth !== "hidden" ? (
               <label className="field">
                 <span>
-                  Date of birth
-                  {formSetup.fields.dateOfBirth === "required" ? <Req /> : " (optional)"}
+                  {isMeba ? "Child's date of birth" : "Date of birth"}
+                  {isMeba || formSetup.fields.dateOfBirth === "required" ? <Req /> : " (optional)"}
                 </span>
                 <input
                   type="date"
                   value={form.dateOfBirth}
                   onChange={(e) => updateField("dateOfBirth", e.target.value)}
                   max={new Date().toISOString().slice(0, 10)}
-                  required={formSetup.fields.dateOfBirth === "required"}
+                  required={isMeba || formSetup.fields.dateOfBirth === "required"}
                 />
               </label>
             ) : null}
@@ -1101,7 +1292,7 @@ export function RegistrationModal({
                   value={form.occupation}
                   onChange={(e) => updateField("occupation", e.target.value)}
                   placeholder="e.g. Trader, Teacher"
-                  required={formSetup.fields.occupation === "required"}
+                  required={!isMeba && formSetup.fields.occupation === "required"}
                 />
               </label>
             ) : null}
@@ -1133,27 +1324,6 @@ export function RegistrationModal({
               />
             </label>
             ) : null}
-
-            <label className="field agent-form__span-2">
-              <span>
-                Account type
-                <Req />
-              </span>
-              <select
-                value={form.accountType}
-                onChange={(e) => updateField("accountType", e.target.value as AccountType)}
-                aria-describedby="account-type-hint"
-              >
-                {(offeredForms.length > 0 ? offeredForms : formSetup.forms).map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-              {accountHint ? (
-                <FieldHint id="account-type-hint">{accountHint}</FieldHint>
-              ) : null}
-            </label>
           </div>
         </section>
 
@@ -1498,7 +1668,109 @@ export function RegistrationModal({
         </section>
         ) : null}
 
-        {formSetup.fields.nextOfKin !== "hidden" ? (
+        {isMeba ? (
+        <fieldset className="agent-fieldset agent-form__section">
+          <legend>
+            Controller (mother or relative)
+            <Req />
+          </legend>
+          <p className="muted">{MEBA_CONTROLLER_NOTICE}</p>
+          {controllerMatch ? (
+            <p className="field-phone-hint field-phone-hint--ok" role="status">
+              Linked to existing account {controllerMatch.fullName}
+              {controllerMatch.accountNumber ? ` · ${controllerMatch.accountNumber}` : ""}
+            </p>
+          ) : (
+            <p className="muted">
+              Enter the controller&apos;s phone or Ghana Card. If they already bank here, their
+              account is linked automatically. They remain a controller only — this balance belongs
+              to the child.
+            </p>
+          )}
+          <div className="agent-form__grid">
+            <label className="field">
+              <span>
+                Controller full name
+                <Req />
+              </span>
+              <input
+                value={form.guardianName}
+                onChange={(e) => updateField("guardianName", e.target.value)}
+                placeholder="e.g. Ama Mensah"
+                required
+              />
+            </label>
+            <label className="field">
+              <span>
+                Relationship to the child
+                <Req />
+              </span>
+              <input
+                value={form.guardianRelationship}
+                onChange={(e) => updateField("guardianRelationship", e.target.value)}
+                placeholder="Mother, father, aunt…"
+                required
+              />
+            </label>
+            <label className="field">
+              <span>
+                Controller phone
+                <Req />
+              </span>
+              <input
+                type="tel"
+                inputMode="tel"
+                value={form.guardianPhone}
+                onChange={(e) => updateField("guardianPhone", e.target.value)}
+                placeholder="e.g. 024 123 4567"
+                required
+              />
+            </label>
+            <label className="field">
+              <span>
+                Controller Ghana Card
+                <Req />
+              </span>
+              <input
+                value={form.guardianGhanaCard}
+                onChange={(e) =>
+                  updateField("guardianGhanaCard", formatGhanaCardInput(e.target.value))
+                }
+                placeholder="GHA-XXXXXXXXX-X"
+                required
+              />
+            </label>
+            <label className="checkbox-row agent-form__span-2">
+              <input
+                type="checkbox"
+                checked={form.guardianUseChildAddress}
+                onChange={(e) => updateField("guardianUseChildAddress", e.target.checked)}
+              />
+              <span>Controller lives at the same address as the child</span>
+            </label>
+            {!form.guardianUseChildAddress ? (
+              <>
+                <label className="field">
+                  <span>Controller location</span>
+                  <input
+                    value={form.guardianLocation}
+                    onChange={(e) => updateField("guardianLocation", e.target.value)}
+                    placeholder="e.g. Kumasi, Asokwa"
+                  />
+                </label>
+                <label className="field">
+                  <span>Controller house number</span>
+                  <input
+                    value={form.guardianHouseNumber}
+                    onChange={(e) => updateField("guardianHouseNumber", e.target.value)}
+                    placeholder="e.g. H/5"
+                  />
+                </label>
+              </>
+            ) : null}
+          </div>
+        </fieldset>
+        ) : formSetup.fields.nextOfKin !== "hidden" ? (
         <fieldset className="agent-fieldset agent-form__section">
           <legend>
             Next of kin
@@ -1579,8 +1851,12 @@ export function RegistrationModal({
           <div className="agent-form__grid agent-form__grid--center">
             <label className="field agent-form__field--amount">
               <span>
-                {form.accountType === "susu" ? "Daily savings amount (GHS)" : "Daily contribution (GHS)"}
-                {formSetup.fields.dailyContribution === "required" ? <Req /> : " (optional)"}
+                {form.accountType === "susu"
+                  ? "Daily savings amount (GHS)"
+                  : isMeba
+                    ? `Contribution amount (GHS)${form.mebaCadence === "flexible" ? " (optional)" : ""}`
+                    : "Daily contribution (GHS)"}
+                {!isMeba && formSetup.fields.dailyContribution === "required" ? <Req /> : isMeba && form.mebaCadence !== "flexible" ? <Req /> : " (optional)"}
               </span>
               <input
                 type="text"
@@ -1594,14 +1870,67 @@ export function RegistrationModal({
                   }
                 }}
                 placeholder={formatAccountAmount((activeForm?.defaultDailyContributionGhs ?? 0))}
-                required={formSetup.fields.dailyContribution === "required"}
+                required={
+                  isMeba
+                    ? form.mebaCadence !== "flexible"
+                    : formSetup.fields.dailyContribution === "required"
+                }
               />
               <FieldHint>
-                {formSetup.fields.dailyContribution === "required"
-                  ? "Amount the customer is expected to pay each collection day."
-                  : "Enter 0.00 if the customer does not pay a fixed amount every day."}
+                {isMeba
+                  ? "How much the controller plans to save for the child on this cadence. This is a ledger product — it does not use the Susu 31-box passbook."
+                  : formSetup.fields.dailyContribution === "required"
+                    ? "Amount the customer is expected to pay each collection day."
+                    : "Enter 0.00 if the customer does not pay a fixed amount every day."}
               </FieldHint>
             </label>
+            {isMeba ? (
+              <>
+                <label className="field">
+                  <span>
+                    Contribution cadence
+                    <Req />
+                  </span>
+                  <select
+                    value={form.mebaCadence}
+                    onChange={(e) =>
+                      updateField("mebaCadence", e.target.value as MebaContributionCadence)
+                    }
+                  >
+                    {(Object.keys(MEBA_CONTRIBUTION_CADENCE_LABELS) as MebaContributionCadence[]).map(
+                      (cadence) => (
+                        <option key={cadence} value={cadence}>
+                          {MEBA_CONTRIBUTION_CADENCE_LABELS[cadence]}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Target amount (GHS, optional)</span>
+                  <input
+                    inputMode="decimal"
+                    value={form.mebaTargetAmount}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      if (isValidDailyContributionInput(next)) {
+                        updateField("mebaTargetAmount", next);
+                      }
+                    }}
+                    placeholder="e.g. 5000"
+                  />
+                </label>
+                <label className="field">
+                  <span>Maturity date (optional)</span>
+                  <input
+                    type="date"
+                    value={form.mebaMaturityDate}
+                    onChange={(e) => updateField("mebaMaturityDate", e.target.value)}
+                    min={new Date().toISOString().slice(0, 10)}
+                  />
+                </label>
+              </>
+            ) : null}
           </div>
         </section>
         ) : null}

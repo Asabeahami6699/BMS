@@ -1,6 +1,10 @@
 import {
   createTransactionInputSchema,
   evaluateWalkInWithdrawalVerification,
+  isMebaDaakyeAccount,
+  MEBA_EMERGENCY_WITHDRAWAL_TAG,
+  mebaEmergencyWithdrawalSchema,
+  resolveMebaWithdrawalHold,
   SUSU_COMMISSION_DEBIT_TAG,
   transactionSchema,
   type Transaction,
@@ -12,6 +16,7 @@ import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import {
   getCustomerById,
   getCustomerWithdrawableBalance,
+  prepareMebaEmergencyWithdrawal,
   QUALIFYING_TX_TYPES,
   touchCustomerQualifyingActivity
 } from "./customerService.js";
@@ -679,6 +684,8 @@ export type CreateTransactionOptions = {
    * counter till, so posting them bypasses teller counter float requirements and till counters.
    */
   skipBranchFloat?: boolean;
+  /** Skip the child-savings hold after policy checks in prepareMebaEmergencyWithdrawal. */
+  mebaEmergency?: boolean;
 };
 
 export async function createTransaction(
@@ -787,7 +794,8 @@ export async function createTransaction(
   if (payload.type === "withdrawal") {
     const withdrawable = await getCustomerWithdrawableBalance(
       context.tenantId,
-      payload.customerId
+      payload.customerId,
+      { mebaEmergency: options?.mebaEmergency }
     );
     if (withdrawable < payload.amount) {
       let reserveHint = "";
@@ -804,10 +812,16 @@ export async function createTransaction(
         /* ignore */
       }
       const effectiveSavingsLock = resolveSavingsEffectiveLockAmount(customer);
+      const ledgerTotal = await computeCustomerBalance(context.tenantId, payload.customerId);
+      const mebaHold = options?.mebaEmergency
+        ? 0
+        : resolveMebaWithdrawalHold(customer, ledgerTotal);
       const lockHint =
         customer.accountType === "savings" && effectiveSavingsLock > 0
           ? ` (GHS ${formatAccountAmount(effectiveSavingsLock)} minimum savings locked balance)`
-          : "";
+          : isMebaDaakyeAccount(customer.accountType) && mebaHold > 0
+            ? ` (GHS ${formatAccountAmount(mebaHold)} held on this child account until age 18 or maturity)`
+            : "";
       throw new Error(
         `Insufficient withdrawable balance. Available: GHS ${formatAccountAmount(withdrawable)}${lockHint}${reserveHint}`
       );
@@ -1353,4 +1367,29 @@ export async function recordOpeningBalanceTransaction(input: {
   });
 
   return transaction;
+}
+
+export async function recordMebaEmergencyWithdrawal(
+  context: TransactionRequestContext,
+  customerId: string,
+  input: unknown
+): Promise<Transaction> {
+  const payload = mebaEmergencyWithdrawalSchema.parse(input);
+  const { customer } = await prepareMebaEmergencyWithdrawal(
+    context.tenantId,
+    customerId,
+    payload.amount
+  );
+  const notes = `${MEBA_EMERGENCY_WITHDRAWAL_TAG}: ${payload.reason}`;
+  return createTransaction(
+    context,
+    {
+      customerId,
+      type: "withdrawal",
+      amount: payload.amount,
+      transactionBranchId: payload.transactionBranchId ?? customer.homeBranchId,
+      notes
+    },
+    { mebaEmergency: true }
+  );
 }

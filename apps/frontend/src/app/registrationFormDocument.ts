@@ -11,7 +11,7 @@ export type RegistrationFormDocumentOptions = {
 };
 
 /** Fixed paper labels for account-type checkboxes (single-line bar). */
-const PAPER_ACCOUNT_TYPE_LABELS = ["Susu", "Savings", "Current"] as const;
+const PAPER_ACCOUNT_TYPE_LABELS = ["Susu", "Savings", "Group", "Meba Daakye"] as const;
 
 const DOCUMENT_STYLES = `
   * { box-sizing: border-box; }
@@ -319,6 +319,12 @@ export function buildRegistrationFormDocumentHtml(options: RegistrationFormDocum
     ...(fields.dailyContribution !== "hidden" ||
     options.setup.forms.some((form) => form.id === "susu" && form.enabled)
       ? [{ label: "Daily savings amount (GHS — Susu only)" }]
+      : []),
+    ...(options.setup.forms.some((form) => form.id === "meba_daakye" && form.enabled)
+      ? [
+          { label: "Meba cadence (daily / weekly / monthly / flexible)" },
+          { label: "Meba contribution / target (GHS)" }
+        ]
       : [])
   ];
 
@@ -334,11 +340,20 @@ export function buildRegistrationFormDocumentHtml(options: RegistrationFormDocum
   const personalFields = personalFieldDefs.map((field) => blankField(field.label, field.wide)).join("");
 
   const showNextOfKin = fields.nextOfKin !== "hidden";
+  const showMeba = options.setup.forms.some((form) => form.id === "meba_daakye" && form.enabled);
   const kinFields = [
     blankField("Next of kin full name"),
     blankField("Next of kin phone"),
     blankField("Next of kin location"),
     blankField("Next of kin house number")
+  ].join("");
+  const mebaControllerFields = [
+    blankField("Controller full name"),
+    blankField("Relationship to the child"),
+    blankField("Controller phone"),
+    blankField("Controller Ghana Card"),
+    blankField("Controller location"),
+    blankField("Controller house number")
   ].join("");
 
   const officeFields = [
@@ -393,6 +408,19 @@ export function buildRegistrationFormDocumentHtml(options: RegistrationFormDocum
         <div class="reg-doc__sign-line">Date</div>
       </div>
     </section>
+
+    ${
+      showMeba
+        ? `<section class="reg-doc__section">
+      <h2>Meba Daakye controller (not the account owner)</h2>
+      <p class="reg-doc__note">
+        The child owns this account. The mother or relative is only the controller and must not treat
+        the balance as their own savings.
+      </p>
+      <div class="reg-doc__grid">${mebaControllerFields}</div>
+    </section>`
+        : ""
+    }
 
     ${
       showNextOfKin

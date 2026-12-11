@@ -445,7 +445,8 @@ export async function notifyCustomerAccountOpenedSms(input: {
   const message = buildAccountOpenedMessage({
     brand,
     accountNumber,
-    customerName: customer.fullName
+    customerName: customer.fullName,
+    accountType: customer.accountType
   }).text;
 
   await deliverSms({

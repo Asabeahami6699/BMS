@@ -4,6 +4,7 @@ import {
   hasAnyPermission,
   hasTenantModule,
   isBuiltinRole,
+  HOME_SUSU_NAV_VISIBILITY,
   INVESTMENTS_NAV_VISIBILITY,
   LOANS_NAV_VISIBILITY,
   MODULE_LABELS,
@@ -396,6 +397,17 @@ function buildInvestmentsChildren(): NavChildDef[] {
   return INVESTMENTS_CHILDREN;
 }
 
+const HOME_SUSU_CHILDREN: NavChildDef[] = HOME_SUSU_NAV_VISIBILITY.map((row) => ({
+  to: row.navPath,
+  label: row.label,
+  roleCheck: STAFF_NAV_ROLE_CHECK,
+  anyPermissions: [...row.anyPermissions]
+}));
+
+function buildHomeSusuChildren(): NavChildDef[] {
+  return HOME_SUSU_CHILDREN;
+}
+
 const TREASURY_CHILDREN: NavChildDef[] = TREASURY_NAV_VISIBILITY.map((row) => ({
   to: row.navPath,
   label: row.label,
@@ -523,6 +535,19 @@ export function buildTenantNav(
     items.push(investments);
   }
 
+  const homeSusu = buildGroup(
+    "home_susu",
+    MODULE_LABELS.home_susu,
+    buildHomeSusuChildren(),
+    role,
+    permissions,
+    subscribedModules,
+    "home_susu"
+  );
+  if (homeSusu) {
+    items.push(homeSusu);
+  }
+
   const treasury = buildGroup(
     "treasury",
     MODULE_LABELS.treasury,
@@ -599,6 +624,9 @@ export function routeRequiresModule(path: string): TenantProductModule | undefin
   }
   if (path.includes("/investments")) {
     return "investment_management";
+  }
+  if (path.includes("/home-susu")) {
+    return "home_susu";
   }
   return undefined;
 }

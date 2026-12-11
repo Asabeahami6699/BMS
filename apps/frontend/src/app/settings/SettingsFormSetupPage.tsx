@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
+  DEFAULT_MEBA_DAAKYE_POLICY,
+  MEBA_CONTRIBUTION_CADENCE_LABELS,
+  MEBA_CONTROLLER_NOTICE,
+  MEBA_WITHDRAWAL_MODE_LABELS,
   defaultRegistrationFormSetup,
+  type MebaContributionCadence,
+  type MebaWithdrawalMode,
   type RegistrationAccountForm,
   type RegistrationFieldRequirement,
   type RegistrationFormFields,
@@ -36,7 +42,7 @@ const FIELD_ROWS: { key: keyof RegistrationFormFields; label: string; hint: stri
   {
     key: "dailyContribution",
     label: "Daily savings / contribution",
-    hint: "Susu accounts always show the daily savings amount. Normal Savings accounts have no fixed daily amount."
+    hint: "Susu accounts always show the daily savings amount. Meba Daakye always shows contribution amount plus cadence. Normal Savings accounts have no fixed daily amount."
   }
 ];
 
@@ -237,6 +243,18 @@ export function SettingsFormSetupPage() {
       ...setup,
       simplifiedKyc: {
         ...setup.simplifiedKyc,
+        ...patch
+      }
+    });
+  }
+
+  const mebaPolicy = setup.mebaDaakye ?? DEFAULT_MEBA_DAAKYE_POLICY;
+
+  function patchMebaPolicy(patch: Partial<RegistrationFormSetup["mebaDaakye"]>) {
+    setFormSetup({
+      ...setup,
+      mebaDaakye: {
+        ...mebaPolicy,
         ...patch
       }
     });
@@ -451,9 +469,16 @@ export function SettingsFormSetupPage() {
                 onChange={(event) => patchForm(form.id, { hint: event.target.value })}
               />
             </label>
+            {form.id === "meba_daakye" ? (
+              <p className="muted">{MEBA_CONTROLLER_NOTICE}</p>
+            ) : null}
             {form.id !== "savings" ? (
               <label className="field">
-                <span>Default daily contribution (GHS)</span>
+                <span>
+                  {form.id === "meba_daakye"
+                    ? "Default contribution amount (GHS)"
+                    : "Default daily contribution (GHS)"}
+                </span>
                 <input
                   inputMode="decimal"
                   value={dailyAmounts[form.id] ?? ""}
@@ -498,6 +523,135 @@ export function SettingsFormSetupPage() {
           </section>
         ))}
       </div>
+
+      <section className="form-setup-kyc-card" aria-label="Meba Daakye policy">
+        <div className="form-setup-kyc-card__head">
+          <div>
+            <h3>Meba Daakye (child savings)</h3>
+            <p className="muted">
+              Separate from Susu. The child owns the account; the mother or relative is only the
+              controller. Collections use the same teller/agent ledger — not the 31-box passbook.
+            </p>
+          </div>
+        </div>
+        <div className="form-setup-kyc-card__controls">
+          <label className="field" style={{ maxWidth: "280px" }}>
+            <span>Default cadence</span>
+            <select
+              value={mebaPolicy.defaultCadence}
+              onChange={(event) =>
+                patchMebaPolicy({ defaultCadence: event.target.value as MebaContributionCadence })
+              }
+            >
+              {(Object.keys(MEBA_CONTRIBUTION_CADENCE_LABELS) as MebaContributionCadence[]).map(
+                (cadence) => (
+                  <option key={cadence} value={cadence}>
+                    {MEBA_CONTRIBUTION_CADENCE_LABELS[cadence]}
+                  </option>
+                )
+              )}
+            </select>
+          </label>
+          <label className="field">
+            <span>Ordinary withdrawals</span>
+            <select
+              value={mebaPolicy.withdrawalMode}
+              onChange={(event) =>
+                patchMebaPolicy({ withdrawalMode: event.target.value as MebaWithdrawalMode })
+              }
+            >
+              {(Object.keys(MEBA_WITHDRAWAL_MODE_LABELS) as MebaWithdrawalMode[]).map((mode) => (
+                <option key={mode} value={mode}>
+                  {MEBA_WITHDRAWAL_MODE_LABELS[mode]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field" style={{ maxWidth: "280px" }}>
+            <span>Early withdrawal allowed (%)</span>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              value={String(mebaPolicy.allowEarlyWithdrawalPercent)}
+              onChange={(event) => {
+                const num = Number(event.target.value);
+                if (Number.isFinite(num) && num >= 0 && num <= 100) {
+                  patchMebaPolicy({ allowEarlyWithdrawalPercent: Math.round(num) });
+                }
+              }}
+            />
+            <p className="muted">0 keeps the full child balance locked until age 18 or maturity.</p>
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={mebaPolicy.emergencyWithdrawalsEnabled}
+              onChange={(event) =>
+                patchMebaPolicy({ emergencyWithdrawalsEnabled: event.target.checked })
+              }
+            />
+            <span>
+              <strong>Allow admin emergency withdrawals</strong>
+              <small className="muted" style={{ display: "block" }}>
+                Office staff with withdrawal permission can pay out against the child ledger with a
+                recorded reason. This skips the age/maturity hold.
+              </small>
+            </span>
+          </label>
+          <label className="field" style={{ maxWidth: "280px" }}>
+            <span>Emergency payout cap (%)</span>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              disabled={!mebaPolicy.emergencyWithdrawalsEnabled}
+              value={String(mebaPolicy.emergencyMaxPercent)}
+              onChange={(event) => {
+                const num = Number(event.target.value);
+                if (Number.isFinite(num) && num >= 0 && num <= 100) {
+                  patchMebaPolicy({ emergencyMaxPercent: Math.round(num) });
+                }
+              }}
+            />
+          </label>
+          <label className="field" style={{ maxWidth: "280px" }}>
+            <span>Minimum maturity (years from today)</span>
+            <input
+              type="number"
+              min="0"
+              max="21"
+              step="1"
+              value={String(mebaPolicy.minMaturityYears)}
+              onChange={(event) => {
+                const num = Number(event.target.value);
+                if (Number.isFinite(num) && num >= 0 && num <= 21) {
+                  patchMebaPolicy({ minMaturityYears: Math.round(num) });
+                }
+              }}
+            />
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={mebaPolicy.requireGuardianGhanaCard}
+              onChange={(event) =>
+                patchMebaPolicy({ requireGuardianGhanaCard: event.target.checked })
+              }
+            />
+            <span>Require controller Ghana Card</span>
+          </label>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => patchMebaPolicy(DEFAULT_MEBA_DAAKYE_POLICY)}
+          >
+            Use default Meba Daakye policy
+          </button>
+        </div>
+      </section>
 
       <h3 className="settings-section-title">Fields on every registration form</h3>
       <p className="muted">Choose what staff must fill in. Hidden fields are left off the form.</p>

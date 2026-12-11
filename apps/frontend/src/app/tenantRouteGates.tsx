@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 import {
+  hasAnyPermission,
   hasTenantModule,
   resolveAgencyRoutePermissions,
   resolveBankingRoutePermissions,
+  resolveHomeSusuRoutePermissions,
   resolveTreasuryRoutePermissions,
   type Permission,
   type TenantProductModule
@@ -191,6 +193,25 @@ type IncomeRouteProps = {
   permissions?: Permission[];
   children: ReactNode;
 };
+
+type HomeSusuRouteProps = {
+  route: string;
+  modules?: TenantProductModule[];
+  permissions?: Permission[];
+  children: ReactNode;
+};
+
+export function TenantHomeSusuRoute({ route, modules, permissions, children }: HomeSusuRouteProps) {
+  return (
+    <TenantModuleGate module="home_susu" modules={modules}>
+      {hasAnyPermission(permissions, resolveHomeSusuRoutePermissions(route)) ? (
+        children
+      ) : (
+        <AccessDenied />
+      )}
+    </TenantModuleGate>
+  );
+}
 
 export function TenantIncomeRoute({ permissions, children }: IncomeRouteProps) {
   return (

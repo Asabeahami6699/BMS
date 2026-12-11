@@ -52,6 +52,8 @@ import { notificationPlatformRouter } from "./routes/notificationPlatform.routes
 import { subscriptionRouter } from "./routes/subscription.routes.js";
 import { announcementsRouter } from "./routes/announcements.routes.js";
 import { systemLockRouter } from "./routes/systemLock.routes.js";
+import { homeSusuRouter } from "./routes/homeSusu.routes.js";
+import { homeSusuPublicRouter } from "./routes/homeSusuPublic.routes.js";
 
 function isAllowedCorsOrigin(origin: string | undefined): boolean {
   // Non-browser clients (health checks, mobile WebViews, server-to-server) have no Origin header.
@@ -143,6 +145,7 @@ export function createApp() {
   app.use(requireTenantModuleForRequest);
 
   app.use("/health", healthRouter);
+  app.use("/api/v1/public/home-susu", homeSusuPublicRouter);
   app.use("/api/v1/auth", authRouter);
   app.use("/api/v1/account-lookup", accountLookupRouter);
   app.use("/api/v1/chat", chatRouter);
@@ -183,6 +186,7 @@ export function createApp() {
   app.use("/api/v1/tenant/subscription", adminMutationRateLimit, subscriptionRouter);
   app.use("/api/v1/announcements", announcementsRouter);
   app.use("/api/v1/system-lock", systemLockRouter);
+  app.use("/api/v1/home-susu", moneyMutationRateLimit, homeSusuRouter);
 
   return app;
 }

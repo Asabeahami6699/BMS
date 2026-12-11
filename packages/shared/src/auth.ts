@@ -280,7 +280,14 @@ export const permissionSchema = z.enum([
   "investments.applications.approve",
   "investments.redeem",
   "investments.forms.manage",
-  "investments.reports.read"
+  "investments.reports.read",
+  "home_susu.read",
+  "home_susu.groups.manage",
+  "home_susu.members.manage",
+  "home_susu.collect",
+  "home_susu.payout",
+  "home_susu.payout.override",
+  "home_susu.sms.send"
 ]);
 
 export type Permission = z.infer<typeof permissionSchema>;

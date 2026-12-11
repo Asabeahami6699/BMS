@@ -5,7 +5,8 @@ export const tenantProductModuleSchema = z.enum([
   "susu_management",
   "loans_credit",
   "treasury",
-  "investment_management"
+  "investment_management",
+  "home_susu"
 ]);
 
 export type TenantProductModule = z.infer<typeof tenantProductModuleSchema>;
@@ -15,7 +16,8 @@ export const TENANT_PRODUCT_MODULES: TenantProductModule[] = [
   "susu_management",
   "loans_credit",
   "treasury",
-  "investment_management"
+  "investment_management",
+  "home_susu"
 ];
 
 export const MODULE_LABELS: Record<TenantProductModule, string> = {
@@ -23,7 +25,8 @@ export const MODULE_LABELS: Record<TenantProductModule, string> = {
   susu_management: "Susu Management",
   loans_credit: "Loans",
   treasury: "Treasury",
-  investment_management: "Investment Management"
+  investment_management: "Investment Management",
+  home_susu: "Home Susu"
 };
 
 export const MODULE_DESCRIPTIONS: Record<TenantProductModule, string> = {
@@ -32,7 +35,9 @@ export const MODULE_DESCRIPTIONS: Record<TenantProductModule, string> = {
   loans_credit: "Loans department — products, disbursements, and repayments.",
   treasury: "Treasury operations — liquidity, fixed deposits, and cash management.",
   investment_management:
-    "Investment & wealth management — fixed deposits, treasury bills, bonds, shares, and customizable application forms."
+    "Investment & wealth management — fixed deposits, treasury bills, bonds, shares, and customizable application forms.",
+  home_susu:
+    "Rotating Home Susu groups — household ROSCA cycles, member collections, and payouts (off-ledger register)."
 };
 
 /** Legacy product keys mapped to current module keys */

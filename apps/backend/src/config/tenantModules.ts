@@ -18,7 +18,8 @@ export const API_PATH_MODULE: Array<{ prefix: string; modules: TenantProductModu
   { prefix: "/api/v1/treasury", modules: ["treasury"] },
   /** Fee income spans Susu, savings, and banking products. */
   { prefix: "/api/v1/income", modules: ["susu_management", "banking", "treasury"] },
-  { prefix: "/api/v1/investments", modules: ["investment_management"] }
+  { prefix: "/api/v1/investments", modules: ["investment_management"] },
+  { prefix: "/api/v1/home-susu", modules: ["home_susu"] }
 ];
 
 const API_PATH_MODULE_BY_LENGTH = [...API_PATH_MODULE].sort(

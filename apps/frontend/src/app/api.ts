@@ -13,6 +13,7 @@ import type {
   LoanRepayment,
   LoanScheduleInstallment,
   LoanType,
+  MebaDaakyeDetails,
   NextOfKinDetails,
   Permission,
   Role,
@@ -25,7 +26,16 @@ import type {
   InvestmentProduct,
   InvestmentRecord,
   InvestmentSummary,
-  InvestmentAuditEvent
+  InvestmentAuditEvent,
+  AddHomeSusuMemberInput,
+  CreateHomeSusuGroupInput,
+  HomeSusuGroup,
+  HomeSusuGroupDetail,
+  HomeSusuPublicView,
+  HomeSusuSummary,
+  RecordHomeSusuContributionInput,
+  RecordHomeSusuPayoutInput,
+  UpdateHomeSusuGroupInput
 } from "@bms/shared";
 import { isNetworkError, toUserFacingError, withNetworkRetry } from "../lib/networkError";
 import { parseTenantSubdomain } from "@bms/shared";
@@ -246,6 +256,7 @@ export type Customer = {
   savingsLockTiming?: "first_collection" | "cycle_maturity" | "withdrawal";
   savingsLockTargetAmount?: number;
   nextOfKin?: NextOfKinDetails;
+  mebaDaakye?: MebaDaakyeDetails;
   accountNumber?: string;
   rejectionReason?: string;
   homeBranchId: string;
@@ -4330,6 +4341,47 @@ export async function searchCustomers(q: string): Promise<Customer[]> {
   });
 }
 
+export async function lookupMebaController(params: {
+  phone?: string;
+  ghanaCardNumber?: string;
+}): Promise<Customer | null> {
+  const query = new URLSearchParams();
+  if (params.phone?.trim()) {
+    query.set("phone", params.phone.trim());
+  }
+  if (params.ghanaCardNumber?.trim()) {
+    query.set("ghanaCardNumber", params.ghanaCardNumber.trim());
+  }
+  if ([...query.keys()].length === 0) {
+    return null;
+  }
+  return fetchJson<Customer | null>(
+    `${API_BASE_URL}/api/v1/customers/meba-controller?${query.toString()}`,
+    { headers: authHeaders() }
+  );
+}
+
+export async function transitionMebaDaakyeToAdult(customerId: string): Promise<Customer> {
+  return fetchJson<Customer>(
+    `${API_BASE_URL}/api/v1/customers/${encodeURIComponent(customerId)}/meba-transition`,
+    { method: "POST", headers: authHeaders() }
+  );
+}
+
+export async function postMebaEmergencyWithdrawal(
+  customerId: string,
+  payload: { amount: number; reason: string; transactionBranchId?: string }
+): Promise<{ id: string; amount: number }> {
+  return fetchJson<{ id: string; amount: number }>(
+    `${API_BASE_URL}/api/v1/customers/${encodeURIComponent(customerId)}/meba-emergency-withdrawal`,
+    {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify(payload)
+    }
+  );
+}
+
 export async function listAgentNotifications(): Promise<AgentNotification[]> {
   return fetchJson<AgentNotification[]>(`${API_BASE_URL}/api/v1/customers/notifications/me`, {
     headers: authHeaders()
@@ -6326,4 +6378,91 @@ export async function getMobilizerActivityReportApi(params: {
       headers: authHeaders()
     }
   );
+}
+
+export async function listHomeSusuGroups(): Promise<{ groups: HomeSusuGroup[]; summary: HomeSusuSummary }> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups`, { headers: authHeaders() });
+}
+
+export async function getHomeSusuGroup(groupId: string): Promise<HomeSusuGroupDetail> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups/${groupId}`, { headers: authHeaders() });
+}
+
+export async function createHomeSusuGroup(payload: CreateHomeSusuGroupInput): Promise<HomeSusuGroup> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function updateHomeSusuGroup(
+  groupId: string,
+  payload: UpdateHomeSusuGroupInput
+): Promise<HomeSusuGroupDetail> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups/${groupId}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function addHomeSusuMember(
+  groupId: string,
+  payload: AddHomeSusuMemberInput
+): Promise<HomeSusuGroupDetail> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups/${groupId}/members`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function removeHomeSusuMember(groupId: string, memberId: string): Promise<HomeSusuGroupDetail> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups/${groupId}/members/${memberId}`, {
+    method: "DELETE",
+    headers: authHeaders()
+  });
+}
+
+export async function resendHomeSusuInvite(groupId: string, memberId: string): Promise<{ sent: boolean }> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups/${groupId}/members/${memberId}/invite`, {
+    method: "POST",
+    headers: authHeaders()
+  });
+}
+
+export async function startHomeSusuCycle(groupId: string): Promise<HomeSusuGroupDetail> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups/${groupId}/cycles/start`, {
+    method: "POST",
+    headers: authHeaders()
+  });
+}
+
+export async function recordHomeSusuContribution(
+  groupId: string,
+  payload: RecordHomeSusuContributionInput,
+  idempotencyKey: string = crypto.randomUUID()
+): Promise<HomeSusuGroupDetail> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups/${groupId}/contributions`, {
+    method: "POST",
+    headers: { ...authHeaders(), "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function recordHomeSusuPayout(
+  groupId: string,
+  payload: RecordHomeSusuPayoutInput = {},
+  idempotencyKey: string = crypto.randomUUID()
+): Promise<HomeSusuGroupDetail> {
+  return fetchJson(`${API_BASE_URL}/api/v1/home-susu/groups/${groupId}/payout`, {
+    method: "POST",
+    headers: { ...authHeaders(), "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function getHomeSusuPublicView(token: string): Promise<HomeSusuPublicView> {
+  return fetchJson(`${API_BASE_URL}/api/v1/public/home-susu/${encodeURIComponent(token)}`);
 }

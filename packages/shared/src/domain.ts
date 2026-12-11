@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { validateCustomerPhoneNumber } from "./sms.js";
+import {
+  mebaDaakyeDetailsSchema,
+  mebaDaakyeRegistrationSchema,
+  validateMebaRegistration
+} from "./mebaDaakye.js";
 
 
 
@@ -200,6 +205,8 @@ export const customerSchema = z.object({
   /** Target non-withdrawable minimum locked_balance snapshotted for this savings account. */
   savingsLockTargetAmount: z.number().nonnegative().optional(),
   nextOfKin: nextOfKinDetailsSchema.optional(),
+  /** Child savings product payload. Omitted for Susu/Savings/Group. */
+  mebaDaakye: mebaDaakyeDetailsSchema.optional(),
   accountNumber: z.string().optional(),
 
   rejectionReason: z.string().optional(),
@@ -318,6 +325,8 @@ export const customerRegistrationInputSchema = z.object({
   nextOfKin: nextOfKinDetailsSchema.optional(),
   dailyContributionAmount: z.number().nonnegative().default(0),
 
+  mebaDaakye: mebaDaakyeRegistrationSchema.optional(),
+
   homeBranchId: z.string().optional(),
 
   assignedFieldAgentId: z.string().optional(),
@@ -336,6 +345,24 @@ export const customerRegistrationInputSchema = z.object({
       message: "Enter the initial deposit amount for this savings account",
       path: ["initialDepositAmount"]
     });
+  }
+  if (data.accountType === "meba_daakye") {
+    const issue = validateMebaRegistration(data.dateOfBirth, data.mebaDaakye, {
+      defaultCadence: "daily",
+      withdrawalMode: "restricted",
+      allowEarlyWithdrawalPercent: 0,
+      emergencyWithdrawalsEnabled: true,
+      emergencyMaxPercent: 100,
+      minMaturityYears: 0,
+      requireGuardianGhanaCard: true
+    });
+    if (issue) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: issue,
+        path: ["mebaDaakye"]
+      });
+    }
   }
 });
 
@@ -399,6 +426,7 @@ export const updateCustomerDetailsSchema = z.object({
     .union([z.string().max(4_500_000, "Photo data is too large"), z.null()])
     .optional(),
   nextOfKin: nextOfKinDetailsSchema.nullable().optional(),
+  mebaDaakye: mebaDaakyeDetailsSchema.partial().optional(),
   homeBranchId: z.string().min(1).optional(),
   assignedFieldAgentId: z.string().min(1).nullable().optional()
 });

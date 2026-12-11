@@ -18,6 +18,8 @@ import { AgentCollectPage } from "./pages/AgentCollectPage";
 import { AgentCustomersPage } from "./pages/AgentCustomersPage";
 import { AgentHomePage } from "./pages/AgentHomePage";
 import { AgentWithdrawalsPage } from "./pages/AgentWithdrawalsPage";
+import { HomeSusuGroupsPage } from "../app/homeSusu/HomeSusuGroupsPage";
+import { HomeSusuGroupPage } from "../app/homeSusu/HomeSusuGroupPage";
 import { useNotificationsStore } from "../app/stores/notificationsStore";
 import { useAgentBalanceStore } from "./stores/agentBalanceStore";
 import { useAgentCustomerStore } from "./stores/agentCustomerStore";
@@ -157,6 +159,8 @@ export function FieldAgentApp() {
         <Route path="callover" element={<AgentCallOverPage />} />
         <Route path="alerts" element={<AgentAlertsPage />} />
         <Route path="withdrawals" element={<AgentWithdrawalsPage />} />
+        <Route path="home-susu" element={<HomeSusuGroupsPage basePath="/app/agent/home-susu" />} />
+        <Route path="home-susu/:groupId" element={<HomeSusuGroupPage basePath="/app/agent/home-susu" />} />
         <Route path="*" element={<Navigate to="home" replace />} />
       </Routes>
     </FieldAgentShell>

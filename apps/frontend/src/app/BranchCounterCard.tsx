@@ -12,7 +12,9 @@ import {
   withdrawalVerificationRequirementMessage,
   type Permission,
   type TenantProductModule,
-  formatAccountAmount
+  formatAccountAmount,
+  MEBA_CONTROLLER_NOTICE,
+  isMebaDaakyeAccount
 } from "@bms/shared";
 import type { AppRole } from "./api";
 import { BranchCounterFloatPanel } from "./BranchCounterFloatPanel";
@@ -805,6 +807,12 @@ export function BranchCounterCard({ role, permissions, modules, embedded = false
                         : `GHS ${formatAccountAmount(balances.lockedAmount)}`}
                     </strong>
                   </div>
+                ) : null}
+                {isMebaDaakyeAccount(selectedCustomer.accountType) ? (
+                  <p className="muted" style={{ gridColumn: "1 / -1" }}>
+                    {MEBA_CONTROLLER_NOTICE} Withdrawable already subtracts the child-savings hold.
+                    Emergency payouts are posted from the customer file, not this counter form.
+                  </p>
                 ) : null}
                 {balances.hasLoanReserve ? (
                   <div className="branch-counter__hero-balance">

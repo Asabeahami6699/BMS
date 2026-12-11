@@ -1,8 +1,12 @@
 import {
   CUSTOMER_ID_CARD_TYPE_OPTIONS,
+  MEBA_CONTRIBUTION_CADENCE_LABELS,
+  MEBA_CONTROLLER_NOTICE,
   formatGhanaCardInput,
+  isMebaDaakyeAccount,
   validateCustomerPhoneNumber,
   type CustomerIdCardType,
+  type MebaContributionCadence,
   type UpdateCustomerDetailsInput
 } from "@bms/shared";
 import { FormEvent, useEffect, useMemo, useState } from "react";
@@ -43,6 +47,15 @@ type EditFormState = {
   kinHouseNumber: string;
   homeBranchId: string;
   assignedFieldAgentId: string;
+  mebaCadence: MebaContributionCadence;
+  mebaTargetAmount: string;
+  mebaMaturityDate: string;
+  guardianName: string;
+  guardianPhone: string;
+  guardianRelationship: string;
+  guardianGhanaCard: string;
+  guardianLocation: string;
+  guardianHouseNumber: string;
 };
 
 function formFromCustomer(c: Customer): EditFormState {
@@ -62,7 +75,19 @@ function formFromCustomer(c: Customer): EditFormState {
     kinLocation: c.nextOfKin?.location ?? "",
     kinHouseNumber: c.nextOfKin?.houseNumber ?? "",
     homeBranchId: c.homeBranchId ?? "",
-    assignedFieldAgentId: c.assignedFieldAgentId ?? ""
+    assignedFieldAgentId: c.assignedFieldAgentId ?? "",
+    mebaCadence: (c.mebaDaakye?.contributionCadence ?? "daily") as MebaContributionCadence,
+    mebaTargetAmount:
+      c.mebaDaakye?.targetAmount != null && c.mebaDaakye.targetAmount > 0
+        ? c.mebaDaakye.targetAmount.toFixed(2)
+        : "",
+    mebaMaturityDate: c.mebaDaakye?.maturityDate ?? "",
+    guardianName: c.mebaDaakye?.guardian.fullName ?? c.nextOfKin?.fullName ?? "",
+    guardianPhone: c.mebaDaakye?.guardian.phone ?? c.nextOfKin?.phone ?? "",
+    guardianRelationship: c.mebaDaakye?.guardian.relationship ?? "Mother",
+    guardianGhanaCard: c.mebaDaakye?.guardian.ghanaCardNumber ?? "",
+    guardianLocation: c.mebaDaakye?.guardian.location ?? c.nextOfKin?.location ?? "",
+    guardianHouseNumber: c.mebaDaakye?.guardian.houseNumber ?? c.nextOfKin?.houseNumber ?? ""
   };
 }
 
@@ -178,12 +203,27 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
       showToast("Location is required.", "error");
       return;
     }
+    const isMeba = isMebaDaakyeAccount(customer.accountType);
     const kinStarted = Boolean(
       form.kinName.trim() || form.kinPhone.trim() || form.kinLocation.trim() || form.kinHouseNumber.trim()
     );
-    if (kinStarted && (!form.kinName.trim() || !form.kinPhone.trim() || !form.kinLocation.trim())) {
+    if (
+      !isMeba &&
+      kinStarted &&
+      (!form.kinName.trim() || !form.kinPhone.trim() || !form.kinLocation.trim())
+    ) {
       showToast("Complete next of kin name, phone, and location (or leave all blank).", "error");
       return;
+    }
+    if (isMeba) {
+      if (!form.guardianName.trim() || !form.guardianPhone.trim() || !form.guardianRelationship.trim()) {
+        showToast("Enter the controller's name, phone, and relationship.", "error");
+        return;
+      }
+      if (form.guardianGhanaCard.trim().length < 4) {
+        showToast("Enter the controller's Ghana Card number.", "error");
+        return;
+      }
     }
 
     setSaving(true);
@@ -200,14 +240,38 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
         idCardType: form.idCardType,
         idCardNumber:
           form.idCardType === "no_id_simplified_kyc" ? null : form.idCardNumber.trim() || null,
-        nextOfKin: kinStarted
+        nextOfKin: isMeba
           ? {
-              fullName: form.kinName.trim(),
-              phone: form.kinPhone.trim(),
-              location: form.kinLocation.trim(),
-              houseNumber: form.kinHouseNumber.trim() || undefined
+              fullName: form.guardianName.trim(),
+              phone: form.guardianPhone.trim(),
+              location: form.guardianLocation.trim() || form.location.trim(),
+              houseNumber: form.guardianHouseNumber.trim() || undefined
             }
-          : null,
+          : kinStarted
+            ? {
+                fullName: form.kinName.trim(),
+                phone: form.kinPhone.trim(),
+                location: form.kinLocation.trim(),
+                houseNumber: form.kinHouseNumber.trim() || undefined
+              }
+            : null,
+        mebaDaakye: isMeba
+          ? {
+              contributionCadence: form.mebaCadence,
+              targetAmount: form.mebaTargetAmount.trim()
+                ? Number(form.mebaTargetAmount)
+                : null,
+              maturityDate: form.mebaMaturityDate.trim() || null,
+              guardian: {
+                fullName: form.guardianName.trim(),
+                phone: form.guardianPhone.trim(),
+                relationship: form.guardianRelationship.trim(),
+                ghanaCardNumber: form.guardianGhanaCard.trim(),
+                location: form.guardianLocation.trim() || form.location.trim(),
+                houseNumber: form.guardianHouseNumber.trim() || undefined
+              }
+            }
+          : undefined,
         ...(!isBranchScoped && form.homeBranchId ? { homeBranchId: form.homeBranchId } : {}),
         assignedFieldAgentId: form.assignedFieldAgentId.trim() || null
       };
@@ -287,7 +351,7 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
           <div className="agent-form__grid">
             <label className="field agent-form__span-2">
               <span>
-                Full name
+                {isMebaDaakyeAccount(customer.accountType) ? "Child's full name" : "Full name"}
                 <span className="field-required-star" aria-hidden="true">
                   *
                 </span>
@@ -364,7 +428,9 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
             </label>
 
             <label className="field">
-              <span>Date of birth</span>
+              <span>
+                {isMebaDaakyeAccount(customer.accountType) ? "Child's date of birth" : "Date of birth"}
+              </span>
               <input
                 type="date"
                 value={form.dateOfBirth}
@@ -506,6 +572,96 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
           </div>
         </section>
 
+        {isMebaDaakyeAccount(customer.accountType) ? (
+          <section className="agent-form__section">
+            <h3 className="agent-form__section-title">Meba Daakye plan &amp; controller</h3>
+            <p className="muted">{MEBA_CONTROLLER_NOTICE}</p>
+            <div className="agent-form__grid">
+              <label className="field">
+                <span>Contribution cadence</span>
+                <select
+                  value={form.mebaCadence}
+                  onChange={(e) =>
+                    updateField("mebaCadence", e.target.value as MebaContributionCadence)
+                  }
+                >
+                  {(Object.keys(MEBA_CONTRIBUTION_CADENCE_LABELS) as MebaContributionCadence[]).map(
+                    (cadence) => (
+                      <option key={cadence} value={cadence}>
+                        {MEBA_CONTRIBUTION_CADENCE_LABELS[cadence]}
+                      </option>
+                    )
+                  )}
+                </select>
+              </label>
+              <label className="field">
+                <span>Target amount (GHS)</span>
+                <input
+                  inputMode="decimal"
+                  value={form.mebaTargetAmount}
+                  onChange={(e) => updateField("mebaTargetAmount", e.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span>Maturity date</span>
+                <input
+                  type="date"
+                  value={form.mebaMaturityDate}
+                  onChange={(e) => updateField("mebaMaturityDate", e.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span>Controller full name</span>
+                <input
+                  value={form.guardianName}
+                  onChange={(e) => updateField("guardianName", e.target.value)}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Relationship</span>
+                <input
+                  value={form.guardianRelationship}
+                  onChange={(e) => updateField("guardianRelationship", e.target.value)}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Controller phone</span>
+                <input
+                  type="tel"
+                  value={form.guardianPhone}
+                  onChange={(e) => updateField("guardianPhone", e.target.value)}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Controller Ghana Card</span>
+                <input
+                  value={form.guardianGhanaCard}
+                  onChange={(e) =>
+                    updateField("guardianGhanaCard", formatGhanaCardInput(e.target.value))
+                  }
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Controller location</span>
+                <input
+                  value={form.guardianLocation}
+                  onChange={(e) => updateField("guardianLocation", e.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span>Controller house number</span>
+                <input
+                  value={form.guardianHouseNumber}
+                  onChange={(e) => updateField("guardianHouseNumber", e.target.value)}
+                />
+              </label>
+            </div>
+          </section>
+        ) : (
         <section className="agent-form__section">
           <h3 className="agent-form__section-title">Next of kin</h3>
           <div className="agent-form__grid">
@@ -543,6 +699,7 @@ export function EditCustomerModal({ open, customer, branches, onClose, onUpdated
             </label>
           </div>
         </section>
+        )}
 
         <section className="agent-form__section">
           <h3 className="agent-form__section-title">Branch &amp; servicing</h3>

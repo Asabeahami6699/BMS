@@ -18,6 +18,7 @@ export type PermissionGroupId =
   | "audit"
   | "loans"
   | "investments"
+  | "home_susu"
   | "agency_banking"
   | "workspace";
 
@@ -39,6 +40,7 @@ export const PERMISSION_GROUP_PRODUCT: Record<PermissionGroupId, PermissionProdu
   audit: "core",
   loans: "loans_credit",
   investments: "investment_management",
+  home_susu: "home_susu",
   agency_banking: "banking",
   workspace: "core"
 };
@@ -52,6 +54,7 @@ export const PERMISSION_GROUP_ORDER: PermissionGroupId[] = [
   "ledger",
   "loans",
   "investments",
+  "home_susu",
   "agency_banking",
   "reports",
   "payroll",
@@ -71,6 +74,7 @@ export const PERMISSION_GROUP_LABELS: Record<PermissionGroupId, string> = {
   ledger: "Ledger",
   loans: "Loans & credit",
   investments: "Investment management",
+  home_susu: "Home Susu",
   agency_banking: "Agency operations",
   reports: "Reports",
   payroll: "Payroll",
@@ -85,6 +89,7 @@ export const PERMISSION_PRODUCT_SECTION_ORDER: PermissionProductScope[] = [
   "susu_management",
   "loans_credit",
   "investment_management",
+  "home_susu",
   "banking",
   "treasury"
 ];
@@ -94,6 +99,7 @@ export const PERMISSION_PRODUCT_LABELS: Record<PermissionProductScope, string> =
   susu_management: MODULE_LABELS.susu_management,
   loans_credit: MODULE_LABELS.loans_credit,
   investment_management: MODULE_LABELS.investment_management,
+  home_susu: MODULE_LABELS.home_susu,
   banking: MODULE_LABELS.banking,
   treasury: MODULE_LABELS.treasury
 };
@@ -511,6 +517,54 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     requires: ["banking.products.read"]
   },
   {
+    id: "home_susu.read",
+    label: "View Home Susu",
+    description: "See rotating Home Susu groups, members, and cycle progress.",
+    group: "home_susu"
+  },
+  {
+    id: "home_susu.groups.manage",
+    label: "Manage Home Susu groups",
+    description: "Create groups, set contribution amount and frequency, and start cycles.",
+    group: "home_susu",
+    requires: ["home_susu.read"]
+  },
+  {
+    id: "home_susu.members.manage",
+    label: "Manage Home Susu members",
+    description: "Add household members by name and phone (no AABanker account required).",
+    group: "home_susu",
+    requires: ["home_susu.read"]
+  },
+  {
+    id: "home_susu.collect",
+    label: "Record Home Susu contributions",
+    description: "Mark a member as paid for the current cycle.",
+    group: "home_susu",
+    requires: ["home_susu.read"]
+  },
+  {
+    id: "home_susu.payout",
+    label: "Record Home Susu payouts",
+    description: "Record the cycle pot paid to the scheduled recipient.",
+    group: "home_susu",
+    requires: ["home_susu.read"]
+  },
+  {
+    id: "home_susu.payout.override",
+    label: "Override wait-for-all-paid",
+    description: "Pay a cycle before every member has contributed, with an audited reason.",
+    group: "home_susu",
+    requires: ["home_susu.payout"]
+  },
+  {
+    id: "home_susu.sms.send",
+    label: "Send Home Susu SMS",
+    description: "Send invite and cycle SMS when the SMS notifications add-on is enabled.",
+    group: "home_susu",
+    requires: ["home_susu.read"]
+  },
+  {
     id: "workspace.notifications",
     label: "Workspace notifications",
     description: "Bell icon: pending approvals, float requests, and important activity.",
@@ -869,6 +923,44 @@ export function resolveInvestmentsRoutePermissions(routePath: string): Permissio
   }
   const prefix = INVESTMENTS_NAV_VISIBILITY.find((row) => normalized.startsWith(`${row.navPath}/`));
   return prefix?.anyPermissions ?? ["investments.read"];
+}
+
+export type HomeSusuNavKey = "groups" | "group";
+
+export type HomeSusuNavVisibilityRow = {
+  navPath: string;
+  navKey: HomeSusuNavKey;
+  label: string;
+  description: string;
+  anyPermissions: Permission[];
+};
+
+export const HOME_SUSU_NAV_VISIBILITY: HomeSusuNavVisibilityRow[] = [
+  {
+    navPath: "home-susu",
+    navKey: "groups",
+    label: "Groups",
+    description: "Rotating Home Susu groups, contributions, and payouts.",
+    anyPermissions: ["home_susu.read"]
+  }
+];
+
+export function filterHomeSusuNavByPermissions(
+  permissions: Permission[] | undefined
+): HomeSusuNavVisibilityRow[] {
+  return HOME_SUSU_NAV_VISIBILITY.filter((row) => hasAnyPermission(permissions, row.anyPermissions));
+}
+
+export function resolveHomeSusuRoutePermissions(routePath: string): Permission[] {
+  const normalized = routePath.replace(/^\/+/, "").replace(/^app\//, "").split("?")[0] ?? "";
+  if (/^home-susu\/[^/]+$/.test(normalized) || /^agent\/home-susu/.test(normalized)) {
+    return ["home_susu.read"];
+  }
+  const exact = HOME_SUSU_NAV_VISIBILITY.find((row) => row.navPath === normalized);
+  if (exact) {
+    return exact.anyPermissions;
+  }
+  return ["home_susu.read"];
 }
 
 const SUSU_OVERVIEW_ACCESS: Pick<SusuNavVisibilityRow, "anyPermissions" | "roles"> = {

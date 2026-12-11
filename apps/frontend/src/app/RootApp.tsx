@@ -8,6 +8,7 @@ import { MARKETING_PAGES } from "../pages/marketing/siteMeta";
 import { MarketingSolutionPage } from "../pages/marketing/MarketingSolutionPage";
 import { PlatformApp } from "./PlatformApp";
 import { TenantApp } from "./TenantApp";
+import { HomeSusuPublicPage } from "../pages/HomeSusuPublicPage";
 
 export function RootApp() {
   const isTenantSubdomain =
@@ -17,6 +18,7 @@ export function RootApp() {
     <Routes>
       <Route path="/" element={isTenantSubdomain ? <Navigate to="/login" replace /> : <LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/m/hs/:token" element={<HomeSusuPublicPage />} />
       <Route
         path="/faq"
         element={isTenantSubdomain ? <Navigate to="/login" replace /> : <FaqPage />}

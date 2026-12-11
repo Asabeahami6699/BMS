@@ -11,6 +11,7 @@ export function subscribedHomePath(
     ["susu_management", "/app/susu/overview"],
     ["loans_credit", "/app/loans"],
     ["investment_management", "/app/investments"],
+    ["home_susu", "/app/home-susu"],
     ["treasury", "/app/treasury"],
     ["banking", "/app/banking"]
   ];

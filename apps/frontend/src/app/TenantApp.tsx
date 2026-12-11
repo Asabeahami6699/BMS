@@ -79,7 +79,8 @@ import {
   TenantSettingsRoute,
   TenantSusuRoute,
   TenantTreasuryRoute,
-  TenantIncomeRoute
+  TenantIncomeRoute,
+  TenantHomeSusuRoute
 } from "./tenantRouteGates";
 import { TreasuryPage } from "./TreasuryPage";
 import { InstitutionalIncomePage } from "./InstitutionalIncomePage";
@@ -132,6 +133,8 @@ import { TenantDashboardPage } from "./TenantDashboardPage";
 import { PendingApprovalsPage } from "./PendingApprovalsPage";
 import { CustomerOnboardingPage } from "./CustomerOnboardingPage";
 import { SusuClosingBalancesPage } from "./SusuClosingBalancesPage";
+import { HomeSusuGroupsPage } from "./homeSusu/HomeSusuGroupsPage";
+import { HomeSusuGroupPage } from "./homeSusu/HomeSusuGroupPage";
 
 export function TenantApp() {
   const { user, logout, refreshMe } = useAuth();
@@ -901,6 +904,22 @@ export function TenantApp() {
           element={<TenantLoansRoute route="loans/apply/group" modules={modules} permissions={permissions}><LoanGroupApplyWizard role={role} /></TenantLoansRoute>}
         />
         <Route path="/loans/apply" element={<TenantLoansRoute route="loans/apply" modules={modules} permissions={permissions}><LoanApplyWizard role={role} /></TenantLoansRoute>} />
+        <Route
+          path="/home-susu"
+          element={
+            <TenantHomeSusuRoute route="home-susu" modules={modules} permissions={permissions}>
+              <HomeSusuGroupsPage />
+            </TenantHomeSusuRoute>
+          }
+        />
+        <Route
+          path="/home-susu/:groupId"
+          element={
+            <TenantHomeSusuRoute route="home-susu/group" modules={modules} permissions={permissions}>
+              <HomeSusuGroupPage />
+            </TenantHomeSusuRoute>
+          }
+        />
         <Route
           path="/loans/form"
           element={

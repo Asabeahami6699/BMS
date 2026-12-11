@@ -1,0 +1,252 @@
+import { z } from "zod";
+import { formatAccountAmount } from "./money.js";
+import { normalizeGhanaPhone, validateCustomerPhoneNumber } from "./sms.js";
+
+export const homeSusuFrequencySchema = z.enum(["daily", "weekly", "monthly"]);
+export type HomeSusuFrequency = z.infer<typeof homeSusuFrequencySchema>;
+
+export const homeSusuGroupStatusSchema = z.enum([
+  "draft",
+  "recruiting",
+  "active",
+  "completed",
+  "cancelled"
+]);
+export type HomeSusuGroupStatus = z.infer<typeof homeSusuGroupStatusSchema>;
+
+export const homeSusuCycleStatusSchema = z.enum([
+  "collecting",
+  "ready_to_payout",
+  "paid",
+  "cancelled"
+]);
+export type HomeSusuCycleStatus = z.infer<typeof homeSusuCycleStatusSchema>;
+
+export const homeSusuMemberStatusSchema = z.enum(["active", "left"]);
+export type HomeSusuMemberStatus = z.infer<typeof homeSusuMemberStatusSchema>;
+
+export const HOME_SUSU_FREQUENCIES: HomeSusuFrequency[] = ["daily", "weekly", "monthly"];
+
+export const HOME_SUSU_FREQUENCY_LABELS: Record<HomeSusuFrequency, string> = {
+  daily: "Daily",
+  weekly: "Weekly",
+  monthly: "Monthly"
+};
+
+export function homeSusuExpectedPot(contributionAmount: number, memberCount: number): number {
+  const amount = Number.isFinite(contributionAmount) ? contributionAmount : 0;
+  const n = Number.isFinite(memberCount) ? memberCount : 0;
+  return Math.round(amount * n * 100) / 100;
+}
+
+export function homeSusuPayoutPosition(cycleNumber: number, memberCount: number): number {
+  if (memberCount < 1) {
+    return 1;
+  }
+  const cycle = Math.max(1, cycleNumber);
+  return ((cycle - 1) % memberCount) + 1;
+}
+
+export const createHomeSusuGroupSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  branchId: z.string().min(1),
+  contributionAmount: z.number().positive(),
+  frequency: homeSusuFrequencySchema,
+  meetingDay: z.string().trim().max(24).optional().nullable(),
+  startDate: z.string().min(8).max(32).optional().nullable(),
+  waitForAllPaid: z.boolean().optional(),
+  smsEnabled: z.boolean().optional(),
+  leaderUserId: z.string().min(1).optional().nullable()
+});
+export type CreateHomeSusuGroupInput = z.infer<typeof createHomeSusuGroupSchema>;
+
+export const updateHomeSusuGroupSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  contributionAmount: z.number().positive().optional(),
+  frequency: homeSusuFrequencySchema.optional(),
+  meetingDay: z.string().trim().max(24).optional().nullable(),
+  startDate: z.string().min(8).max(32).optional().nullable(),
+  waitForAllPaid: z.boolean().optional(),
+  smsEnabled: z.boolean().optional(),
+  leaderUserId: z.string().min(1).optional().nullable(),
+  status: z.enum(["draft", "recruiting", "cancelled"]).optional()
+});
+export type UpdateHomeSusuGroupInput = z.infer<typeof updateHomeSusuGroupSchema>;
+
+export const addHomeSusuMemberSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(80),
+    phone: z.string().trim().min(9).max(20)
+  })
+  .superRefine((value, ctx) => {
+    const phoneError = validateCustomerPhoneNumber(value.phone);
+    if (phoneError) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["phone"], message: phoneError });
+    }
+  });
+export type AddHomeSusuMemberInput = z.infer<typeof addHomeSusuMemberSchema>;
+
+export const recordHomeSusuContributionSchema = z.object({
+  memberId: z.string().uuid(),
+  amount: z.number().positive().optional(),
+  note: z.string().trim().max(200).optional()
+});
+export type RecordHomeSusuContributionInput = z.infer<typeof recordHomeSusuContributionSchema>;
+
+export const recordHomeSusuPayoutSchema = z.object({
+  override: z.boolean().optional(),
+  overrideReason: z.string().trim().max(240).optional()
+});
+export type RecordHomeSusuPayoutInput = z.infer<typeof recordHomeSusuPayoutSchema>;
+
+export type HomeSusuMember = {
+  id: string;
+  groupId: string;
+  fullName: string;
+  phone: string;
+  position: number;
+  status: HomeSusuMemberStatus;
+};
+
+export type HomeSusuContribution = {
+  id: string;
+  cycleId: string;
+  memberId: string;
+  amount: number;
+  collectedAt: string;
+  collectedBy: string;
+  note?: string | null;
+};
+
+export type HomeSusuCycle = {
+  id: string;
+  groupId: string;
+  cycleNumber: number;
+  memberCountSnapshot: number;
+  contributionAmountSnapshot: number;
+  expectedPot: number;
+  status: HomeSusuCycleStatus;
+  payoutMemberId?: string | null;
+  payoutRecordedAt?: string | null;
+  payoutOverride: boolean;
+  payoutOverrideReason?: string | null;
+  startedAt: string;
+  closedAt?: string | null;
+};
+
+export type HomeSusuGroup = {
+  id: string;
+  tenantId: string;
+  branchId: string;
+  name: string;
+  contributionAmount: number;
+  frequency: HomeSusuFrequency;
+  meetingDay?: string | null;
+  startDate?: string | null;
+  waitForAllPaid: boolean;
+  smsEnabled: boolean;
+  status: HomeSusuGroupStatus;
+  currentCycleNumber: number;
+  leaderUserId: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  memberCount: number;
+  activeCycleId?: string | null;
+  activeCycleStatus?: HomeSusuCycleStatus | null;
+  paidThisCycle: number;
+  expectedPot: number;
+};
+
+export type HomeSusuGroupDetail = {
+  group: HomeSusuGroup;
+  members: HomeSusuMember[];
+  cycle: HomeSusuCycle | null;
+  contributions: HomeSusuContribution[];
+  payoutRecipient: HomeSusuMember | null;
+};
+
+export type HomeSusuPublicView = {
+  groupName: string;
+  frequency: HomeSusuFrequency;
+  contributionAmount: number;
+  cycleNumber: number;
+  expectedPot: number;
+  memberCount: number;
+  waitForAllPaid: boolean;
+  yourName: string;
+  yourPosition: number;
+  youHavePaid: boolean;
+  paidCount: number;
+  payoutRecipientName: string | null;
+  cycleStatus: HomeSusuCycleStatus | "none";
+  members: Array<{
+    position: number;
+    displayName: string;
+    paid: boolean;
+    isYou: boolean;
+  }>;
+};
+
+export type HomeSusuSummary = {
+  groups: number;
+  activeGroups: number;
+  collectingCycles: number;
+  members: number;
+};
+
+export function normalizeHomeSusuPhone(raw: string): string | null {
+  return normalizeGhanaPhone(raw);
+}
+
+export function buildHomeSusuInviteMessage(input: {
+  brand: string;
+  groupName: string;
+  amount: number;
+  frequency: HomeSusuFrequency;
+  trackUrl: string;
+}): string {
+  const brand = input.brand.trim().slice(0, 36);
+  const amt = formatAccountAmount(input.amount);
+  return `${brand}: You joined ${input.groupName} Home Susu. Pay GHS ${amt} ${input.frequency}. Track: ${input.trackUrl}`;
+}
+
+export function buildHomeSusuContributionMessage(input: {
+  brand: string;
+  groupName: string;
+  amount: number;
+  paidCount: number;
+  memberCount: number;
+  expectedPot: number;
+}): string {
+  const brand = input.brand.trim().slice(0, 36);
+  const amt = formatAccountAmount(input.amount);
+  const pot = formatAccountAmount(input.expectedPot);
+  return `${brand}: ${input.groupName} — contribution GHS ${amt} recorded. ${input.paidCount}/${input.memberCount} paid. Pot GHS ${pot}.`;
+}
+
+export function buildHomeSusuPayoutMessage(input: {
+  brand: string;
+  groupName: string;
+  recipientName: string;
+  amount: number;
+  cycleNumber: number;
+}): string {
+  const brand = input.brand.trim().slice(0, 36);
+  const amt = formatAccountAmount(input.amount);
+  return `${brand}: ${input.groupName} cycle ${input.cycleNumber} paid GHS ${amt} to ${input.recipientName}.`;
+}
+
+export function buildHomeSusuCycleStartMessage(input: {
+  brand: string;
+  groupName: string;
+  cycleNumber: number;
+  recipientName: string;
+  amount: number;
+  memberCount: number;
+}): string {
+  const brand = input.brand.trim().slice(0, 36);
+  const amt = formatAccountAmount(input.amount);
+  const pot = formatAccountAmount(homeSusuExpectedPot(input.amount, input.memberCount));
+  return `${brand}: ${input.groupName} cycle ${input.cycleNumber} started. This round pays ${input.recipientName}. Contribution GHS ${amt}; pot GHS ${pot}.`;
+}

@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { accountTypeSchema, type AccountType } from "./domain.js";
 import { SAVINGS_INITIAL_DEPOSIT_GHS } from "./savings.js";
+import {
+  DEFAULT_MEBA_DAAKYE_POLICY,
+  mebaDaakyePolicySchema,
+  mebaDaakyeRegistrationSchema,
+  validateMebaRegistration,
+  type MebaDaakyePolicy
+} from "./mebaDaakye.js";
 
 export const REGISTRATION_ACCOUNT_TYPES = ["susu", "savings", "group", "meba_daakye"] as const;
 
@@ -13,13 +20,14 @@ export function accountTypeUsesDailyContribution(accountType: AccountType): bool
  * Whether the daily savings/contribution input is enabled for an account type during registration.
  * - `susu` always enables the daily contribution amount.
  * - `savings` (normal savings) has no fixed daily amount and never shows/requires it.
- * - `group` and `meba_daakye` follow the tenant's `fields.dailyContribution` setting.
+ * - `meba_daakye` always shows a contribution amount plus cadence on its dedicated form.
+ * - `group` follows the tenant's `fields.dailyContribution` setting.
  */
 export function showDailyContributionForAccountType(
   accountType: AccountType,
   requirement: RegistrationFieldRequirement
 ): boolean {
-  if (accountType === "susu") {
+  if (accountType === "susu" || accountType === "meba_daakye") {
     return true;
   }
   if (!accountTypeUsesDailyContribution(accountType)) {
@@ -83,42 +91,6 @@ export const DEFAULT_SIMPLIFIED_KYC_POLICY: SimplifiedKycPolicy = {
 export const savingsOpeningFeeHandlingSchema = z.enum(["both", "cash_now", "deduct_later"]);
 export type SavingsOpeningFeeHandling = z.infer<typeof savingsOpeningFeeHandlingSchema>;
 
-export const registrationFormSetupSchema = z
-  .object({
-    savingsOpeningFeeGhs: money,
-    savingsOpeningFeeHandling: savingsOpeningFeeHandlingSchema.optional().default("both"),
-    forms: z.array(registrationAccountFormSchema).length(4),
-    fields: registrationFormFieldsSchema,
-    simplifiedKyc: simplifiedKycPolicySchema.optional().default(DEFAULT_SIMPLIFIED_KYC_POLICY)
-  })
-  .superRefine((data, ctx) => {
-    const ids = data.forms.map((form) => form.id);
-    if (new Set(ids).size !== ids.length || !REGISTRATION_ACCOUNT_TYPES.every((id) => ids.includes(id))) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Include each account form once."
-      });
-    }
-    if (!data.forms.some((form) => form.enabled)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Offer at least one account form."
-      });
-    }
-  })
-  .transform((data) => ({
-    savingsOpeningFeeGhs: data.savingsOpeningFeeGhs,
-    savingsOpeningFeeHandling: data.savingsOpeningFeeHandling ?? "both",
-    forms: REGISTRATION_ACCOUNT_TYPES.map((id) => {
-      const form = data.forms.find((item) => item.id === id) as RegistrationAccountForm;
-      return id === "savings" ? { ...form, defaultDailyContributionGhs: 0 } : form;
-    }),
-    fields: data.fields,
-    simplifiedKyc: data.simplifiedKyc ?? DEFAULT_SIMPLIFIED_KYC_POLICY
-  }));
-
-export type RegistrationFormSetup = z.infer<typeof registrationFormSetupSchema>;
-
 const DEFAULT_FORM_COPY: Record<
   AccountType,
   { label: string; hint: string; defaultDailyContributionGhs: number }
@@ -139,11 +111,56 @@ const DEFAULT_FORM_COPY: Record<
     defaultDailyContributionGhs: 20
   },
   meba_daakye: {
-    label: "Meba Daakye",
-    hint: "Meba Daakye product.",
+    label: "Meba Daakye (child savings)",
+    hint: "Long-term savings for a child. The child owns the account; the mother or relative is only the controller.",
     defaultDailyContributionGhs: 20
   }
 };
+
+export const registrationFormSetupSchema = z
+  .object({
+    savingsOpeningFeeGhs: money,
+    savingsOpeningFeeHandling: savingsOpeningFeeHandlingSchema.optional().default("both"),
+    forms: z.array(registrationAccountFormSchema).min(1),
+    fields: registrationFormFieldsSchema,
+    simplifiedKyc: simplifiedKycPolicySchema.optional().default(DEFAULT_SIMPLIFIED_KYC_POLICY),
+    mebaDaakye: mebaDaakyePolicySchema.optional().default(DEFAULT_MEBA_DAAKYE_POLICY)
+  })
+  .superRefine((data, ctx) => {
+    const ids = data.forms.map((form) => form.id);
+    if (new Set(ids).size !== ids.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Include each account form once."
+      });
+    }
+    if (!data.forms.some((form) => form.enabled)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Offer at least one account form."
+      });
+    }
+  })
+  .transform((data) => ({
+    savingsOpeningFeeGhs: data.savingsOpeningFeeGhs,
+    savingsOpeningFeeHandling: data.savingsOpeningFeeHandling ?? "both",
+    forms: REGISTRATION_ACCOUNT_TYPES.map((id) => {
+      const form = data.forms.find((item) => item.id === id);
+      if (!form) {
+        return {
+          id,
+          enabled: true,
+          ...DEFAULT_FORM_COPY[id]
+        };
+      }
+      return id === "savings" ? { ...form, defaultDailyContributionGhs: 0 } : form;
+    }),
+    fields: data.fields,
+    simplifiedKyc: data.simplifiedKyc ?? DEFAULT_SIMPLIFIED_KYC_POLICY,
+    mebaDaakye: data.mebaDaakye ?? DEFAULT_MEBA_DAAKYE_POLICY
+  }));
+
+export type RegistrationFormSetup = z.infer<typeof registrationFormSetupSchema>;
 
 const DEFAULT_FIELDS: RegistrationFormFields = {
   email: "optional",
@@ -202,7 +219,8 @@ export function registrationFormsUseDefaults(setup: RegistrationFormSetup): bool
     setup.savingsOpeningFeeHandling === defaults.savingsOpeningFeeHandling &&
     JSON.stringify(setup.forms) === JSON.stringify(defaults.forms) &&
     JSON.stringify(setup.fields) === JSON.stringify(defaults.fields) &&
-    JSON.stringify(setup.simplifiedKyc) === JSON.stringify(defaults.simplifiedKyc)
+    JSON.stringify(setup.simplifiedKyc) === JSON.stringify(defaults.simplifiedKyc) &&
+    JSON.stringify(setup.mebaDaakye) === JSON.stringify(defaults.mebaDaakye)
   );
 }
 
@@ -230,6 +248,7 @@ export type RegistrationDraft = {
     houseNumber?: string;
   };
   dailyContributionAmount?: number;
+  mebaDaakye?: z.infer<typeof mebaDaakyeRegistrationSchema>;
 };
 
 function filled(value: string | undefined): string | undefined {
@@ -244,7 +263,29 @@ export function registrationFormIssue(draft: RegistrationDraft, setup: Registrat
     return "That account form is turned off. Choose another account type.";
   }
   const fields = setup.fields;
+  const isMeba = draft.accountType === "meba_daakye";
   const isSimplifiedKyc = draft.idCardType === "no_id_simplified_kyc";
+  if (isMeba) {
+    const mebaIssue = validateMebaRegistration(
+      draft.dateOfBirth,
+      draft.mebaDaakye,
+      setup.mebaDaakye ?? DEFAULT_MEBA_DAAKYE_POLICY
+    );
+    if (mebaIssue) {
+      return mebaIssue;
+    }
+    if (fields.houseNumber === "required" && !filled(draft.houseNumber)) {
+      return "Enter the household house number.";
+    }
+    const daily = draft.dailyContributionAmount ?? 0;
+    if (draft.mebaDaakye?.contributionCadence !== "flexible" && !(daily > 0)) {
+      return "Enter the planned contribution amount (or choose Flexible).";
+    }
+    if (fields.customerPhoto === "required" && !draft.photoUrl?.trim()) {
+      return "Take a photo of the child.";
+    }
+    return null;
+  }
   if (isSimplifiedKyc && !setup.simplifiedKyc.enabled) {
     return "Simplified KYC (No National ID) registration is turned off by your company admin.";
   }

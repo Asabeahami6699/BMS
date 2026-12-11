@@ -49,6 +49,7 @@ import { useSiteAnnouncementsStore } from "./stores/siteAnnouncementsStore";
 import { useSystemLockStore } from "./stores/systemLockStore";
 import { useMobilizerAuditStore } from "./stores/mobilizerAuditStore";
 import { useMobilizerActivityStore } from "./stores/mobilizerActivityStore";
+import { useHomeSusuStore } from "./stores/homeSusuStore";
 
 function appPath(pathname: string): string {
   if (pathname.startsWith("/platform")) {
@@ -469,6 +470,15 @@ export function computeDashboardPageLoading(pathname: string): boolean {
     return investmentLoading(path);
   }
 
+  if (path.startsWith("home-susu") || path.startsWith("agent/home-susu")) {
+    const s = useHomeSusuStore.getState();
+    const groupMatch = path.match(/home-susu\/([^/]+)/);
+    if (groupMatch) {
+      return Boolean(s.detailLoadingById[groupMatch[1]!]) || s.loading;
+    }
+    return s.loading;
+  }
+
   if (path.startsWith("treasury")) {
     const s = useTreasuryStore.getState();
     return s.loading || s.posting;
@@ -561,7 +571,8 @@ const WATCHED_STORES: StoreLike[] = [
   useSubscriptionBillingStore,
   useSiteAnnouncementsStore,
   useSystemLockStore,
-  useUsersStore
+  useUsersStore,
+  useHomeSusuStore
 ];
 
 export function initDashboardPageLoadingSubscriptions(recompute: () => void): () => void {

@@ -270,7 +270,8 @@ export async function notifyCustomerAccountOpenedEmail(input: {
   const alert = buildAccountOpenedMessage({
     brand: displayName,
     accountNumber,
-    customerName: customer?.fullName
+    customerName: customer?.fullName,
+    accountType: customer?.accountType
   });
 
   await deliverEmail({

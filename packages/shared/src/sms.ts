@@ -7,6 +7,10 @@ export const smsEventTypeSchema = z.enum([
   "daily_susu",
   "account_opened",
   "owner_alert",
+  "home_susu_invite",
+  "home_susu_contribution",
+  "home_susu_payout",
+  "home_susu_cycle",
   "test"
 ]);
 export type SmsEventType = z.infer<typeof smsEventTypeSchema>;

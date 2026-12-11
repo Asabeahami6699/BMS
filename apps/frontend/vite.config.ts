@@ -40,8 +40,10 @@ export default defineConfig({
           }
         ]
       },
+      // generateSW + globPatterns against empty `dev-dist` only logs a Workbox warning
+      // and a SW in Vite can hide source edits. Production `vite build` still emits sw.js.
       devOptions: {
-        enabled: true
+        enabled: false
       }
     })
   ],
@@ -53,6 +55,7 @@ export default defineConfig({
   },
   server: {
     port: 5174,
+    strictPort: true,
     fs: {
       allow: [path.resolve(__dirname, "../..")]
     }

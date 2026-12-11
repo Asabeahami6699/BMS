@@ -33955,6 +33955,96 @@ button.cif-ledger__row:hover {
   }
 }
 
+.home-susu-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.home-susu-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.home-susu-hero__actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.home-susu-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.75rem;
+}
+
+.home-susu-kpis strong {
+  font-size: 1.5rem;
+}
+
+.home-susu-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.home-susu-form label {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.home-susu-btn {
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+
+.home-susu-list,
+.home-susu-members {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.home-susu-row,
+.home-susu-member {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.home-susu-member__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: flex-end;
+}
+
+.home-susu-payout {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.home-susu-public {
+  max-width: 32rem;
+  margin: 2rem auto;
+  padding: 1rem;
+}
+
+.home-susu-you-paid {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.home-susu-you-due {
+  color: var(--warning);
+  font-weight: 600;
+}
+
 
 
 

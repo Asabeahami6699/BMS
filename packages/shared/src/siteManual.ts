@@ -8,7 +8,8 @@ export type SiteManualDepartment =
   | "banking"
   | "field_agent"
   | "settings"
-  | "bridge";
+  | "bridge"
+  | "home_susu";
 
 export type SiteManualArticle = {
   id: string;
@@ -68,10 +69,32 @@ export const SITE_MANUAL_DEPARTMENTS: {
     id: "settings",
     label: "Settings",
     description: "Company profile, forms, SMS, and loan qualification setup."
+  },
+  {
+    id: "home_susu",
+    label: "Home Susu",
+    description: "Rotating household groups, contributions, and cycle payouts."
   }
 ];
 
 export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
+  {
+    id: "home-susu-groups",
+    department: "home_susu",
+    title: "Run a Home Susu rotating group",
+    howTo: "How Home Susu works",
+    keywords: ["home susu", "rosca", "rotating", "group", "payout", "household"],
+    modules: ["home_susu"],
+    roles: ["admin", "coordinator", "field_agent", "teller", "accountant", "auditor"],
+    anyPermissions: ["home_susu.read"],
+    body: [
+      "Home Susu is a separate product from passbook Susu and Meba Daakye. Super Admin enables it on the company subscription like Loans.",
+      "A leader (staff user) creates a group, sets the contribution amount and daily/weekly/monthly frequency, then adds members by name and phone. Members do not need an AABanker account.",
+      "Starting a cycle freezes the roster. Each member pays once per cycle. The pot equals contribution × number of members. The scheduled recipient is the member whose payout turn matches the cycle number.",
+      "If the group waits for everyone to pay, the payout button stays locked until the last contribution. Coordinators and admins can override with a recorded reason.",
+      "SMS invites and payment notices send only when Home Susu is subscribed, the SMS notifications add-on is on, and the group has SMS enabled. This register is off-ledger — it does not post to tills or customer passbooks."
+    ]
+  },
   {
     id: "gs-login",
     department: "getting_started",
@@ -154,6 +177,7 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
     body: [
       "New customers can be registered in the office under Susu → Customer Onboarding or in the field via the Field agent mobile app.",
       "Supported account types include Susu, Savings, Group, and Meba Daakye. Daily contribution amount is captured for Susu / Group / Meba Daakye accounts only and is automatically hidden on Normal Savings accounts.",
+      "Meba Daakye is a child long-term savings ledger, not a Susu passbook: the child is the account owner; the mother or relative is only the controller. Registration captures the child plus controller (phone/Ghana Card auto-links if they already have an AABanker account). Contributions may be daily, weekly, monthly, or flexible and post through the same collect/teller ledger. Ordinary withdrawals follow the company policy on Settings → Form setup (locked until age 18/maturity, or savings-like). Staff with withdrawal permission can post an audited emergency withdrawal from the customer file. At age 18, office staff unlock the account for adult withdrawals.",
       "Normal Savings initial deposit, cash custody & locked minimum balance: Savings registrations require an Initial deposit at least equal to your company’s configured locked minimum balance (e.g. GHS 20). On coordinator approval, the full initial deposit is credited immediately to the customer’s Savings account, the minimum balance is locked automatically per your commission timing policy (keeping only the excess withdrawable), and the customer receives two ordered SMS/email alerts — Account Approved first, followed by Deposit Confirmed. During approval, the coordinator explicitly selects physical cash custody: “Cash still with mobilizer — expect at call-over” (default for field-agent sign-ups; automatically adds that amount to the mobilizer’s Expected Cash Handover on Call-Over) or “Cash received at office now” (excluded from the mobilizer’s call-over handover).",
       "Duplicate customer registration guard (60-minute window): phone numbers and Ghana Card numbers (normalizing GHA- prefixes, hyphens, and spaces) are checked automatically on submission. If an account with the same phone or Ghana Card was registered within the last 60 minutes, the system stops and displays the existing matching account(s) so staff do not accidentally create a duplicate account; proceeding requires explicit confirmation that a second account is intentional.",
       "Supported ID card types under Identity & KYC: Ghana Card, Non-Citizen Ghana Card, ECOWAS National ID, Voter's ID, Health Insurance (NHIS), Driver's Licence, Passport, and No National ID (Tier 1 · Simplified KYC + Local Introducer).",

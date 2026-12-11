@@ -13,6 +13,8 @@ export * from "./ai.js";
 export * from "./commission.js";
 export * from "./domain.js";
 export * from "./savings.js";
+export * from "./mebaDaakye.js";
+export * from "./homeSusu.js";
 export * from "./payroll.js";
 export * from "./loans.js";
 export * from "./loanCalculations.js";

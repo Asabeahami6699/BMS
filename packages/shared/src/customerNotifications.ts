@@ -107,18 +107,28 @@ export function ledgerDisplayReason(notes?: string | null): string | undefined {
   return cleaned || undefined;
 }
 
+function accountOpenedProductLabel(accountType?: string | null): string | null {
+  if (accountType === "susu") return "Susu";
+  if (accountType === "savings") return "Savings";
+  if (accountType === "meba_daakye") return "Meba Daakye";
+  return null;
+}
+
 /** Sent after a registration is approved. Uses the full account number. */
 export function buildAccountOpenedMessage(input: {
   brand: string;
   accountNumber: string;
   customerName?: string;
+  accountType?: string | null;
 }): { text: string; subject: string } {
   const brand = input.brand.slice(0, 40);
   const accountNumber = input.accountNumber.trim();
   const name = input.customerName?.trim();
   const greeting = name ? `${name}, your` : "Your";
+  const product = accountOpenedProductLabel(input.accountType);
+  const productPhrase = product ? `${product} account` : "account";
   return {
-    subject: `${brand} — account created`,
-    text: `${brand}: ${greeting} account has been created successfully. Your account number is ${accountNumber}.`
+    subject: `${brand} — ${product ? `${product} account` : "account"} created`,
+    text: `${brand}: ${greeting} ${productPhrase} has been created successfully. Your account number is ${accountNumber}.`
   };
 }

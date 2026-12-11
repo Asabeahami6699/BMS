@@ -2,6 +2,7 @@ import {
   assignCustomerFieldAgentSchema,
   createCustomerInputSchema,
   customerRegistrationInputSchema,
+  mebaEmergencyWithdrawalSchema,
   rejectCustomerSchema,
   roleMayApprove,
   scheduleNextCardDailySusuSchema,
@@ -43,9 +44,13 @@ import {
 
   scheduleNextCardDailySusu,
 
+  lookupMebaControllerCustomer,
+
   searchActiveCustomers,
 
   submitCustomerRegistration,
+
+  transitionMebaDaakyeToAdult,
 
   updateCustomerDetails,
 
@@ -57,6 +62,7 @@ import {
 import { getCustomerBootstrap } from "../services/customerBootstrapService.js";
 import { listDormantSusuCustomers } from "../services/susuRiskAlertsService.js";
 import { getApprovalWorkflow } from "../services/approvalWorkflowService.js";
+import { recordMebaEmergencyWithdrawal } from "../services/transactionService.js";
 
 import {
   approveBalanceDisclosure,
@@ -304,6 +310,25 @@ customersRouter.get("/search", requirePermission("customers.read"), async (req, 
 
   }
 
+});
+
+customersRouter.get("/meba-controller", requirePermission("customers.read"), async (req, res) => {
+  const context = req.userContext;
+  if (!context) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  const phone = typeof req.query.phone === "string" ? req.query.phone : "";
+  const ghanaCardNumber =
+    typeof req.query.ghanaCardNumber === "string" ? req.query.ghanaCardNumber : "";
+  try {
+    const match = await lookupMebaControllerCustomer(context.tenantId, phone, ghanaCardNumber);
+    res.json(match);
+  } catch (error) {
+    res.status(500).json({
+      error: error instanceof Error ? error.message : "Controller lookup failed"
+    });
+  }
 });
 
 customersRouter.get(
@@ -1114,6 +1139,82 @@ customersRouter.post(
     } catch (error) {
       res.status(400).json({
         error: error instanceof Error ? error.message : "Failed to upgrade customer KYC"
+      });
+    }
+  }
+);
+
+customersRouter.post(
+  "/:customerId/meba-transition",
+  requireAnyPermission("customers.create", "customers.read"),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (!CUSTOMER_EDIT_ROLES.has(context.role)) {
+      res.status(403).json({ error: "Only office staff can unlock a Meba Daakye account at age 18" });
+      return;
+    }
+    try {
+      const customerId = String(req.params.customerId);
+      const before = await getCustomerById(context.tenantId, customerId);
+      const updated = await transitionMebaDaakyeToAdult(
+        context.tenantId,
+        customerId,
+        context.userId
+      );
+      setRequestAuditContext(req, {
+        entityType: "customer",
+        entityId: customerId,
+        action: `Unlocked Meba Daakye as adult (${updated.fullName})`,
+        before: { mebaDaakye: before?.mebaDaakye ?? null },
+        after: { mebaDaakye: updated.mebaDaakye ?? null },
+        metadata: {
+          securityCategory: "meba_daakye_transition",
+          customerName: updated.fullName,
+          accountNumber: updated.accountNumber ?? null
+        }
+      });
+      res.json(updated);
+    } catch (error) {
+      res.status(400).json({
+        error: error instanceof Error ? error.message : "Could not unlock Meba Daakye"
+      });
+    }
+  }
+);
+
+customersRouter.post(
+  "/:customerId/meba-emergency-withdrawal",
+  requirePermission("transactions.create.withdrawal"),
+  validateBody(mebaEmergencyWithdrawalSchema),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const customerId = String(req.params.customerId);
+      const transaction = await recordMebaEmergencyWithdrawal(context, customerId, req.body);
+      setRequestAuditContext(req, {
+        entityType: "transaction",
+        entityId: transaction.id,
+        action: `Meba Daakye emergency withdrawal GHS ${transaction.amount} (${customerId})`,
+        metadata: {
+          highRisk: true,
+          securityCategory: "meba_emergency_withdrawal",
+          customerId,
+          amount: transaction.amount,
+          reason: typeof req.body?.reason === "string" ? req.body.reason : ""
+        }
+      });
+      res.status(201).json(transaction);
+    } catch (error) {
+      res.status(400).json({
+        error: error instanceof Error ? error.message : "Could not post emergency withdrawal"
       });
     }
   }

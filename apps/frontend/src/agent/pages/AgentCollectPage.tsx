@@ -612,7 +612,8 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
                   </p>
                   <p className="muted">
                     {customer.accountNumber ?? "No account #"} · GHS{" "}
-                    {formatAccountAmount(customer.dailyContributionAmount)}/day
+                    {formatAccountAmount(customer.dailyContributionAmount)}
+                    {customer.accountType === "meba_daakye" ? " planned" : "/day"}
                   </p>
                 </button>
               );

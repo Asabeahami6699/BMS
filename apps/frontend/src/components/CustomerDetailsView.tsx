@@ -2,19 +2,29 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   ASSIGNMENT_CHANGE_SOURCE_LABELS,
   CUSTOMER_ID_CARD_TYPE_OPTIONS,
+  MEBA_CONTRIBUTION_CADENCE_LABELS,
+  MEBA_CONTROLLER_NOTICE,
+  MEBA_DAAKYE_ADULT_AGE,
   SAVINGS_INITIAL_DEPOSIT_GHS,
   SUSU_COMMISSION_DEBIT_TAG,
   SUSU_COMMISSION_REFUND_TAG,
+  ageInFullYears,
   formatAccountAmount,
   formatGhanaCardInput,
   formatIdCardTypeLabel,
+  isMebaDaakyeAccount,
   ledgerDisplayReason,
+  mebaContributionPeriodLabel,
+  mebaWithdrawalUnlocked,
+  resolveMebaWithdrawalHold,
   type CustomerAssignmentHistory
 } from "@bms/shared";
 import type { AccountType, Customer } from "../app/api";
 import {
   listCustomerAssignmentHistory,
+  postMebaEmergencyWithdrawal,
   scheduleCustomerNextCardDailySusu,
+  transitionMebaDaakyeToAdult,
   upgradeCustomerKyc
 } from "../app/api";
 import { SusuReversalDialog } from "../app/SusuReversalDialog";
@@ -162,6 +172,10 @@ export function CustomerDetailsView({
   const [upgradeIdNumber, setUpgradeIdNumber] = useState("");
   const [savingKycUpgrade, setSavingKycUpgrade] = useState(false);
   const [assignmentHistory, setAssignmentHistory] = useState<CustomerAssignmentHistory[]>([]);
+  const [emergencyAmount, setEmergencyAmount] = useState("");
+  const [emergencyReason, setEmergencyReason] = useState("");
+  const [savingEmergency, setSavingEmergency] = useState(false);
+  const [savingTransition, setSavingTransition] = useState(false);
 
   const liveCustomer = useCustomersStore((s) =>
     s.customers.find((c) => c.id === customerProp.id)
@@ -249,6 +263,7 @@ export function CustomerDetailsView({
   const status = statusLabel ?? STATUS_LABELS[customer.status] ?? customer.status;
   const address = [customer.location, customer.houseNumber].filter(Boolean).join(", ") || "—";
   const isSavings = customer.accountType === "savings";
+  const isMeba = isMebaDaakyeAccount(customer.accountType);
   const isSimplifiedKyc = customer.kycTier === "simplified";
   const hasKyc = isSimplifiedKyc
     ? Boolean(customer.photoUrl && customer.kycIntroducer?.ghanaCardNumber)
@@ -286,6 +301,57 @@ export function CustomerDetailsView({
       setSavingKycUpgrade(false);
     }
   }
+
+  async function handleMebaTransition() {
+    setSavingTransition(true);
+    try {
+      await transitionMebaDaakyeToAdult(customer.id);
+      await Promise.all([
+        useCustomersStore.getState().refreshSilent(),
+        useCustomerLedgerStore.getState().ensureDetail(customer.id, { force: true })
+      ]);
+      showToast("Meba Daakye unlocked for adult withdrawals", "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not unlock this account", "error");
+    } finally {
+      setSavingTransition(false);
+    }
+  }
+
+  async function handleMebaEmergency() {
+    const amount = Number(emergencyAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      showToast("Enter an emergency payout amount", "error");
+      return;
+    }
+    if (emergencyReason.trim().length < 8) {
+      showToast("Enter a clear emergency reason", "error");
+      return;
+    }
+    setSavingEmergency(true);
+    try {
+      await postMebaEmergencyWithdrawal(customer.id, {
+        amount,
+        reason: emergencyReason.trim(),
+        transactionBranchId: customer.homeBranchId
+      });
+      await Promise.all([
+        useCustomersStore.getState().refreshSilent(),
+        useCustomerLedgerStore.getState().ensureDetail(customer.id, { force: true })
+      ]);
+      setEmergencyAmount("");
+      setEmergencyReason("");
+      showToast("Emergency withdrawal posted on the child ledger", "success");
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Could not post emergency withdrawal",
+        "error"
+      );
+    } finally {
+      setSavingEmergency(false);
+    }
+  }
+
   const initials = customer.fullName
     .split(/\s+/)
     .slice(0, 2)
@@ -321,6 +387,12 @@ export function CustomerDetailsView({
     user?.role === "coordinator" ||
     user?.role === "teller" ||
     user?.role === "customer_service";
+  const canMebaTransition =
+    user?.role === "admin" ||
+    user?.role === "super_admin" ||
+    user?.role === "coordinator" ||
+    user?.role === "customer_service";
+  const canMebaEmergency = officeCanEditDailySusu;
   const canScheduleDailySusu =
     customer.accountType === "susu" &&
     (customer.status === "active" || customer.status === "pending_activation") &&
@@ -405,9 +477,10 @@ export function CustomerDetailsView({
     currentLockedAmount < effectiveLockedAmount;
   const loanCollateralLocked = Math.max(0, customer.loanCollateralLocked ?? 0);
   const loanReserveAmount = Math.max(0, customer.loanReserveAmount ?? 0);
+  const mebaHold = resolveMebaWithdrawalHold(customer, accountBalance);
   const withdrawableBalance = Math.max(
     0,
-    accountBalance - effectiveLockedAmount - loanCollateralLocked - loanReserveAmount
+    accountBalance - effectiveLockedAmount - loanCollateralLocked - loanReserveAmount - mebaHold
   );
   const hasLoanReserve = loanReserveAmount > 0;
   const hasLoanCollateral = loanCollateralLocked > 0;
@@ -505,11 +578,19 @@ export function CustomerDetailsView({
                       {ledgerLoading ? "…" : `GHS ${formatAccountAmount(accountBalance)}`}
                     </strong>
                   </div>
-                  {(isSavings || hasLoanReserve || hasLoanCollateral) ? (
+                  {(isSavings || isMeba || hasLoanReserve || hasLoanCollateral) ? (
                     <div className="cif-financial__balance">
                       <span className="cif-financial__balance-label">Withdrawable</span>
                       <strong className="cif-financial__balance-value">
                         {ledgerLoading ? "…" : `GHS ${formatAccountAmount(withdrawableBalance)}`}
+                      </strong>
+                    </div>
+                  ) : null}
+                  {isMeba && mebaHold > 0 ? (
+                    <div className="cif-financial__balance">
+                      <span className="cif-financial__balance-label">Child savings hold</span>
+                      <strong className="cif-financial__balance-value">
+                        GHS {formatAccountAmount(mebaHold)}
                       </strong>
                     </div>
                   ) : null}
@@ -552,6 +633,12 @@ export function CustomerDetailsView({
                   <p className="muted" role="status">
                     GHS {formatAccountAmount(loanReserveAmount)} is held for the next loan installment and
                     cannot be withdrawn while the loan is open (Susu↔Loans bridge).
+                  </p>
+                ) : null}
+                {isMeba ? (
+                  <p className="muted" role="status">
+                    {MEBA_CONTROLLER_NOTICE} Ordinary withdrawals follow the company Meba policy
+                    snapshotted on this account. This is a continuous ledger, not a Susu passbook.
                   </p>
                 ) : null}
 
@@ -725,11 +812,21 @@ export function CustomerDetailsView({
 
           <div className="cif-metrics" role="list">
             <div className="cif-metric" role="listitem">
-              <span className="cif-metric__label">Daily plan</span>
+              <span className="cif-metric__label">
+                {isMeba ? "Contribution plan" : "Daily plan"}
+              </span>
               <strong className="cif-metric__value">
                 {customer.dailyContributionAmount > 0
-                  ? `GHS ${formatAccountAmount(customer.dailyContributionAmount)}`
-                  : "—"}
+                  ? `GHS ${formatAccountAmount(customer.dailyContributionAmount)}${
+                      isMeba
+                        ? mebaContributionPeriodLabel(customer.mebaDaakye?.contributionCadence)
+                        : ""
+                    }`
+                  : isMeba
+                    ? MEBA_CONTRIBUTION_CADENCE_LABELS[
+                        customer.mebaDaakye?.contributionCadence ?? "flexible"
+                      ]
+                    : "—"}
               </strong>
             </div>
             <div className="cif-metric" role="listitem">
@@ -919,10 +1016,27 @@ export function CustomerDetailsView({
                   label="Contribution"
                   value={
                     customer.dailyContributionAmount > 0
-                      ? `GHS ${formatAccountAmount(customer.dailyContributionAmount)} / day`
-                      : "Not configured"
+                      ? `GHS ${formatAccountAmount(customer.dailyContributionAmount)}${
+                          isMeba
+                            ? mebaContributionPeriodLabel(customer.mebaDaakye?.contributionCadence)
+                            : " / day"
+                        }`
+                      : isMeba
+                        ? MEBA_CONTRIBUTION_CADENCE_LABELS[
+                            customer.mebaDaakye?.contributionCadence ?? "flexible"
+                          ]
+                        : "Not configured"
                   }
                 />
+                {isMeba && customer.mebaDaakye?.targetAmount ? (
+                  <InfoRow
+                    label="Target"
+                    value={`GHS ${formatAccountAmount(customer.mebaDaakye.targetAmount)}`}
+                  />
+                ) : null}
+                {isMeba && customer.mebaDaakye?.maturityDate ? (
+                  <InfoRow label="Maturity" value={customer.mebaDaakye.maturityDate} />
+                ) : null}
                 {canScheduleDailySusu && emptyBook ? (
                   <InfoRow
                     label="Rate change"
@@ -1098,9 +1212,77 @@ export function CustomerDetailsView({
                   <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
                 </svg>
               }
-              title="Next of kin"
+              title={isMeba ? "Controller (not the owner)" : "Next of kin"}
             >
-              {customer.nextOfKin ? (
+              {isMeba && customer.mebaDaakye ? (
+                <div className="cif-grid">
+                  <InfoRow label="Name" value={customer.mebaDaakye.guardian.fullName} fullWidth />
+                  <InfoRow label="Relationship" value={customer.mebaDaakye.guardian.relationship} />
+                  <InfoRow label="Phone" value={customer.mebaDaakye.guardian.phone} />
+                  <InfoRow
+                    label="Ghana Card"
+                    value={customer.mebaDaakye.guardian.ghanaCardNumber}
+                  />
+                  <InfoRow
+                    label="Linked account"
+                    value={
+                      customer.mebaDaakye.guardian.controllerCustomerId
+                        ? "Yes — existing AABanker customer"
+                        : "Not linked"
+                    }
+                    fullWidth
+                  />
+                  <p className="muted cif-footnote" style={{ gridColumn: "1 / -1" }}>
+                    {MEBA_CONTROLLER_NOTICE}
+                  </p>
+                  {canMebaTransition &&
+                  !customer.mebaDaakye.transitionedAt &&
+                  (ageInFullYears(customer.dateOfBirth) ?? 0) >= MEBA_DAAKYE_ADULT_AGE ? (
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={savingTransition}
+                        onClick={() => void handleMebaTransition()}
+                      >
+                        {savingTransition ? "Unlocking…" : "Unlock withdrawals (age 18)"}
+                      </button>
+                    </div>
+                  ) : null}
+                  {canMebaEmergency &&
+                  customer.status === "active" &&
+                  customer.mebaDaakye.emergencyWithdrawalsEnabled !== false &&
+                  !mebaWithdrawalUnlocked(customer.mebaDaakye, customer.dateOfBirth) ? (
+                    <div className="cif-grid" style={{ gridColumn: "1 / -1" }}>
+                      <p className="muted">Emergency withdrawal (skips the child-savings hold)</p>
+                      <label className="field">
+                        <span>Amount (GHS)</span>
+                        <input
+                          inputMode="decimal"
+                          value={emergencyAmount}
+                          onChange={(e) => setEmergencyAmount(e.target.value)}
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Reason</span>
+                        <input
+                          value={emergencyReason}
+                          onChange={(e) => setEmergencyReason(e.target.value)}
+                          placeholder="Why this payout is needed"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={savingEmergency}
+                        onClick={() => void handleMebaEmergency()}
+                      >
+                        {savingEmergency ? "Posting…" : "Post emergency withdrawal"}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : customer.nextOfKin ? (
                 <div className="cif-grid">
                   <InfoRow label="Name" value={customer.nextOfKin.fullName} fullWidth />
                   <InfoRow label="Phone" value={customer.nextOfKin.phone} />

@@ -30,9 +30,19 @@ function isPublicAiPath(path: string, method: string): boolean {
   return path === "/api/v1/ai/status" && method === "GET";
 }
 
+function isPublicHomeSusuPath(path: string, method: string): boolean {
+  return method === "GET" && /^\/api\/v1\/public\/home-susu\/[^/]+$/.test(path);
+}
+
 export async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
   const path = req.originalUrl.split("?")[0] ?? req.path;
-  if ((PUBLIC_PATHS.has(path) && req.method === "POST") || isPublicCompanyBranding(path, req.method) || isPublicChatPath(path, req.method) || isPublicAiPath(path, req.method)) {
+  if (
+    (PUBLIC_PATHS.has(path) && req.method === "POST") ||
+    isPublicCompanyBranding(path, req.method) ||
+    isPublicChatPath(path, req.method) ||
+    isPublicAiPath(path, req.method) ||
+    isPublicHomeSusuPath(path, req.method)
+  ) {
     next();
     return;
   }

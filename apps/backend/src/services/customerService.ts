@@ -18,7 +18,17 @@ import {
   type Customer,
   type CustomerRegistrationInput,
   type KycIntroducerDetails,
-  type NextOfKinDetails
+  type NextOfKinDetails,
+  isMebaDaakyeAccount,
+  isMebaMinor,
+  MEBA_DAAKYE_ADULT_AGE,
+  mebaControllerCardKey,
+  mebaControllerPhoneKey,
+  mebaDaakyeDetailsSchema,
+  resolveMebaPolicyFromDetails,
+  resolveMebaWithdrawalHold,
+  snapshotMebaDetailsFromRegistration,
+  type MebaDaakyeDetails
 } from "@bms/shared";
 import { listTenantFieldAgents } from "./authService.js";
 
@@ -164,6 +174,101 @@ function isMissingSavingsInitialDepositColumn(message: string): boolean {
   return /initial_deposit_amount|initial_deposit_credited_at|initial_deposit_cash_holder|initial_deposit_settled_batch_id|savings_lock_timing|savings_lock_target_amount/i.test(
     message
   );
+}
+
+function isMissingMebaDaakyeColumn(message: string): boolean {
+  return /meba_daakye/i.test(message);
+}
+
+function stripMebaDaakyeColumn(row: Record<string, unknown>): Record<string, unknown> {
+  const copy = { ...row };
+  delete copy.meba_daakye;
+  return copy;
+}
+
+function parseMebaDaakyeColumn(value: unknown): MebaDaakyeDetails | undefined {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const parsed = mebaDaakyeDetailsSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export async function lookupMebaControllerCustomer(
+  tenantId: string,
+  phone: string | undefined,
+  ghanaCardNumber?: string | undefined
+): Promise<Customer | null> {
+  const phoneKey = mebaControllerPhoneKey(phone);
+  const cardKey = mebaControllerCardKey(ghanaCardNumber);
+  if (!phoneKey && !cardKey) {
+    return null;
+  }
+  const all = await listCustomers(tenantId, { status: "active", light: true });
+  const match = all.find((customer) => {
+    if (customer.accountType === "meba_daakye") {
+      return false;
+    }
+    const phoneHit = Boolean(phoneKey && mebaControllerPhoneKey(customer.phone) === phoneKey);
+    const cardHit = Boolean(cardKey && mebaControllerCardKey(customer.idCardNumber) === cardKey);
+    return phoneHit || cardHit;
+  });
+  return match ?? null;
+}
+
+async function applyMebaControllerLink(
+  tenantId: string,
+  payload: CustomerRegistrationInput
+): Promise<void> {
+  if (payload.accountType !== "meba_daakye" || !payload.mebaDaakye) {
+    return;
+  }
+  const linked = await lookupMebaControllerCustomer(
+    tenantId,
+    payload.mebaDaakye.guardian.phone,
+    payload.mebaDaakye.guardian.ghanaCardNumber
+  );
+  if (!linked) {
+    return;
+  }
+  payload.mebaDaakye = {
+    ...payload.mebaDaakye,
+    guardian: {
+      ...payload.mebaDaakye.guardian,
+      controllerCustomerId: linked.id,
+      fullName: payload.mebaDaakye.guardian.fullName || linked.fullName,
+      location: payload.mebaDaakye.guardian.location || linked.location,
+      houseNumber: payload.mebaDaakye.guardian.houseNumber || linked.houseNumber
+    }
+  };
+}
+
+async function persistMebaDaakyeDetails(
+  tenantId: string,
+  customerId: string,
+  details: MebaDaakyeDetails
+): Promise<void> {
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const { error } = await supabase
+      .from("customers")
+      .update({ meba_daakye: details })
+      .eq("tenant_id", tenantId)
+      .eq("id", customerId);
+    if (error) {
+      if (isMissingMebaDaakyeColumn(error.message)) {
+        throw new Error("Meba Daakye is not enabled on this database yet. Apply migration 117.");
+      }
+      throw new Error(`Failed to save Meba Daakye details: ${error.message}`);
+    }
+    return;
+  }
+  const customers = getTenantCustomers(tenantId);
+  const idx = customers.findIndex((c) => c.id === customerId);
+  if (idx >= 0) {
+    customers[idx] = { ...customers[idx]!, mebaDaakye: details };
+    setTenantCustomers(tenantId, customers);
+  }
 }
 
 /** Normalizes a Ghana phone number to its trailing 9 national digits for duplicate matching. */
@@ -379,6 +484,9 @@ function mapCustomerRow(row: Record<string, unknown>): Customer {
           }
         : {}),
     nextOfKin: mapNextOfKinFromRow(row),
+    ...(parseMebaDaakyeColumn(row.meba_daakye)
+      ? { mebaDaakye: parseMebaDaakyeColumn(row.meba_daakye) }
+      : {}),
     accountNumber: row.account_number ? String(row.account_number) : undefined,
 
     rejectionReason: row.rejection_reason ? String(row.rejection_reason) : undefined,
@@ -469,6 +577,7 @@ function insertRowFromCustomer(
     assigned_field_agent_id: customer.assignedFieldAgentId ?? null,
     created_by_field_agent_id: customer.createdByFieldAgentId,
     daily_contribution_amount: customer.dailyContributionAmount,
+    meba_daakye: customer.mebaDaakye ?? null,
     status: customer.status
   };
   if (options?.offlineClientId) {
@@ -508,7 +617,12 @@ export function updateCustomerSavingsLockInMemory(
 export async function getCustomerWithdrawableBalance(
   tenantId: string,
   customerId: string,
-  options?: { /** When true, next installment reserve may be used (loan repayment debit). */ allowLoanReserve?: boolean }
+  options?: {
+    /** When true, next installment reserve may be used (loan repayment debit). */
+    allowLoanReserve?: boolean;
+    /** Emergency Meba Daakye payout: skip the child-savings hold (policy still checked by the caller). */
+    mebaEmergency?: boolean;
+  }
 ): Promise<number> {
   const customer = await getCustomerById(tenantId, customerId);
   if (!customer) {
@@ -516,6 +630,7 @@ export async function getCustomerWithdrawableBalance(
   }
   const total = await computeCustomerBalance(tenantId, customerId);
   const locked = resolveSavingsEffectiveLockAmount(customer);
+  const mebaHold = options?.mebaEmergency ? 0 : resolveMebaWithdrawalHold(customer, total);
   const collateral = customer.loanCollateralLocked ?? 0;
   let loanReserve = 0;
   if (!options?.allowLoanReserve) {
@@ -526,7 +641,7 @@ export async function getCustomerWithdrawableBalance(
       loanReserve = 0;
     }
   }
-  return Math.max(0, total - locked - collateral - loanReserve);
+  return Math.max(0, total - locked - mebaHold - collateral - loanReserve);
 }
 
 export async function createCustomer(
@@ -767,6 +882,7 @@ export async function submitCustomerRegistration(
   if (formIssue) {
     throw new Error(formIssue);
   }
+  await applyMebaControllerLink(tenantId, payload);
   let resolvedInitialDepositAmount: number | undefined;
   let resolvedSavingsOpeningFeeCollected = false;
   let resolvedSavingsLockTargetAmount: number | undefined;
@@ -892,10 +1008,21 @@ export async function submitCustomerRegistration(
         }));
     }
 
+    const mebaUsesControllerPhone =
+      payload.accountType === "meba_daakye" &&
+      Boolean(
+        mebaControllerPhoneKey(payload.phone) &&
+          mebaControllerPhoneKey(payload.phone) ===
+            mebaControllerPhoneKey(payload.mebaDaakye?.guardian.phone)
+      );
+
     const matches: RecentDuplicateCustomerMatch[] = [];
     for (const c of recentCandidates) {
       const phoneMatch = Boolean(normPhone && normalizePhoneForMatch(c.phone) === normPhone);
       const idMatch = Boolean(normId && normalizeGhanaCardForMatch(c.idCardNumber) === normId);
+      if (mebaUsesControllerPhone && phoneMatch && !idMatch) {
+        continue;
+      }
       if (phoneMatch || idMatch) {
         matches.push({
           id: c.id,
@@ -958,7 +1085,14 @@ export async function submitCustomerRegistration(
     initialDepositAmount: resolvedInitialDepositAmount,
     savingsLockTargetAmount: resolvedSavingsLockTargetAmount,
     nextOfKin:
-      normalized.nextOfKin?.fullName && normalized.nextOfKin.phone && normalized.nextOfKin.location
+      payload.accountType === "meba_daakye" && payload.mebaDaakye
+        ? {
+            fullName: payload.mebaDaakye.guardian.fullName,
+            phone: payload.mebaDaakye.guardian.phone,
+            location: payload.mebaDaakye.guardian.location ?? payload.location,
+            houseNumber: payload.mebaDaakye.guardian.houseNumber ?? normalized.houseNumber
+          }
+        : normalized.nextOfKin?.fullName && normalized.nextOfKin.phone && normalized.nextOfKin.location
         ? {
             fullName: normalized.nextOfKin.fullName,
             phone: normalized.nextOfKin.phone,
@@ -973,6 +1107,11 @@ export async function submitCustomerRegistration(
     createdByFieldAgentId: agentUserId,
 
     dailyContributionAmount: normalized.dailyContributionAmount ?? 0,
+
+    mebaDaakye:
+      payload.accountType === "meba_daakye" && payload.mebaDaakye
+        ? snapshotMebaDetailsFromRegistration(payload.mebaDaakye, formSetup.mebaDaakye)
+        : undefined,
 
     status: "pending_activation"
 
@@ -1020,6 +1159,12 @@ export async function submitCustomerRegistration(
           });
         }
       }
+    }
+
+    if (error && isMissingMebaDaakyeColumn(error.message)) {
+      insertPayload = stripMebaDaakyeColumn(insertPayload);
+      const retryMeba = await supabase.from("customers").insert(insertPayload);
+      error = retryMeba.error;
     }
 
     if (error) {
@@ -1528,6 +1673,7 @@ export async function resubmitCustomerRegistration(
   if (formIssue) {
     throw new Error(formIssue);
   }
+  await applyMebaControllerLink(tenantId, payload);
 
   let resolvedInitialDepositAmount: number | undefined;
   let resolvedSavingsOpeningFeeCollected = false;
@@ -1620,6 +1766,10 @@ export async function resubmitCustomerRegistration(
         ? payload.assignedFieldAgentId
         : existing.assignedFieldAgentId,
     dailyContributionAmount: normalized.dailyContributionAmount ?? 0,
+    mebaDaakye:
+      payload.accountType === "meba_daakye" && payload.mebaDaakye
+        ? snapshotMebaDetailsFromRegistration(payload.mebaDaakye, formSetup.mebaDaakye)
+        : existing.mebaDaakye,
     rejectionReason: undefined,
     status: "pending_activation"
   });
@@ -1876,6 +2026,7 @@ async function enrichCustomersWithAccountBalances(
     }
     const accountBalance = Math.round((totals.get(customer.id) ?? 0) * 100) / 100;
     const locked = resolveSavingsEffectiveLockAmount(customer);
+    const mebaHold = resolveMebaWithdrawalHold(customer, accountBalance);
     const collateral = customer.loanCollateralLocked ?? 0;
     const loanReserveAmount = reservesByCustomer.get(customer.id) ?? 0;
     return customerSchema.parse({
@@ -1886,7 +2037,7 @@ async function enrichCustomersWithAccountBalances(
       loanQualificationSuggestedMaxGhs: undefined,
       withdrawableBalance:
         Math.round(
-          Math.max(0, accountBalance - locked - collateral - loanReserveAmount) * 100
+          Math.max(0, accountBalance - locked - mebaHold - collateral - loanReserveAmount) * 100
         ) / 100
     });
   });
@@ -1932,6 +2083,7 @@ const LIGHT_CUSTOMER_COLUMNS = [
   "assigned_field_agent_id",
   "created_by_field_agent_id",
   "daily_contribution_amount",
+  "meba_daakye",
   "pending_daily_contribution_amount",
   "pending_daily_contribution_set_at",
   "locked_balance",
@@ -2659,21 +2811,55 @@ export async function updateCustomerDetails(
         ? "full"
         : existing.kycTier;
 
+  let nextMeba = existing.mebaDaakye;
+  if (existing.accountType === "meba_daakye" && payload.mebaDaakye) {
+    const merged = mebaDaakyeDetailsSchema.parse({
+      ...existing.mebaDaakye,
+      ...payload.mebaDaakye,
+      guardian: {
+        ...existing.mebaDaakye?.guardian,
+        ...payload.mebaDaakye.guardian
+      }
+    });
+    const linked = await lookupMebaControllerCustomer(
+      tenantId,
+      merged.guardian.phone,
+      merged.guardian.ghanaCardNumber
+    );
+    nextMeba = linked
+      ? {
+          ...merged,
+          guardian: {
+            ...merged.guardian,
+            controllerCustomerId: linked.id,
+            fullName: merged.guardian.fullName || linked.fullName
+          }
+        }
+      : merged;
+  }
+
   const nextOfKin =
-    payload.nextOfKin === undefined
-      ? existing.nextOfKin
-      : payload.nextOfKin === null
-        ? undefined
-        : payload.nextOfKin.fullName?.trim() &&
-            payload.nextOfKin.phone?.trim() &&
-            payload.nextOfKin.location?.trim()
-          ? {
-              fullName: payload.nextOfKin.fullName.trim(),
-              phone: payload.nextOfKin.phone.trim(),
-              location: payload.nextOfKin.location.trim(),
-              houseNumber: payload.nextOfKin.houseNumber?.trim() || undefined
-            }
-          : undefined;
+    existing.accountType === "meba_daakye" && nextMeba
+      ? {
+          fullName: nextMeba.guardian.fullName,
+          phone: nextMeba.guardian.phone,
+          location: nextMeba.guardian.location ?? existing.location,
+          houseNumber: nextMeba.guardian.houseNumber
+        }
+      : payload.nextOfKin === undefined
+        ? existing.nextOfKin
+        : payload.nextOfKin === null
+          ? undefined
+          : payload.nextOfKin.fullName?.trim() &&
+              payload.nextOfKin.phone?.trim() &&
+              payload.nextOfKin.location?.trim()
+            ? {
+                fullName: payload.nextOfKin.fullName.trim(),
+                phone: payload.nextOfKin.phone.trim(),
+                location: payload.nextOfKin.location.trim(),
+                houseNumber: payload.nextOfKin.houseNumber?.trim() || undefined
+              }
+            : undefined;
 
   const nextAssignedAgentId =
     payload.assignedFieldAgentId === undefined
@@ -2704,6 +2890,7 @@ export async function updateCustomerDetails(
         ? existing.idCardPhotoUrl
         : payload.idCardPhotoUrl || undefined,
     nextOfKin,
+    mebaDaakye: nextMeba,
     homeBranchId: nextHomeBranchId,
     assignedFieldAgentId: nextAssignedAgentId
   });
@@ -2730,7 +2917,8 @@ export async function updateCustomerDetails(
       next_of_kin_house_number: nextCustomer.nextOfKin?.houseNumber ?? null,
       next_of_kin: kinSummary(nextCustomer.nextOfKin),
       home_branch_id: nextCustomer.homeBranchId,
-      assigned_field_agent_id: nextCustomer.assignedFieldAgentId ?? null
+      assigned_field_agent_id: nextCustomer.assignedFieldAgentId ?? null,
+      meba_daakye: nextCustomer.mebaDaakye ?? null
     };
 
     let { data, error } = await supabase
@@ -2740,6 +2928,19 @@ export async function updateCustomerDetails(
       .eq("id", customerId)
       .select("*")
       .single();
+
+    if (error && isMissingMebaDaakyeColumn(error.message)) {
+      dbPatch = stripMebaDaakyeColumn(dbPatch);
+      const retryMeba = await supabase
+        .from("customers")
+        .update(dbPatch)
+        .eq("tenant_id", tenantId)
+        .eq("id", customerId)
+        .select("*")
+        .single();
+      data = retryMeba.data;
+      error = retryMeba.error;
+    }
 
     if (error && isMissingIdCardTypeColumn(error.message)) {
       dbPatch = stripKycColumns(dbPatch);
@@ -3259,6 +3460,61 @@ export async function upgradeCustomerToFullKyc(
     ...(payload.idCardPhotoUrl ? { idCardPhotoUrl: payload.idCardPhotoUrl } : {})
   };
   return updated;
+}
+
+export async function transitionMebaDaakyeToAdult(
+  tenantId: string,
+  customerId: string,
+  actorUserId: string
+): Promise<Customer> {
+  const existing = await getCustomerById(tenantId, customerId);
+  if (!existing) {
+    throw new Error("Customer not found");
+  }
+  if (!isMebaDaakyeAccount(existing.accountType) || !existing.mebaDaakye) {
+    throw new Error("This is not a Meba Daakye account.");
+  }
+  if (existing.mebaDaakye.transitionedAt) {
+    return existing;
+  }
+  if (isMebaMinor(existing.dateOfBirth)) {
+    throw new Error(
+      `Meba Daakye stays locked until the child is ${MEBA_DAAKYE_ADULT_AGE}. Record an emergency withdrawal if policy allows an earlier payout.`
+    );
+  }
+  const nextDetails: MebaDaakyeDetails = {
+    ...existing.mebaDaakye,
+    transitionedAt: new Date().toISOString(),
+    transitionedByUserId: actorUserId
+  };
+  await persistMebaDaakyeDetails(tenantId, customerId, nextDetails);
+  return (await getCustomerById(tenantId, customerId)) ?? { ...existing, mebaDaakye: nextDetails };
+}
+
+export async function prepareMebaEmergencyWithdrawal(
+  tenantId: string,
+  customerId: string,
+  amount: number
+): Promise<{ customer: Customer; maxAmount: number }> {
+  const customer = await getCustomerById(tenantId, customerId);
+  if (!customer) {
+    throw new Error("Customer not found");
+  }
+  if (!isMebaDaakyeAccount(customer.accountType) || !customer.mebaDaakye) {
+    throw new Error("Emergency withdrawals are only for Meba Daakye accounts.");
+  }
+  const policy = resolveMebaPolicyFromDetails(customer.mebaDaakye);
+  if (!policy.emergencyWithdrawalsEnabled) {
+    throw new Error("Emergency withdrawals are turned off for this company's Meba Daakye policy.");
+  }
+  const ledger = await computeCustomerBalance(tenantId, customerId);
+  const maxAmount = Math.round(((Math.max(0, ledger) * policy.emergencyMaxPercent) / 100) * 100) / 100;
+  if (amount > maxAmount + 0.001) {
+    throw new Error(
+      `Emergency payout cannot exceed GHS ${formatAccountAmount(maxAmount)} (${policy.emergencyMaxPercent}% of the child account).`
+    );
+  }
+  return { customer, maxAmount };
 }
 
 export { QUALIFYING_TX_TYPES };

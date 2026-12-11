@@ -6,6 +6,8 @@ import { useToast } from "../../components/Toast";
 import { toUserFacingError } from "../../lib/networkError";
 import { AgentCashVariancePanel } from "../components/AgentCashVariancePanel";
 import { OfflineSyncInspector } from "../components/OfflineSyncInspector";
+import { hasTenantModule } from "@bms/shared";
+import { useAuth } from "../../auth/AuthContext";
 import { useFieldAgentCapabilities } from "../hooks/useFieldAgentCapabilities";
 import { useAgentCollectionStore } from "../stores/agentCollectionStore";
 import { useAgentCustomerStore, selectCustomerStats } from "../stores/agentCustomerStore";
@@ -13,7 +15,9 @@ import { useAgentWithdrawalActivityStore } from "../stores/agentWithdrawalActivi
 
 export function AgentHomePage() {
   const { showToast } = useToast();
+  const { user } = useAuth();
   const { canRegisterCustomers, canRequestWithdrawals } = useFieldAgentCapabilities();
+  const showHomeSusu = hasTenantModule(user?.subscribedModules, "home_susu");
   const online = typeof navigator === "undefined" ? true : navigator.onLine;
   const stats = useAgentCustomerStore(useShallow(selectCustomerStats));
   const hydrated = useAgentCustomerStore((s) => s.hydrated);
@@ -144,6 +148,12 @@ export function AgentHomePage() {
               : "Browse and collect from your customers"}
           </p>
         </Link>
+        {showHomeSusu ? (
+          <Link to="/app/agent/home-susu" className="agent-action-card agent-action-card--primary">
+            <strong>Home Susu</strong>
+            <p className="muted">Run rotating household groups and mark contributions</p>
+          </Link>
+        ) : null}
         <Link to="/app/agent/collect" className="agent-action-card">
           <strong>Daily collection</strong>
           <p className="muted">Record collections and sync when online</p>
