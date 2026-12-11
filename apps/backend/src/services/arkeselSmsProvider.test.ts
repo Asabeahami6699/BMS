@@ -161,6 +161,7 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
       notifyDeposit: true,
       notifyWithdrawal: true,
       notifyDailySusu: true,
+      notifyHomeSusu: true,
       smsChargesEnabled: false,
       smsChargeAmountGhs: 0,
       senderId: "Evans Susu"
@@ -186,6 +187,7 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
       notifyDeposit: true,
       notifyWithdrawal: true,
       notifyDailySusu: true,
+      notifyHomeSusu: true,
       smsChargesEnabled: false,
       smsChargeAmountGhs: 0,
       senderId: "Evans Susu"
@@ -442,6 +444,7 @@ describe("Arkesel v2 transport, transient retry, delivery verification & sendTes
       notifyDeposit: true,
       notifyWithdrawal: true,
       notifyDailySusu: true,
+      notifyHomeSusu: true,
       smsChargesEnabled: false,
       smsChargeAmountGhs: 0,
       senderId: "Evans Susu"
