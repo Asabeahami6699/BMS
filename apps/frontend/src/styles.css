@@ -24712,6 +24712,79 @@ button.cif-ledger__row:hover {
   font-weight: 600;
 }
 
+.ledger-passbook-scroll {
+  overflow-x: auto;
+}
+
+.ledger-passbook-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-passbook.is-compact .ledger-passbook-table {
+  font-size: 0.78rem;
+}
+
+.ledger-passbook-table th,
+.ledger-passbook-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.38rem 0.45rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ledger-passbook-table th:first-child,
+.ledger-passbook-table td:first-child,
+.ledger-passbook-table th:last-child,
+.ledger-passbook-table td:last-child {
+  text-align: left;
+}
+
+.ledger-passbook-table th {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.ledger-passbook-amt--deposit {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.ledger-passbook-amt--withdrawal {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.ledger-passbook-row.is-blank td {
+  height: 1.7rem;
+}
+
+.ledger-passbook-row.is-brought-forward td {
+  font-weight: 700;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.ledger-passbook-row.is-reversed {
+  opacity: 0.62;
+}
+
+.ledger-passbook-reversed {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.ledger-passbook-poster {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
 /* Susu Cycle & Commission Reference Guide Modal */
 .cycle-guide {
   display: flex;

@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
+  DEFAULT_LEDGER_PASSBOOK_LAYOUT,
+  DEFAULT_LEDGER_PASSBOOK_LINES,
   DEFAULT_MEBA_DAAKYE_POLICY,
+  LEDGER_PASSBOOK_LINES_MAX,
+  LEDGER_PASSBOOK_LINES_MIN,
   MEBA_CONTRIBUTION_CADENCE_LABELS,
   MEBA_CONTROLLER_NOTICE,
   MEBA_WITHDRAWAL_MODE_LABELS,
+  clampLedgerPassbookLines,
   defaultRegistrationFormSetup,
   type MebaContributionCadence,
   type MebaWithdrawalMode,
@@ -330,7 +335,15 @@ export function SettingsFormSetupPage() {
       forms: setup.forms.map((form) => ({
         ...form,
         defaultDailyContributionGhs: Number(dailyAmounts[form.id] === "" ? 0 : dailyAmounts[form.id])
-      }))
+      })),
+      ledgerPassbook: {
+        savingsLines: clampLedgerPassbookLines(
+          setup.ledgerPassbook?.savingsLines ?? DEFAULT_LEDGER_PASSBOOK_LINES
+        ),
+        mebaDaakyeLines: clampLedgerPassbookLines(
+          setup.ledgerPassbook?.mebaDaakyeLines ?? DEFAULT_LEDGER_PASSBOOK_LINES
+        )
+      }
     };
     try {
       await saveFormSetup(next);
@@ -571,13 +584,105 @@ export function SettingsFormSetupPage() {
         ))}
       </div>
 
+      <section className="form-setup-kyc-card" aria-label="Savings and Meba Daakye passbook">
+        <div className="form-setup-kyc-card__head">
+          <div>
+            <h3>Savings and Meba Daakye passbook</h3>
+            <p className="muted">
+              Each company sets how many lines fit on one page. Deposits and withdrawals fill those
+              lines from the account ledger. On screen the last column is who posted the line. A
+              printed page leaves that column blank for a signature.
+            </p>
+          </div>
+        </div>
+        <div className="form-setup-kyc-card__controls">
+          <label className="field" style={{ maxWidth: "280px" }}>
+            <span>Savings lines per page</span>
+            <input
+              type="number"
+              min={LEDGER_PASSBOOK_LINES_MIN}
+              max={LEDGER_PASSBOOK_LINES_MAX}
+              step="1"
+              value={String(setup.ledgerPassbook?.savingsLines ?? DEFAULT_LEDGER_PASSBOOK_LINES)}
+              onChange={(event) => {
+                const num = Number(event.target.value);
+                if (!Number.isFinite(num)) {
+                  return;
+                }
+                const current = useSettingsWorkspaceStore.getState().formSetup;
+                const layout = current.ledgerPassbook ?? DEFAULT_LEDGER_PASSBOOK_LAYOUT;
+                setFormSetup({
+                  ...current,
+                  ledgerPassbook: {
+                    ...layout,
+                    savingsLines: num
+                  }
+                });
+              }}
+              onBlur={(event) => {
+                const current = useSettingsWorkspaceStore.getState().formSetup;
+                const layout = current.ledgerPassbook ?? DEFAULT_LEDGER_PASSBOOK_LAYOUT;
+                setFormSetup({
+                  ...current,
+                  ledgerPassbook: {
+                    ...layout,
+                    savingsLines: clampLedgerPassbookLines(Number(event.target.value))
+                  }
+                });
+              }}
+            />
+          </label>
+          <label className="field" style={{ maxWidth: "280px" }}>
+            <span>Meba Daakye lines per page</span>
+            <input
+              type="number"
+              min={LEDGER_PASSBOOK_LINES_MIN}
+              max={LEDGER_PASSBOOK_LINES_MAX}
+              step="1"
+              value={String(setup.ledgerPassbook?.mebaDaakyeLines ?? DEFAULT_LEDGER_PASSBOOK_LINES)}
+              onChange={(event) => {
+                const num = Number(event.target.value);
+                if (!Number.isFinite(num)) {
+                  return;
+                }
+                const current = useSettingsWorkspaceStore.getState().formSetup;
+                const layout = current.ledgerPassbook ?? DEFAULT_LEDGER_PASSBOOK_LAYOUT;
+                setFormSetup({
+                  ...current,
+                  ledgerPassbook: {
+                    ...layout,
+                    mebaDaakyeLines: num
+                  }
+                });
+              }}
+              onBlur={(event) => {
+                const current = useSettingsWorkspaceStore.getState().formSetup;
+                const layout = current.ledgerPassbook ?? DEFAULT_LEDGER_PASSBOOK_LAYOUT;
+                setFormSetup({
+                  ...current,
+                  ledgerPassbook: {
+                    ...layout,
+                    mebaDaakyeLines: clampLedgerPassbookLines(Number(event.target.value))
+                  }
+                });
+              }}
+            />
+            <p className="muted">
+              Between {LEDGER_PASSBOOK_LINES_MIN} and {LEDGER_PASSBOOK_LINES_MAX}. Default is{" "}
+              {DEFAULT_LEDGER_PASSBOOK_LINES}.
+            </p>
+          </label>
+        </div>
+      </section>
+
       <section className="form-setup-kyc-card" aria-label="Meba Daakye policy">
         <div className="form-setup-kyc-card__head">
           <div>
             <h3>Meba Daakye (child savings)</h3>
             <p className="muted">
-              Separate from Susu. The child owns the account; the mother or relative is only the
-              controller. Collections use the same teller/agent ledger — not the 31-box passbook.
+            Separate from Susu. The child owns the account; the mother or relative is only the
+            controller. Collections use the same teller/agent ledger and show on the Meba Daakye
+            line passbook, not the 31-box Susu card.
             </p>
           </div>
         </div>

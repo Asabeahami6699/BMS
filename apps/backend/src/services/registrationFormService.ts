@@ -60,7 +60,8 @@ export async function updateRegistrationFormSetup(
           forms: next.forms,
           fields: next.fields,
           simplifiedKyc: next.simplifiedKyc,
-          mebaDaakye: next.mebaDaakye
+          mebaDaakye: next.mebaDaakye,
+          ledgerPassbook: next.ledgerPassbook
         }
   };
   let { error } = await supabase.from("tenants").update(payload).eq("id", tenantId);

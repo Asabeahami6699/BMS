@@ -10,6 +10,7 @@ import type { Branch, Customer } from "./api";
 import { useCustomerLedgerStore } from "./stores/customerLedgerStore";
 import { useSusuCycleCommissionStore } from "./stores/susuCycleCommissionStore";
 import { Modal } from "../components/Modal";
+import { LedgerPassbookCard } from "../components/LedgerPassbookCard";
 import { SusuPassbookCard } from "../components/SusuPassbookCard";
 
 type Props = {
@@ -76,6 +77,10 @@ export function CustomerVerifyModal({
         }
       : rawCustomer;
   const isSusu = (customer?.accountType ?? "susu") === "susu";
+  const ledgerPassbookKind =
+    customer?.accountType === "savings" || customer?.accountType === "meba_daakye"
+      ? customer.accountType
+      : null;
 
   useEffect(() => {
     setFailedPhoto(false);
@@ -371,6 +376,16 @@ export function CustomerVerifyModal({
               customerId={customer.id}
               customerName={customer.fullName}
               accountNumber={customer.accountNumber}
+              compact
+            />
+          ) : null}
+          {ledgerPassbookKind ? (
+            <LedgerPassbookCard
+              customerId={customer.id}
+              accountType={ledgerPassbookKind}
+              customerName={customer.fullName}
+              accountNumber={customer.accountNumber}
+              controllerName={customer.mebaDaakye?.guardian.fullName}
               compact
             />
           ) : null}

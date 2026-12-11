@@ -2,6 +2,10 @@ import { z } from "zod";
 import { accountTypeSchema, type AccountType } from "./domain.js";
 import { SAVINGS_INITIAL_DEPOSIT_GHS } from "./savings.js";
 import {
+  DEFAULT_LEDGER_PASSBOOK_LAYOUT,
+  ledgerPassbookLayoutSchema
+} from "./ledgerPassbook.js";
+import {
   DEFAULT_MEBA_DAAKYE_POLICY,
   mebaDaakyePolicySchema,
   mebaDaakyeRegistrationSchema,
@@ -124,7 +128,8 @@ export const registrationFormSetupSchema = z
     forms: z.array(registrationAccountFormSchema).min(1),
     fields: registrationFormFieldsSchema,
     simplifiedKyc: simplifiedKycPolicySchema.optional().default(DEFAULT_SIMPLIFIED_KYC_POLICY),
-    mebaDaakye: mebaDaakyePolicySchema.optional().default(DEFAULT_MEBA_DAAKYE_POLICY)
+    mebaDaakye: mebaDaakyePolicySchema.optional().default(DEFAULT_MEBA_DAAKYE_POLICY),
+    ledgerPassbook: ledgerPassbookLayoutSchema.optional().default(DEFAULT_LEDGER_PASSBOOK_LAYOUT)
   })
   .superRefine((data, ctx) => {
     const ids = data.forms.map((form) => form.id);
@@ -157,7 +162,8 @@ export const registrationFormSetupSchema = z
     }),
     fields: data.fields,
     simplifiedKyc: data.simplifiedKyc ?? DEFAULT_SIMPLIFIED_KYC_POLICY,
-    mebaDaakye: data.mebaDaakye ?? DEFAULT_MEBA_DAAKYE_POLICY
+    mebaDaakye: data.mebaDaakye ?? DEFAULT_MEBA_DAAKYE_POLICY,
+    ledgerPassbook: data.ledgerPassbook ?? DEFAULT_LEDGER_PASSBOOK_LAYOUT
   }));
 
 export type RegistrationFormSetup = z.infer<typeof registrationFormSetupSchema>;
@@ -220,7 +226,8 @@ export function registrationFormsUseDefaults(setup: RegistrationFormSetup): bool
     JSON.stringify(setup.forms) === JSON.stringify(defaults.forms) &&
     JSON.stringify(setup.fields) === JSON.stringify(defaults.fields) &&
     JSON.stringify(setup.simplifiedKyc) === JSON.stringify(defaults.simplifiedKyc) &&
-    JSON.stringify(setup.mebaDaakye) === JSON.stringify(defaults.mebaDaakye)
+    JSON.stringify(setup.mebaDaakye) === JSON.stringify(defaults.mebaDaakye) &&
+    JSON.stringify(setup.ledgerPassbook) === JSON.stringify(defaults.ledgerPassbook)
   );
 }
 

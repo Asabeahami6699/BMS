@@ -177,7 +177,7 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
     body: [
       "New customers can be registered in the office under Susu → Customer Onboarding or in the field via the Field agent mobile app.",
       "Supported account types include Susu, Savings, Group, and Meba Daakye. Daily contribution amount is captured for Susu / Group / Meba Daakye accounts only and is automatically hidden on Normal Savings accounts.",
-      "Meba Daakye is a child long-term savings ledger, not a Susu passbook: the child is the account owner; the mother or relative is only the controller. Registration captures the child plus controller (phone/Ghana Card auto-links if they already have an AABanker account). Contributions may be daily, weekly, monthly, or flexible and post through the same collect/teller ledger. Ordinary withdrawals follow the company policy on Settings → Form setup (locked until age 18/maturity, or savings-like). Staff with withdrawal permission can post an audited emergency withdrawal from the customer file. At age 18, office staff unlock the account for adult withdrawals.",
+      "Meba Daakye is a child long-term savings ledger with its own line passbook, not the Susu 31-box card: the child is the account owner; the mother or relative is only the controller. Registration captures the child plus controller (phone/Ghana Card auto-links if they already have an AABanker account). Contributions may be daily, weekly, monthly, or flexible and post through the same collect/teller ledger. Ordinary withdrawals follow the company policy on Settings → Form setup (locked until age 18/maturity, or savings-like). Staff with withdrawal permission can post an audited emergency withdrawal from the customer file. At age 18, office staff unlock the account for adult withdrawals.",
       "Normal Savings initial deposit, cash custody & locked minimum balance: Savings registrations require an Initial deposit at least equal to your company’s configured locked minimum balance (e.g. GHS 20). On coordinator approval, the full initial deposit is credited immediately to the customer’s Savings account, the minimum balance is locked automatically per your commission timing policy (keeping only the excess withdrawable), and the customer receives two ordered SMS/email alerts — Account Approved first, followed by Deposit Confirmed. During approval, the coordinator explicitly selects physical cash custody: “Cash still with mobilizer — expect at call-over” (default for field-agent sign-ups; automatically adds that amount to the mobilizer’s Expected Cash Handover on Call-Over) or “Cash received at office now” (excluded from the mobilizer’s call-over handover).",
       "Duplicate customer registration guard (60-minute window): phone numbers and Ghana Card numbers (normalizing GHA- prefixes, hyphens, and spaces) are checked automatically on submission. If an account with the same phone or Ghana Card was registered within the last 60 minutes, the system stops and displays the existing matching account(s) so staff do not accidentally create a duplicate account; proceeding requires explicit confirmation that a second account is intentional.",
       "Supported ID card types under Identity & KYC: Ghana Card, Non-Citizen Ghana Card, ECOWAS National ID, Voter's ID, Health Insurance (NHIS), Driver's Licence, Passport, and No National ID (Tier 1 · Simplified KYC + Local Introducer).",
@@ -227,6 +227,32 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "Daily contribution changes (Susu only): office staff can update a Susu customer’s daily rate from Customer Details, including pending-approval and never-collected accounts. If the current page has no collections yet, Correct daily Susu applies immediately (wrong figure from the field). After the first contribution, the new rate is scheduled for the next card so the in-progress page keeps its original rate.",
       "Visual cues & page switcher: Box 1 is badged Fee under first-collection timing (or the final box, e.g. Box 31, under cycle-maturity timing). Use Page #1, Page #2, etc. at the top of the passbook to inspect active, completed, and red-line cancelled pages.",
       "Account statements & passbook workspace (Susu → Account statements): authorised staff can search any customer by name, account number, phone, branch, or account type; view live KPIs (current balance, period credits/debits); switch between Passbook & Ledger, Account ledger, and Susu passbook; filter by 7D/30D/90D/All time or custom dates; print an official PDF statement; print a visual 31-box Passbook Card; share a formatted account summary via WhatsApp/clipboard; or export CSV."
+    ]
+  },
+  {
+    id: "savings-passbook",
+    department: "susu",
+    title: "Savings and Meba Daakye passbook (date, deposit, withdrawal, balance)",
+    howTo: "How the savings and Meba Daakye passbook works",
+    keywords: [
+      "savings passbook",
+      "meba daakye passbook",
+      "passbook",
+      "deposit",
+      "withdrawal",
+      "balance",
+      "posted by",
+      "sign",
+      "lines per page",
+      "balance brought forward"
+    ],
+    modules: ["susu_management"],
+    body: [
+      "Savings and Meba Daakye accounts use a line passbook instead of the Susu 31-box card. Each ledger posting is one row: Date, Deposit, Withdrawal, Balance, and who posted it.",
+      "Deposits show in green in the Deposit column. Withdrawals show in red in the Withdrawal column. The other amount cell stays empty. Balance is the running ledger balance.",
+      "The admin sets how many lines fit on a page under Settings → Form setup, separately for Savings and Meba Daakye (8 to 40 lines, default 20). When a page fills, the next page starts with B/F (balance brought forward).",
+      "On screen the last column shows the initials of the staff member who posted the line. Print page leaves that column blank as Sign so the customer can sign the paper copy.",
+      "Open it from Susu → Account statements, the customer file, the branch-counter verification window, or the Savings passbook / Meba passbook button on an active customer card in the Field agent app."
     ]
   },
   {
@@ -1149,6 +1175,19 @@ const SITE_MANUAL_ROLE_ACCESS: Record<string, ArticleRoleAccess> = {
   },
   "susu-passbook": {
     roles: ["super_admin", "admin", "coordinator", "teller", "customer_service", "accountant", "auditor"],
+    anyPermissions: ["transactions.read", "customers.read"]
+  },
+  "savings-passbook": {
+    roles: [
+      "super_admin",
+      "admin",
+      "coordinator",
+      "teller",
+      "customer_service",
+      "accountant",
+      "auditor",
+      "field_agent"
+    ],
     anyPermissions: ["transactions.read", "customers.read"]
   },
   "susu-callover-batches": {

@@ -17,6 +17,7 @@ import {
 import { useCustomersStore } from "./stores/customersStore";
 import { useSusuCycleCommissionStore } from "./stores/susuCycleCommissionStore";
 import { useAuth } from "../auth/AuthContext";
+import { LedgerPassbookCard } from "../components/LedgerPassbookCard";
 import { SusuPassbookCard } from "../components/SusuPassbookCard";
 import { useToast } from "../components/Toast";
 import { downloadCustomerLedgerCsv } from "../lib/customerLedgerCsv";
@@ -214,12 +215,16 @@ export function AccountStatementsPage({ role }: Props) {
 
   const activeCustomerId = selectedCustomer?.id ?? "";
   const isSusuAccount = (selectedCustomer?.accountType ?? "susu") === "susu";
+  const ledgerPassbookKind =
+    selectedCustomer?.accountType === "savings" || selectedCustomer?.accountType === "meba_daakye"
+      ? selectedCustomer.accountType
+      : null;
 
   useEffect(() => {
-    if (!isSusuAccount && activeTab === "passbook") {
+    if (!isSusuAccount && !ledgerPassbookKind && activeTab === "passbook") {
       setActiveTab("ledger");
     }
-  }, [isSusuAccount, activeTab]);
+  }, [isSusuAccount, ledgerPassbookKind, activeTab]);
 
   const ledger = useCustomerLedgerStore((s) => selectLedgerForCustomer(s, activeCustomerId));
   const ledgerLoading = useCustomerLedgerStore((s) =>
@@ -401,7 +406,9 @@ export function AccountStatementsPage({ role }: Props) {
   const canFilterBranches =
     role === "admin" || role === "accountant" || role === "auditor" || branches.length > 1;
 
-  const showPassbook = isSusuAccount && (activeTab === "overview" || activeTab === "passbook");
+  const showPassbook =
+    (isSusuAccount || Boolean(ledgerPassbookKind)) &&
+    (activeTab === "overview" || activeTab === "passbook");
   const showLedger = activeTab === "overview" || activeTab === "ledger";
   const fromBranchCounter = searchParams.get("from") === "counter";
   const backToCounterUrl = activeCustomerId
@@ -415,7 +422,7 @@ export function AccountStatementsPage({ role }: Props) {
           <p className="overview-hero__eyebrow">Susu management · Customer records</p>
           <h1 className="overview-hero__title">Account statements &amp; passbook</h1>
           <p className="overview-hero__sub muted">
-            Inspect any authorised customer&apos;s live ledger, virtual Susu passbook, print
+            Inspect any authorised customer&apos;s live ledger, Susu or savings passbook, print
             official PDF statements, or export CSV.
           </p>
         </div>
@@ -728,7 +735,7 @@ export function AccountStatementsPage({ role }: Props) {
                   className={`statements-tab${activeTab === "overview" ? " statements-tab--active" : ""}`}
                   onClick={() => setActiveTab("overview")}
                 >
-                  {isSusuAccount ? "Passbook & Ledger" : "Statement overview"}
+                  {isSusuAccount || ledgerPassbookKind ? "Passbook & Ledger" : "Statement overview"}
                 </button>
                 <button
                   type="button"
@@ -739,7 +746,7 @@ export function AccountStatementsPage({ role }: Props) {
                 >
                   Account ledger ({periodFilteredLedger.length})
                 </button>
-                {isSusuAccount ? (
+                {isSusuAccount || ledgerPassbookKind ? (
                   <button
                     type="button"
                     role="tab"
@@ -747,18 +754,32 @@ export function AccountStatementsPage({ role }: Props) {
                     className={`statements-tab${activeTab === "passbook" ? " statements-tab--active" : ""}`}
                     onClick={() => setActiveTab("passbook")}
                   >
-                    Susu passbook
+                    {isSusuAccount
+                      ? "Susu passbook"
+                      : ledgerPassbookKind === "meba_daakye"
+                        ? "Meba Daakye passbook"
+                        : "Savings passbook"}
                   </button>
                 ) : null}
               </div>
 
-              {/* Susu Passbook panel */}
-              {showPassbook ? (
+              {showPassbook && selectedCustomer && isSusuAccount ? (
                 <div className="overview-panel statements-section">
                   <SusuPassbookCard
                     customerId={selectedCustomer.id}
                     customerName={selectedCustomer.fullName}
                     accountNumber={selectedCustomer.accountNumber}
+                  />
+                </div>
+              ) : null}
+              {showPassbook && selectedCustomer && ledgerPassbookKind ? (
+                <div className="overview-panel statements-section">
+                  <LedgerPassbookCard
+                    customerId={selectedCustomer.id}
+                    accountType={ledgerPassbookKind}
+                    customerName={selectedCustomer.fullName}
+                    accountNumber={selectedCustomer.accountNumber}
+                    controllerName={selectedCustomer.mebaDaakye?.guardian.fullName}
                   />
                 </div>
               ) : null}

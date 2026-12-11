@@ -40,6 +40,7 @@ export * from "./email.js";
 export * from "./customerNotifications.js";
 export * from "./companyProfile.js";
 export * from "./approvalWorkflow.js";
+export * from "./ledgerPassbook.js";
 export * from "./registrationForm.js";
 export * from "./tenantHost.js";
 export * from "./branchCapital.js";

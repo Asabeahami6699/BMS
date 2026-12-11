@@ -16,6 +16,7 @@ import { useSusuCycleCommissionStore } from "./stores/susuCycleCommissionStore";
 import { downloadCustomerLedgerCsv } from "../lib/customerLedgerCsv";
 import { useAuth } from "../auth/AuthContext";
 import { Modal } from "../components/Modal";
+import { LedgerPassbookCard } from "../components/LedgerPassbookCard";
 import { SusuPassbookCard } from "../components/SusuPassbookCard";
 import { useToast } from "../components/Toast";
 
@@ -237,6 +238,15 @@ export function CustomerAccountStatementModal({ open, customer, onClose }: Props
             <SusuPassbookCard
               customerId={activeCustomer.id}
               customerName={activeCustomer.fullName}
+            />
+          ) : null}
+          {activeCustomer.accountType === "savings" || activeCustomer.accountType === "meba_daakye" ? (
+            <LedgerPassbookCard
+              customerId={activeCustomer.id}
+              accountType={activeCustomer.accountType}
+              customerName={activeCustomer.fullName}
+              accountNumber={activeCustomer.accountNumber}
+              controllerName={activeCustomer.mebaDaakye?.guardian.fullName}
             />
           ) : null}
 

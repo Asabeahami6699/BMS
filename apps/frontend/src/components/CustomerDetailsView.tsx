@@ -40,6 +40,7 @@ import { useSusuCycleCommissionStore } from "../app/stores/susuCycleCommissionSt
 import { downloadCustomerLedgerCsv } from "../lib/customerLedgerCsv";
 import { formatFieldAgent } from "../lib/formatFieldAgent";
 import { useAuth } from "../auth/AuthContext";
+import { LedgerPassbookCard } from "./LedgerPassbookCard";
 import { SusuPassbookCard } from "./SusuPassbookCard";
 import { useToast } from "./Toast";
 
@@ -638,12 +639,21 @@ export function CustomerDetailsView({
                 {isMeba ? (
                   <p className="muted" role="status">
                     {MEBA_CONTROLLER_NOTICE} Ordinary withdrawals follow the company Meba policy
-                    snapshotted on this account. This is a continuous ledger, not a Susu passbook.
+                    snapshotted on this account. Deposits and withdrawals show on the passbook below.
                   </p>
                 ) : null}
 
                 {customer.accountType === "susu" ? (
                   <SusuPassbookCard customerId={customer.id} customerName={customer.fullName} />
+                ) : null}
+                {isSavings || isMeba ? (
+                  <LedgerPassbookCard
+                    customerId={customer.id}
+                    accountType={isMeba ? "meba_daakye" : "savings"}
+                    customerName={customer.fullName}
+                    accountNumber={customer.accountNumber}
+                    controllerName={customer.mebaDaakye?.guardian.fullName}
+                  />
                 ) : null}
 
                 {ledgerError ? (

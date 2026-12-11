@@ -4,6 +4,7 @@ import { formatAccountAmount } from "@bms/shared";
 import { discardRejectedCustomerRegistration, type Customer } from "../../app/api";
 import { Modal } from "../../components/Modal";
 import { RowActionsMenu } from "../../components/RowActionsMenu";
+import { LedgerPassbookCard } from "../../components/LedgerPassbookCard";
 import { SusuPassbookCard } from "../../components/SusuPassbookCard";
 import { useToast } from "../../components/Toast";
 import { toUserFacingError } from "../../lib/networkError";
@@ -295,14 +296,21 @@ export function AgentCustomersPage({
 
                 <div className="agent-customer-card-row">
                   <p className="agent-customer-meta muted">{customer.phone}</p>
-                  {customer.status === "active" && customer.accountType === "susu" ? (
+                  {customer.status === "active" &&
+                  (customer.accountType === "susu" ||
+                    customer.accountType === "savings" ||
+                    customer.accountType === "meba_daakye") ? (
                     <div className="agent-customer-card-row-action">
                       <button
                         type="button"
                         className="button secondary agent-customer-balance-btn agent-customer-passbook-btn"
                         onClick={() => setPassbookCustomer(customer)}
                       >
-                        Susu passbook
+                        {customer.accountType === "meba_daakye"
+                          ? "Meba passbook"
+                          : customer.accountType === "savings"
+                            ? "Savings passbook"
+                            : "Susu passbook"}
                       </button>
                     </div>
                   ) : null}
@@ -399,7 +407,17 @@ export function AgentCustomersPage({
 
       <Modal
         open={passbookCustomer !== null}
-        title={passbookCustomer ? `Susu passbook — ${passbookCustomer.fullName}` : "Susu passbook"}
+        title={
+          passbookCustomer
+            ? `${
+                passbookCustomer.accountType === "meba_daakye"
+                  ? "Meba Daakye passbook"
+                  : passbookCustomer.accountType === "savings"
+                    ? "Savings passbook"
+                    : "Susu passbook"
+              } — ${passbookCustomer.fullName}`
+            : "Passbook"
+        }
         subtitle={passbookCustomer?.accountNumber ? `Acct ${passbookCustomer.accountNumber}` : undefined}
         onClose={() => setPassbookCustomer(null)}
         footer={
@@ -412,7 +430,16 @@ export function AgentCustomersPage({
           </button>
         }
       >
-        {passbookCustomer ? (
+        {passbookCustomer?.accountType === "savings" || passbookCustomer?.accountType === "meba_daakye" ? (
+          <LedgerPassbookCard
+            customerId={passbookCustomer.id}
+            accountType={passbookCustomer.accountType}
+            customerName={passbookCustomer.fullName}
+            accountNumber={passbookCustomer.accountNumber}
+            controllerName={passbookCustomer.mebaDaakye?.guardian.fullName}
+            compact
+          />
+        ) : passbookCustomer ? (
           <SusuPassbookCard
             customerId={passbookCustomer.id}
             customerName={passbookCustomer.fullName}
