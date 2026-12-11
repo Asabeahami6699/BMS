@@ -46,17 +46,6 @@ function posterName(entry: LedgerPassbookEntry): string {
   return entry.performedByName?.trim() || entry.recordedByName?.trim() || "";
 }
 
-function posterInitials(name: string): string {
-  const parts = name.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) {
-    return "—";
-  }
-  if (parts.length === 1) {
-    return parts[0]!.slice(0, 2).toUpperCase();
-  }
-  return `${parts[0]![0] ?? ""}${parts[parts.length - 1]![0] ?? ""}`.toUpperCase();
-}
-
 function rowKey(row: LedgerPassbookRow, index: number): string {
   if (row.kind === "entry") {
     return row.entry.id;
@@ -270,9 +259,7 @@ export function LedgerPassbookCard({
                       {row.side === "withdrawal" ? formatAccountAmount(row.entry.amount) : ""}
                     </td>
                     <td>{formatAccountAmount(row.entry.balanceAfter)}</td>
-                    <td className="ledger-passbook-poster" title={name || undefined}>
-                      {posterInitials(name)}
-                    </td>
+                    <td className="ledger-passbook-poster">{name || "—"}</td>
                   </tr>
                 );
               })}

@@ -251,7 +251,7 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "Savings and Meba Daakye accounts use a line passbook instead of the Susu 31-box card. Each ledger posting is one row: Date, Deposit, Withdrawal, Balance, and who posted it.",
       "Deposits show in green in the Deposit column. Withdrawals show in red in the Withdrawal column. The other amount cell stays empty. Balance is the running ledger balance.",
       "The admin sets how many lines fit on a page under Settings → Form setup, separately for Savings and Meba Daakye (8 to 40 lines, default 20). When a page fills, the next page starts with B/F (balance brought forward).",
-      "On screen the last column shows the initials of the staff member who posted the line. Print page leaves that column blank as Sign so the customer can sign the paper copy.",
+      "On screen the last column shows the full name of the staff member who posted the line. Print page leaves that column blank as Sign so the customer can sign the paper copy.",
       "Open it from Susu → Account statements, the customer file, the branch-counter verification window, or the Savings passbook / Meba passbook button on an active customer card in the Field agent app."
     ]
   },

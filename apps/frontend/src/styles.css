@@ -24781,8 +24781,9 @@ button.cif-ledger__row:hover {
 }
 
 .ledger-passbook-poster {
-  font-weight: 700;
-  letter-spacing: 0.03em;
+  font-weight: 600;
+  white-space: normal;
+  min-width: 7.5rem;
 }
 
 /* Susu Cycle & Commission Reference Guide Modal */
