@@ -285,6 +285,8 @@ export type Customer = {
   loanQualificationBadge?: string;
   loanQualificationSuggestedMaxGhs?: number;
   routeId?: string;
+  /** False when an admin has turned this customer's SMS and monthly SMS fee off. */
+  smsAlertsEnabled?: boolean;
   status:
     | "pending_activation"
     | "active"
@@ -3054,6 +3056,21 @@ export async function updateCustomerDetails(
       method: "PATCH",
       headers: authHeaders(),
       body: JSON.stringify(payload)
+    }
+  );
+}
+
+export async function setCustomerSmsAlerts(
+  customerId: string,
+  enabled: boolean,
+  reason: string
+): Promise<Customer> {
+  return fetchJson<Customer>(
+    `${API_BASE_URL}/api/v1/customers/${encodeURIComponent(customerId)}/sms-alerts`,
+    {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify({ enabled, reason })
     }
   );
 }

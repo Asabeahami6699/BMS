@@ -5,6 +5,7 @@ import {
   mebaEmergencyWithdrawalSchema,
   rejectCustomerSchema,
   roleMayApprove,
+  setCustomerSmsAlertsSchema,
   scheduleNextCardDailySusuSchema,
   updateCustomerDetailsSchema,
   upgradeCustomerKycSchema
@@ -47,6 +48,8 @@ import {
   lookupMebaControllerCustomer,
 
   searchActiveCustomers,
+
+  setCustomerSmsAlerts,
 
   submitCustomerRegistration,
 
@@ -1008,6 +1011,46 @@ customersRouter.patch(
     } catch (error) {
       res.status(400).json({
         error: error instanceof Error ? error.message : "Failed to update customer details"
+      });
+    }
+  }
+);
+
+customersRouter.patch(
+  "/:customerId/sms-alerts",
+  validateBody(setCustomerSmsAlertsSchema),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (context.role !== "admin" && context.role !== "super_admin") {
+      res.status(403).json({
+        error: "Only an admin can turn a customer's SMS alerts on or off"
+      });
+      return;
+    }
+    const customerId = Array.isArray(req.params.customerId)
+      ? req.params.customerId[0]
+      : req.params.customerId;
+    try {
+      const before = await getCustomerById(context.tenantId, customerId).catch(() => null);
+      const updated = await setCustomerSmsAlerts(context.tenantId, customerId, req.body);
+      setRequestAuditContext(req, {
+        entityType: "customer",
+        entityId: customerId,
+        action: updated.smsAlertsEnabled === false ? "Turned customer SMS alerts off" : "Turned customer SMS alerts on",
+        before: before
+          ? { smsAlertsEnabled: before.smsAlertsEnabled !== false, fullName: before.fullName }
+          : null,
+        after: { smsAlertsEnabled: updated.smsAlertsEnabled !== false, fullName: updated.fullName },
+        metadata: { reason: req.body?.reason ?? null }
+      });
+      res.json(updated);
+    } catch (error) {
+      res.status(400).json({
+        error: error instanceof Error ? error.message : "Failed to update SMS alerts"
       });
     }
   }

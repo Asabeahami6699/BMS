@@ -11,6 +11,7 @@ import {
   loanBorrowerRegistrationSchema,
   rejectCustomerSchema,
   scheduleNextCardDailySusuSchema,
+  setCustomerSmsAlertsSchema,
   updateCustomerDetailsSchema,
   updateCustomerStatusSchema,
   upgradeCustomerKycSchema,
@@ -179,6 +180,10 @@ function isMissingSavingsInitialDepositColumn(message: string): boolean {
 
 function isMissingMebaDaakyeColumn(message: string): boolean {
   return /meba_daakye/i.test(message);
+}
+
+function isMissingSmsAlertsColumn(message: string): boolean {
+  return /sms_alerts_enabled/i.test(message);
 }
 
 function stripMebaDaakyeColumn(row: Record<string, unknown>): Record<string, unknown> {
@@ -526,6 +531,8 @@ function mapCustomerRow(row: Record<string, unknown>): Customer {
       row.loan_qualification_badge != null ? String(row.loan_qualification_badge) : undefined,
 
     routeId: row.route_id ? String(row.route_id) : undefined,
+
+    smsAlertsEnabled: row.sms_alerts_enabled === false ? false : true,
 
     status: row.status
 
@@ -2096,6 +2103,7 @@ const LIGHT_CUSTOMER_COLUMNS = [
   "loan_qualified_at",
   "loan_qualification_badge",
   "route_id",
+  "sms_alerts_enabled",
   "status",
   "created_at"
 ].join(",");
@@ -2181,7 +2189,8 @@ export async function listCustomers(
     !includePhotos &&
     (isMissingPendingDailyColumn(error.message) ||
       isMissingIdCardTypeColumn(error.message) ||
-      isMissingSavingsInitialDepositColumn(error.message))
+      isMissingSavingsInitialDepositColumn(error.message) ||
+      isMissingSmsAlertsColumn(error.message))
   ) {
     const kycCols = new Set<string>(SIMPLIFIED_KYC_COLUMNS);
     const savingsCols = new Set<string>(SAVINGS_INITIAL_DEPOSIT_COLUMNS);
@@ -2190,7 +2199,8 @@ export async function listCustomers(
         (col) =>
           !col.startsWith("pending_daily_contribution_") &&
           !kycCols.has(col) &&
-          !savingsCols.has(col)
+          !savingsCols.has(col) &&
+          col !== "sms_alerts_enabled"
       )
       .join(",");
     const retry = await runCustomerListQuery(fallbackCols);
@@ -2284,7 +2294,8 @@ export async function getCustomersByIdsLite(
       (col) =>
         !col.startsWith("pending_daily_contribution_") &&
         !kycCols.has(col) &&
-        !savingsCols.has(col)
+        !savingsCols.has(col) &&
+        col !== "sms_alerts_enabled"
     )
     .join(",");
 
@@ -2301,7 +2312,8 @@ export async function getCustomersByIdsLite(
       !useFallbackCols &&
       (isMissingPendingDailyColumn(error.message) ||
         isMissingIdCardTypeColumn(error.message) ||
-        isMissingSavingsInitialDepositColumn(error.message))
+        isMissingSavingsInitialDepositColumn(error.message) ||
+        isMissingSmsAlertsColumn(error.message))
     ) {
       useFallbackCols = true;
       const retry = await supabase
@@ -2774,6 +2786,49 @@ export async function updateCustomerStatus(
     throw new Error("Customer not found");
   }
   customers[idx] = { ...customers[idx]!, status: nextStatus };
+  setTenantCustomers(tenantId, customers);
+  return customers[idx]!;
+}
+
+/** Turns customer SMS and the monthly SMS fee on or off. Does not post a ledger entry. */
+export async function setCustomerSmsAlerts(
+  tenantId: string,
+  customerId: string,
+  input: unknown
+): Promise<Customer> {
+  const payload = setCustomerSmsAlertsSchema.parse(input);
+  const existing = await getCustomerById(tenantId, customerId);
+  if (!existing) {
+    throw new Error("Customer not found");
+  }
+  if ((existing.smsAlertsEnabled !== false) === payload.enabled) {
+    return existing;
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("customers")
+      .update({ sms_alerts_enabled: payload.enabled })
+      .eq("tenant_id", tenantId)
+      .eq("id", customerId)
+      .select("*")
+      .single();
+    if (error || !data) {
+      if (error && isMissingSmsAlertsColumn(error.message)) {
+        throw new Error("SMS alerts are not available until the latest database migration is applied.");
+      }
+      throw new Error(`Failed to update SMS alerts: ${error?.message ?? "unknown"}`);
+    }
+    return enrichCustomerWithAgentNames(tenantId, mapCustomerRow(data as Record<string, unknown>));
+  }
+
+  const customers = getTenantCustomers(tenantId);
+  const idx = customers.findIndex((c) => c.id === customerId);
+  if (idx < 0) {
+    throw new Error("Customer not found");
+  }
+  customers[idx] = { ...customers[idx]!, smsAlertsEnabled: payload.enabled };
   setTenantCustomers(tenantId, customers);
   return customers[idx]!;
 }

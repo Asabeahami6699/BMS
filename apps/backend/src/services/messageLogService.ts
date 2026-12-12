@@ -614,7 +614,7 @@ export async function retryMessageLogItem(
 
     const { data, error } = await supabase
       .from("sms_outbox")
-      .select("id, phone, message_body, status, provider_message_id")
+      .select("id, phone, message_body, status, provider_message_id, customer_id")
       .eq("tenant_id", tenantId)
       .eq("id", parsed.rowId)
       .maybeSingle();
@@ -627,6 +627,21 @@ export async function retryMessageLogItem(
     }
     if (data.status !== "failed" && data.status !== "pending") {
       throw new Error("Only failed or pending SMS messages can be retried");
+    }
+
+    if (data.customer_id) {
+      const { data: customerRow, error: customerError } = await supabase
+        .from("customers")
+        .select("sms_alerts_enabled")
+        .eq("tenant_id", tenantId)
+        .eq("id", String(data.customer_id))
+        .maybeSingle();
+      if (customerError && !/sms_alerts_enabled/i.test(customerError.message)) {
+        throw new Error(`Could not check customer SMS preference: ${customerError.message}`);
+      }
+      if (customerRow?.sms_alerts_enabled === false) {
+        throw new Error("This customer has SMS alerts turned off");
+      }
     }
 
     const phone = String(data.phone ?? "").trim();

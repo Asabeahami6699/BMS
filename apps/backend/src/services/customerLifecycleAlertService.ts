@@ -137,17 +137,31 @@ export async function sendCustomerLifecycleWarningSms(): Promise<{
   let inactiveWarnings = 0;
   let dormantWarnings = 0;
 
-  const { data: inactiveCandidates, error: inactiveError } = await supabase
+  let { data: inactiveCandidates, error: inactiveError } = await supabase
     .from("customers")
-    .select("id, tenant_id, phone, account_number, last_qualifying_activity_at, status")
+    .select("id, tenant_id, phone, account_number, last_qualifying_activity_at, status, sms_alerts_enabled")
     .eq("status", "active")
     .gte("last_qualifying_activity_at", inactiveEnd)
     .lt("last_qualifying_activity_at", inactiveStart);
+
+  if (inactiveError && /sms_alerts_enabled/i.test(inactiveError.message)) {
+    const retry = await supabase
+      .from("customers")
+      .select("id, tenant_id, phone, account_number, last_qualifying_activity_at, status")
+      .eq("status", "active")
+      .gte("last_qualifying_activity_at", inactiveEnd)
+      .lt("last_qualifying_activity_at", inactiveStart);
+    inactiveCandidates = retry.data as typeof inactiveCandidates;
+    inactiveError = retry.error;
+  }
 
   if (inactiveError) {
     console.warn("[customers] lifecycle inactive scan failed:", inactiveError.message);
   } else {
     for (const row of inactiveCandidates ?? []) {
+      if (row.sms_alerts_enabled === false) {
+        continue;
+      }
       const sent = await sendOneWarning({
         tenantId: String(row.tenant_id),
         customerId: String(row.id),
@@ -162,17 +176,31 @@ export async function sendCustomerLifecycleWarningSms(): Promise<{
     }
   }
 
-  const { data: dormantCandidates, error: dormantError } = await supabase
+  let { data: dormantCandidates, error: dormantError } = await supabase
     .from("customers")
-    .select("id, tenant_id, phone, account_number, last_qualifying_activity_at, status")
+    .select("id, tenant_id, phone, account_number, last_qualifying_activity_at, status, sms_alerts_enabled")
     .in("status", ["active", "inactive"])
     .gte("last_qualifying_activity_at", dormantEnd)
     .lt("last_qualifying_activity_at", dormantStart);
+
+  if (dormantError && /sms_alerts_enabled/i.test(dormantError.message)) {
+    const retry = await supabase
+      .from("customers")
+      .select("id, tenant_id, phone, account_number, last_qualifying_activity_at, status")
+      .in("status", ["active", "inactive"])
+      .gte("last_qualifying_activity_at", dormantEnd)
+      .lt("last_qualifying_activity_at", dormantStart);
+    dormantCandidates = retry.data as typeof dormantCandidates;
+    dormantError = retry.error;
+  }
 
   if (dormantError) {
     console.warn("[customers] lifecycle dormant scan failed:", dormantError.message);
   } else {
     for (const row of dormantCandidates ?? []) {
+      if (row.sms_alerts_enabled === false) {
+        continue;
+      }
       const sent = await sendOneWarning({
         tenantId: String(row.tenant_id),
         customerId: String(row.id),

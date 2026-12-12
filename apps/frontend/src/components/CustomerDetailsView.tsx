@@ -25,6 +25,7 @@ import {
   listCustomerAssignmentHistory,
   postMebaEmergencyWithdrawal,
   scheduleCustomerNextCardDailySusu,
+  setCustomerSmsAlerts,
   transitionMebaDaakyeToAdult,
   upgradeCustomerKyc
 } from "../app/api";
@@ -178,6 +179,9 @@ export function CustomerDetailsView({
   const [emergencyReason, setEmergencyReason] = useState("");
   const [savingEmergency, setSavingEmergency] = useState(false);
   const [savingTransition, setSavingTransition] = useState(false);
+  const [smsDraftOn, setSmsDraftOn] = useState(true);
+  const [smsReason, setSmsReason] = useState("");
+  const [savingSms, setSavingSms] = useState(false);
 
   const liveCustomer = useCustomersStore((s) =>
     s.customers.find((c) => c.id === customerProp.id)
@@ -381,6 +385,7 @@ export function CustomerDetailsView({
     setUpgradingKyc(false);
     setUpgradeIdType("ghana_card");
     setUpgradeIdNumber("");
+    setSmsReason("");
   }, [customerProp.id]);
 
   const officeCanEditDailySusu =
@@ -395,6 +400,33 @@ export function CustomerDetailsView({
     user?.role === "coordinator" ||
     user?.role === "customer_service";
   const canMebaEmergency = officeCanEditDailySusu;
+  const canManageCustomerSms = user?.role === "admin" || user?.role === "super_admin";
+  const smsAlertsOn = customer.smsAlertsEnabled !== false;
+
+  useEffect(() => {
+    setSmsDraftOn(smsAlertsOn);
+  }, [customer.id, smsAlertsOn]);
+
+  async function handleSaveSmsAlerts() {
+    if (smsReason.trim().length < 8) {
+      showToast("Enter a reason of at least 8 characters", "error");
+      return;
+    }
+    setSavingSms(true);
+    try {
+      await setCustomerSmsAlerts(customer.id, smsDraftOn, smsReason.trim());
+      await Promise.all([
+        useCustomersStore.getState().refreshSilent(),
+        useCustomerLedgerStore.getState().ensureDetail(customer.id, { force: true })
+      ]);
+      setSmsReason("");
+      showToast(smsDraftOn ? "Customer SMS alerts turned on" : "Customer SMS alerts turned off", "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update SMS alerts", "error");
+    } finally {
+      setSavingSms(false);
+    }
+  }
   const canScheduleDailySusu =
     customer.accountType === "susu" &&
     (customer.status === "active" || customer.status === "pending_activation") &&
@@ -1021,6 +1053,64 @@ export function CustomerDetailsView({
                 ) : null}
                 <InfoRow label="Address" value={address} fullWidth />
               </div>
+            </Section>
+
+            <Section
+              icon={
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+              }
+              title="SMS alerts"
+            >
+              <div className="cif-grid">
+                <InfoRow label="Alerts" value={smsAlertsOn ? "On" : "Off"} />
+                <InfoRow
+                  label="Monthly SMS fee"
+                  value={smsAlertsOn ? "Charged when the company fee is on" : "Skipped"}
+                />
+              </div>
+              {canManageCustomerSms ? (
+                <div className="stack-form" style={{ marginTop: "0.75rem" }}>
+                  <p className="muted" style={{ margin: 0 }}>
+                    Turning this off stops every SMS to this customer and skips the monthly SMS
+                    fee. It does not change the account balance. The reason is stored in the audit
+                    log.
+                  </p>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={smsDraftOn}
+                      disabled={savingSms}
+                      onChange={(e) => setSmsDraftOn(e.target.checked)}
+                    />
+                    <span>Send SMS alerts to this customer</span>
+                  </label>
+                  <label className="field">
+                    <span>Reason</span>
+                    <input
+                      type="text"
+                      value={smsReason}
+                      maxLength={500}
+                      placeholder="Why this customer should or should not receive SMS"
+                      onChange={(e) => setSmsReason(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={savingSms || smsDraftOn === smsAlertsOn}
+                    onClick={() => void handleSaveSmsAlerts()}
+                  >
+                    {savingSms ? "Saving…" : "Save SMS preference"}
+                  </button>
+                </div>
+              ) : (
+                <p className="muted" style={{ margin: "0.75rem 0 0" }}>
+                  Only an admin can change this. Coordinators can see the setting and cannot turn
+                  alerts off.
+                </p>
+              )}
             </Section>
 
             <Section

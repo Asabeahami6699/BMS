@@ -273,7 +273,10 @@ export function CommissionPolicyCard({ role }: Props) {
           <label className="commission-toggle-row">
             <span>
               <strong>Enable commissions</strong>
-              <small className="muted">When off, agents see zero projected commission.</small>
+              <small className="muted">
+                When on, every field agent and coordinator earns commission on collections. Other
+                roles stay on base salary. When off, commission is zero for the whole company.
+              </small>
             </span>
             <input
               type="checkbox"

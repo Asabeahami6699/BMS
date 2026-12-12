@@ -123,7 +123,7 @@ export async function chargeTenantCustomersSmsMonthly(params: {
   periodKey?: string;
 }): Promise<{ charged: number; skipped: number; failed: number }> {
   const customers = await listCustomers(params.tenantId, { light: true });
-  const active = customers.filter((c) => c.status === "active");
+  const active = customers.filter((c) => c.status === "active" && c.smsAlertsEnabled !== false);
   let charged = 0;
   let skipped = 0;
   let failed = 0;

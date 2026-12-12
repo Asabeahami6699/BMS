@@ -465,8 +465,10 @@ export function SettingsNotificationsPage({ subscribedAddons, subscribedModules 
               <div className="settings-sms-charges">
                 <strong>Monthly SMS charges</strong>
                 <p className="muted">
-                  When enabled, every active customer is automatically debited this fee from their account
-                  once each calendar month (maximum GHS {formatAccountAmount(MAX_SMS_MONTHLY_CHARGE_GHS)}).
+                  When enabled, every active customer who still receives SMS is debited this fee once each
+                  calendar month (maximum GHS {formatAccountAmount(MAX_SMS_MONTHLY_CHARGE_GHS)}). An admin
+                  can turn SMS off for one customer on their file. That stops their alerts and skips this
+                  fee. It does not change the balance. Coordinators cannot change that switch.
                 </p>
                 <label className="checkbox-row">
                   <input

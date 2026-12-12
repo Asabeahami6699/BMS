@@ -36,6 +36,14 @@ export const updateCustomerStatusSchema = z.object({
   reason: z.string().max(500).optional()
 });
 
+/** Admin-only. Off stops customer SMS and skips the monthly SMS fee. It does not move the balance. */
+export const setCustomerSmsAlertsSchema = z.object({
+  enabled: z.boolean(),
+  reason: z.string().trim().min(8, "Enter a reason of at least 8 characters").max(500)
+});
+
+export type SetCustomerSmsAlertsInput = z.infer<typeof setCustomerSmsAlertsSchema>;
+
 export type UpdateCustomerStatusInput = z.infer<typeof updateCustomerStatusSchema>;
 
 export const scheduleNextCardDailySusuSchema = z.object({
@@ -250,6 +258,9 @@ export const customerSchema = z.object({
   loanQualificationSuggestedMaxGhs: z.number().nonnegative().optional(),
 
   routeId: z.string().uuid().optional(),
+
+  /** When false, this customer gets no SMS and is skipped by the monthly SMS charge. */
+  smsAlertsEnabled: z.boolean().optional(),
 
   status: customerStatusSchema
 

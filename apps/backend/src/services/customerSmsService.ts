@@ -166,7 +166,7 @@ export async function notifyCustomerTransactionSms(input: NotifyInput): Promise<
   }
 
   const customer = await getCustomerById(input.tenantId, input.customerId);
-  if (!customer?.phone) {
+  if (!customer?.phone || customer.smsAlertsEnabled === false) {
     return;
   }
 
@@ -223,7 +223,7 @@ export async function deliverLoanRecoveryCustomerSms(input: {
     return false;
   }
   const customer = await getCustomerById(input.tenantId, input.customerId);
-  if (!customer?.phone) {
+  if (!customer?.phone || customer.smsAlertsEnabled === false) {
     return false;
   }
   const phone = normalizeGhanaPhone(customer.phone);
@@ -268,7 +268,7 @@ export async function notifyCustomerLoanQualifiedSms(input: {
   }
 
   const customer = await getCustomerById(input.tenantId, input.customerId);
-  if (!customer?.phone) {
+  if (!customer?.phone || customer.smsAlertsEnabled === false) {
     return false;
   }
 
@@ -325,7 +325,7 @@ export async function notifyCustomerSusuCommissionSms(input: {
   }
 
   const customer = await getCustomerById(input.tenantId, input.customerId);
-  if (!customer?.phone) {
+  if (!customer?.phone || customer.smsAlertsEnabled === false) {
     return;
   }
 
@@ -380,7 +380,7 @@ export async function notifyCustomerLoanRepaymentFromSusuSms(input: {
   }
 
   const customer = await getCustomerById(input.tenantId, input.customerId);
-  if (!customer?.phone) {
+  if (!customer?.phone || customer.smsAlertsEnabled === false) {
     return;
   }
 
@@ -432,7 +432,7 @@ export async function notifyCustomerAccountOpenedSms(input: {
 
   const customer = await getCustomerById(input.tenantId, input.customerId);
   const accountNumber = customer?.accountNumber?.trim();
-  if (!customer?.phone || !accountNumber) {
+  if (!customer?.phone || !accountNumber || customer.smsAlertsEnabled === false) {
     return;
   }
 
