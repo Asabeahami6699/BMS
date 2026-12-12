@@ -530,7 +530,10 @@ export function SettingsFormSetupPage() {
               />
             </label>
             {form.id === "meba_daakye" ? (
-              <p className="muted">{MEBA_CONTROLLER_NOTICE}</p>
+              <p className="muted">
+                {MEBA_CONTROLLER_NOTICE} The opening charge uses the same minimum locked balance as
+                Savings.
+              </p>
             ) : null}
             {form.id !== "savings" ? (
               <label className="field">
@@ -558,7 +561,7 @@ export function SettingsFormSetupPage() {
             ) : null}
             {form.id === "savings" ? (
               <label className="field">
-                <span>Minimum locked balance / initial deposit floor (GHS)</span>
+                <span>Savings and Meba Daakye minimum locked balance (GHS)</span>
                 <input
                   inputMode="decimal"
                   value={openingFee}
@@ -570,8 +573,8 @@ export function SettingsFormSetupPage() {
                   }}
                 />
                 <p className="muted">
-                  Admin-configured minimum locked balance. New Savings initial deposits must be at
-                  least this amount; full deposit credits on approval, and Commission Settings
+                  Applies to new Savings and Meba Daakye accounts. The initial deposit must be at
+                  least this amount. The full deposit credits on approval, and Commission Settings
                   (<em>When to deduct</em>) controls whether the locked minimum applies on approval
                   or on first withdrawal.
                 </p>

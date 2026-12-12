@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accountUsesOpeningCharge } from "./savings.js";
 import { validateCustomerPhoneNumber } from "./sms.js";
 import {
   mebaDaakyeDetailsSchema,
@@ -336,13 +337,16 @@ export const customerRegistrationInputSchema = z.object({
 
 }).superRefine((data, ctx) => {
   if (
-    data.accountType === "savings" &&
+    accountUsesOpeningCharge(data.accountType) &&
     data.initialDepositAmount === undefined &&
     data.savingsOpeningFeeCollected === undefined
   ) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "Enter the initial deposit amount for this savings account",
+      message:
+        data.accountType === "meba_daakye"
+          ? "Enter the initial deposit amount for this Meba Daakye account"
+          : "Enter the initial deposit amount for this savings account",
       path: ["initialDepositAmount"]
     });
   }

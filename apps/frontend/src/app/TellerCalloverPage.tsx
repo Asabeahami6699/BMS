@@ -1,5 +1,6 @@
 import {
   formatAccountAmount,
+  isOpeningChargeNonDrawerNote,
   SUSU_COMMISSION_DEBIT_TAG,
   SUSU_COMMISSION_REFUND_TAG
 } from "@bms/shared";
@@ -113,10 +114,7 @@ function isNonDrawerCounterLine(line: BranchCounterStatementLine): boolean {
   if (notes.includes("batch ")) {
     return true;
   }
-  if (
-    notes.startsWith("savings initial deposit") ||
-    notes.startsWith("balance of savings initial deposit")
-  ) {
+  if (isOpeningChargeNonDrawerNote(notes)) {
     return true;
   }
   return false;

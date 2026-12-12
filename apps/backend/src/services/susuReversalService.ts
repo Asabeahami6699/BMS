@@ -4,7 +4,8 @@ import {
   SUSU_COMMISSION_DEBIT_TAG,
   SUSU_COMMISSION_REFUND_TAG,
   type Transaction,
-  formatAccountAmount
+  formatAccountAmount,
+  isOpeningChargeInitialDepositNote
 } from "@bms/shared";
 import { assertBranchAccess } from "../middleware/branchScope.js";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
@@ -116,11 +117,7 @@ function buildReceipt(input: {
 }
 
 function isSavingsInitialDepositTransaction(tx: Transaction): boolean {
-  return (
-    tx.type === "deposit" &&
-    typeof tx.notes === "string" &&
-    tx.notes.trim().toLowerCase().startsWith("savings initial deposit")
-  );
+  return tx.type === "deposit" && isOpeningChargeInitialDepositNote(tx.notes);
 }
 
 function isSameUtcDay(iso: string): boolean {
@@ -149,7 +146,7 @@ async function loadOriginal(
 
   if (found.type !== "daily_susu" && !isSavingsInitialDepositTransaction(found)) {
     throw new Error(
-      "Only a posted susu collection (or a same-day Savings initial deposit for Admins) can be reversed"
+      "Only a posted susu collection (or a same-day Savings or Meba Daakye initial deposit for Admins) can be reversed"
     );
   }
 
@@ -257,10 +254,12 @@ export async function reverseSusuCollection(
       throw new Error("Only a posted susu collection can be reversed");
     }
     if (context.role !== "admin") {
-      throw new Error("Only an Admin can reverse an erroneous Savings initial deposit");
+      throw new Error("Only an Admin can reverse an erroneous Savings or Meba Daakye initial deposit");
     }
     if (!isSameUtcDay(existing.createdAt)) {
-      throw new Error("Erroneous Savings initial deposits can only be reversed on the same business day");
+      throw new Error(
+        "Erroneous Savings or Meba Daakye initial deposits can only be reversed on the same business day"
+      );
     }
   }
   if (existing.reversedAt || existing.reversedByTransactionId) {

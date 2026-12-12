@@ -13,6 +13,7 @@ import {
   formatGhanaCardInput,
   formatIdCardTypeLabel,
   isMebaDaakyeAccount,
+  isOpeningChargeInitialDepositNote,
   ledgerDisplayReason,
   mebaContributionPeriodLabel,
   mebaWithdrawalUnlocked,
@@ -460,22 +461,29 @@ export function CustomerDetailsView({
 
   const accountBalance =
     ledger.length > 0 ? ledger[ledger.length - 1]!.balanceAfter : 0;
-  const currentLockedAmount = isSavings
-    ? customer.lockedBalance != null ||
-      customer.savingsLockTiming != null ||
-      customer.initialDepositCreditedAt != null
-      ? Math.max(0, customer.lockedBalance ?? 0)
-      : SAVINGS_INITIAL_DEPOSIT_GHS
-    : 0;
-  const effectiveLockedAmount = isSavings
+  const usesOpeningCharge = isSavings || isMeba;
+  const hasExplicitOpeningLock =
+    customer.lockedBalance != null ||
+    customer.savingsLockTiming != null ||
+    customer.initialDepositCreditedAt != null ||
+    (customer.savingsLockTargetAmount ?? 0) > 0;
+  const currentLockedAmount =
+    isSavings && !hasExplicitOpeningLock
+      ? SAVINGS_INITIAL_DEPOSIT_GHS
+      : usesOpeningCharge && hasExplicitOpeningLock
+        ? Math.max(0, customer.lockedBalance ?? 0)
+        : 0;
+  const effectiveLockedAmount = usesOpeningCharge
     ? customer.savingsLockTiming === "withdrawal"
       ? Math.max(currentLockedAmount, customer.savingsLockTargetAmount ?? 0)
       : currentLockedAmount
     : 0;
   const deferredLockOnWithdrawal =
-    isSavings &&
+    usesOpeningCharge &&
     customer.savingsLockTiming === "withdrawal" &&
     currentLockedAmount < effectiveLockedAmount;
+  const showOpeningCharge =
+    isSavings || (isMeba && (hasExplicitOpeningLock || (customer.initialDepositAmount ?? 0) > 0));
   const loanCollateralLocked = Math.max(0, customer.loanCollateralLocked ?? 0);
   const loanReserveAmount = Math.max(0, customer.loanReserveAmount ?? 0);
   const mebaHold = resolveMebaWithdrawalHold(customer, accountBalance);
@@ -595,10 +603,14 @@ export function CustomerDetailsView({
                       </strong>
                     </div>
                   ) : null}
-                  {isSavings ? (
+                  {showOpeningCharge ? (
                     <div className="cif-financial__balance">
                       <span className="cif-financial__balance-label">
-                        {deferredLockOnWithdrawal ? "Locked (on withdrawal)" : "Locked (savings min)"}
+                        {deferredLockOnWithdrawal
+                          ? "Locked (on withdrawal)"
+                          : isMeba
+                            ? "Locked (opening charge)"
+                            : "Locked (savings min)"}
                       </span>
                       <strong className="cif-financial__balance-value">
                         {deferredLockOnWithdrawal
@@ -730,7 +742,7 @@ export function CustomerDetailsView({
                       {displayedLedger.map((entry) => {
                         const isSavingsInitialDeposit =
                           entry.transactionType === "deposit" &&
-                          Boolean(entry.notes?.toLowerCase().startsWith("savings initial deposit"));
+                          isOpeningChargeInitialDepositNote(entry.notes);
                         const susuDetail =
                           entry.transactionType === "daily_susu" ||
                           entry.transactionType === "susu_reversal" ||
@@ -1167,7 +1179,7 @@ export function CustomerDetailsView({
                     )}
                   </div>
                 ) : null}
-                {isSavings ? (
+                {showOpeningCharge ? (
                   <>
                     {customer.initialDepositAmount != null && customer.initialDepositAmount > 0 ? (
                       <InfoRow

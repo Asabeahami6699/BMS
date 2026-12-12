@@ -1,6 +1,7 @@
 import {
   createTransactionInputSchema,
   evaluateWalkInWithdrawalVerification,
+  accountUsesOpeningCharge,
   isMebaDaakyeAccount,
   MEBA_EMERGENCY_WITHDRAWAL_TAG,
   mebaEmergencyWithdrawalSchema,
@@ -816,12 +817,18 @@ export async function createTransaction(
       const mebaHold = options?.mebaEmergency
         ? 0
         : resolveMebaWithdrawalHold(customer, ledgerTotal);
-      const lockHint =
-        customer.accountType === "savings" && effectiveSavingsLock > 0
-          ? ` (GHS ${formatAccountAmount(effectiveSavingsLock)} minimum savings locked balance)`
-          : isMebaDaakyeAccount(customer.accountType) && mebaHold > 0
-            ? ` (GHS ${formatAccountAmount(mebaHold)} held on this child account until age 18 or maturity)`
-            : "";
+      const lockParts: string[] = [];
+      if (accountUsesOpeningCharge(customer.accountType) && effectiveSavingsLock > 0) {
+        lockParts.push(
+          `GHS ${formatAccountAmount(effectiveSavingsLock)} minimum locked balance`
+        );
+      }
+      if (isMebaDaakyeAccount(customer.accountType) && mebaHold > 0) {
+        lockParts.push(
+          `GHS ${formatAccountAmount(mebaHold)} held on this child account until age 18 or maturity`
+        );
+      }
+      const lockHint = lockParts.length > 0 ? ` (${lockParts.join("; ")})` : "";
       throw new Error(
         `Insufficient withdrawable balance. Available: GHS ${formatAccountAmount(withdrawable)}${lockHint}${reserveHint}`
       );
@@ -1058,7 +1065,7 @@ export async function createTransaction(
 
   // When Commission Settings "When to deduct" is `withdrawal`, persist the savings locked_balance
   // on the first withdrawal right before the atomic ledger debit so Postgres enforces the hold too.
-  if (payload.type === "withdrawal" && customer.accountType === "savings") {
+  if (payload.type === "withdrawal" && accountUsesOpeningCharge(customer.accountType)) {
     await enforceSavingsLockOnWithdrawal({
       tenantId: context.tenantId,
       customer,

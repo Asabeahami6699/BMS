@@ -14,7 +14,8 @@ import {
   type TenantProductModule,
   formatAccountAmount,
   MEBA_CONTROLLER_NOTICE,
-  isMebaDaakyeAccount
+  isMebaDaakyeAccount,
+  isOpeningChargeInitialDepositNote
 } from "@bms/shared";
 import type { AppRole } from "./api";
 import { BranchCounterFloatPanel } from "./BranchCounterFloatPanel";
@@ -357,6 +358,7 @@ export function BranchCounterCard({ role, permissions, modules, embedded = false
             deferredLockOnWithdrawal: false,
             loanReserveAmount: 0,
             isSavings: false,
+            usesOpeningCharge: false,
             hasLoanReserve: false
           },
     [selectedCustomer, ledger]
@@ -794,12 +796,14 @@ export function BranchCounterCard({ role, permissions, modules, embedded = false
                     {ledgerLoading ? "…" : `GHS ${formatAccountAmount(balances.withdrawableBalance)}`}
                   </strong>
                 </div>
-                {balances.isSavings ? (
+                {balances.usesOpeningCharge && balances.lockedAmount > 0 ? (
                   <div className="branch-counter__hero-balance">
                     <span>
                       {balances.deferredLockOnWithdrawal
                         ? "Locked (applies on withdrawal)"
-                        : "Locked (savings min)"}
+                        : balances.isSavings
+                          ? "Locked (savings min)"
+                          : "Locked (opening charge)"}
                     </span>
                     <strong>
                       {balances.deferredLockOnWithdrawal
@@ -1173,7 +1177,7 @@ export function BranchCounterCard({ role, permissions, modules, embedded = false
               const lowerNotes = (entry.notes ?? "").toLowerCase();
               const isSavingsInitialDeposit =
                 entry.transactionType === "deposit" &&
-                lowerNotes.startsWith("savings initial deposit");
+                isOpeningChargeInitialDepositNote(lowerNotes);
               const susuDetail =
                 entry.transactionType === "daily_susu" ||
                 entry.transactionType === "susu_reversal" ||
@@ -1231,7 +1235,7 @@ export function BranchCounterCard({ role, permissions, modules, embedded = false
         accountBalance={balances.accountBalance}
         withdrawableBalance={balances.withdrawableBalance}
         loanReserveAmount={balances.loanReserveAmount}
-        lockedBalance={balances.isSavings ? balances.lockedAmount : 0}
+        lockedBalance={balances.usesOpeningCharge ? balances.lockedAmount : 0}
         verified={isSelectedCustomerVerified}
         requiredReason={withdrawalVerification.reason}
         onMarkVerified={() => {

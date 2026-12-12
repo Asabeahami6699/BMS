@@ -41,7 +41,7 @@ export function RegistrationReviewModal({
 
   const hasSavingsInitialDeposit = Boolean(
     customer &&
-      customer.accountType === "savings" &&
+      (customer.accountType === "savings" || customer.accountType === "meba_daakye") &&
       Number(customer.initialDepositAmount ?? 0) > 0
   );
 
@@ -241,7 +241,7 @@ export function RegistrationReviewModal({
                 maximumFractionDigits: 2
               })}
             </strong>{" "}
-            to the customer&apos;s Savings balance. Where is the physical cash right now?
+            to the customer&apos;s {customer?.accountType === "meba_daakye" ? "Meba Daakye" : "Savings"} balance. Where is the physical cash right now?
           </p>
           <div style={{ display: "grid", gap: "0.45rem" }}>
             <label

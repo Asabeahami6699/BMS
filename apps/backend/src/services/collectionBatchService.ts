@@ -1,4 +1,4 @@
-import { formatAccountAmount } from "@bms/shared";
+import { accountUsesOpeningCharge, formatAccountAmount, isOpeningChargeInitialDepositNote } from "@bms/shared";
 import { randomUUID } from "node:crypto";
 import type { CalloverReportLineInput, SubmitCalloverInput } from "./calloverReportService.js";
 import {
@@ -1337,7 +1337,7 @@ function classifyCreditSource(notes: string | undefined): "posted_batch" | "init
   if (lower.includes("batch ")) {
     return "posted_batch";
   }
-  if (lower.startsWith("savings initial deposit")) {
+  if (isOpeningChargeInitialDepositNote(lower)) {
     return "initial_deposit";
   }
   return "counter_deposit";
@@ -1622,7 +1622,7 @@ export async function loadAgentInitialDepositHandover(
         "id, full_name, account_number, initial_deposit_amount, initial_deposit_credited_at, initial_deposit_cash_holder, initial_deposit_settled_batch_id, assigned_field_agent_id, created_by_field_agent_id"
       )
       .eq("tenant_id", tenantId)
-      .eq("account_type", "savings")
+      .in("account_type", ["savings", "meba_daakye"])
       .gt("initial_deposit_amount", 0)
       .gte("initial_deposit_credited_at", startIso)
       .lte("initial_deposit_credited_at", endIso)
@@ -1637,7 +1637,7 @@ export async function loadAgentInitialDepositHandover(
           "id, full_name, account_number, initial_deposit_amount, initial_deposit_credited_at, assigned_field_agent_id, created_by_field_agent_id"
         )
         .eq("tenant_id", tenantId)
-        .eq("account_type", "savings")
+        .in("account_type", ["savings", "meba_daakye"])
         .gt("initial_deposit_amount", 0)
         .gte("initial_deposit_credited_at", startIso)
         .lte("initial_deposit_credited_at", endIso)
@@ -1668,7 +1668,7 @@ export async function loadAgentInitialDepositHandover(
     const all = await listCustomers(tenantId, { light: true });
     for (const c of all) {
       if (
-        c.accountType !== "savings" ||
+        !accountUsesOpeningCharge(c.accountType) ||
         !c.initialDepositAmount ||
         c.initialDepositAmount <= 0 ||
         !c.initialDepositCreditedAt

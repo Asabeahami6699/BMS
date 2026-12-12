@@ -248,7 +248,6 @@ function initialsFor(name: string): string {
 function RegistrationPreview({
   form,
   isOffice,
-  isSavings,
   branchLabel,
   agentLabel,
   photoUrl,
@@ -259,7 +258,6 @@ function RegistrationPreview({
 }: {
   form: typeof EMPTY_FORM;
   isOffice: boolean;
-  isSavings: boolean;
   branchLabel: string;
   agentLabel: string;
   photoUrl?: string;
@@ -274,6 +272,7 @@ function RegistrationPreview({
     (form.kinUseCustomerAddress
       ? [form.location, form.houseNumber].filter(Boolean).join(", ")
       : [form.kinLocation, form.kinHouseNumber].filter(Boolean).join(", ")) || "—";
+  const usesOpeningCharge = form.accountType === "savings" || form.accountType === "meba_daakye";
   const showDailyContribution = showDailyContributionForAccountType(
     form.accountType,
     fields.dailyContribution
@@ -320,7 +319,7 @@ function RegistrationPreview({
                 Daily: GHS {formatAccountAmount(dailyContribution)}
               </span>
             ) : null}
-            {isSavings ? (
+            {usesOpeningCharge ? (
               <span className="agent-reg-preview__chip agent-reg-preview__chip--accent">
                 Initial deposit: {money(parseDailyContribution(form.initialDepositAmount))}
               </span>
@@ -450,7 +449,7 @@ function RegistrationPreview({
                 </>
               )
             ) : null}
-            {isSavings ? (
+            {usesOpeningCharge ? (
               <div className="agent-reg-preview__span-2">
                 <dt>Initial deposit</dt>
                 <dd>
@@ -588,6 +587,7 @@ export function RegistrationModal({
 
   const isSavings = form.accountType === "savings";
   const isMeba = form.accountType === "meba_daakye";
+  const usesOpeningCharge = isSavings || isMeba;
   const showDailyContribution = showDailyContributionForAccountType(
     form.accountType,
     formSetup.fields.dailyContribution
@@ -595,7 +595,7 @@ export function RegistrationModal({
   const openingFee = formSetup.savingsOpeningFeeGhs;
   const activeForm = formSetup.forms.find((item) => item.id === form.accountType);
   const offeredForms = formSetup.forms.filter((item) => item.enabled);
-  const accountHint = isSavings
+  const accountHint = usesOpeningCharge
     ? `Minimum initial deposit ${money(openingFee)}. ${activeForm?.hint ?? ""}`.trim()
     : activeForm?.hint;
 
@@ -735,7 +735,7 @@ export function RegistrationModal({
           ? (formSetup.mebaDaakye?.defaultCadence ?? prev.mebaCadence)
           : prev.mebaCadence,
       initialDepositAmount:
-        active.id === "savings"
+        active.id === "savings" || active.id === "meba_daakye"
           ? prev.initialDepositAmount && parseDailyContribution(prev.initialDepositAmount) >= formSetup.savingsOpeningFeeGhs
             ? prev.initialDepositAmount
             : defaultInitDeposit
@@ -898,7 +898,7 @@ export function RegistrationModal({
     if (issue) {
       return issue;
     }
-    if (isSavings) {
+    if (usesOpeningCharge) {
       const initDepText = form.initialDepositAmount.trim();
       const initDep = parseDailyContribution(initDepText);
       if (!initDepText || !Number.isFinite(Number(initDepText))) {
@@ -986,8 +986,8 @@ export function RegistrationModal({
             : undefined,
         photoUrl: cleaned.photoUrl,
         idCardPhotoUrl: cleaned.idCardPhotoUrl,
-        savingsOpeningFeeCollected: isSavings ? true : undefined,
-        initialDepositAmount: isSavings
+        savingsOpeningFeeCollected: usesOpeningCharge ? true : undefined,
+        initialDepositAmount: usesOpeningCharge
           ? parseDailyContribution(form.initialDepositAmount)
           : undefined,
         nextOfKin: cleaned.nextOfKin?.fullName && cleaned.nextOfKin.phone && cleaned.nextOfKin.location
@@ -1046,7 +1046,7 @@ export function RegistrationModal({
   const parsedInitialDeposit =
     form.initialDepositAmount.trim() === "" ? NaN : Number(form.initialDepositAmount);
   const initialDepositBelowMin =
-    isSavings && (!Number.isFinite(parsedInitialDeposit) || parsedInitialDeposit < openingFee);
+    usesOpeningCharge && (!Number.isFinite(parsedInitialDeposit) || parsedInitialDeposit < openingFee);
   const previewBranch = activeBranches.find((branch) => branch.id === homeBranchId);
   const previewAgent = agentsForBranch.find((agent) => agent.userId === assignedFieldAgentId);
 
@@ -1327,10 +1327,10 @@ export function RegistrationModal({
           </div>
         </section>
 
-        {isSavings ? (
+        {usesOpeningCharge ? (
           <section className="agent-savings-panel agent-form__span-2" aria-labelledby="savings-initial-deposit-title">
             <h3 id="savings-initial-deposit-title" className="agent-savings-panel__title">
-              Savings — Initial deposit
+              {isMeba ? "Meba Daakye — Initial deposit" : "Savings — Initial deposit"}
             </h3>
             <ol className="agent-savings-panel__steps muted">
               <li>
@@ -2026,7 +2026,6 @@ export function RegistrationModal({
       <RegistrationPreview
         form={form}
         isOffice={isOffice}
-        isSavings={isSavings}
         branchLabel={previewBranch ? `${previewBranch.name} (${previewBranch.code})` : ""}
         agentLabel={previewAgent?.fullName?.trim() || previewAgent?.email || ""}
         photoUrl={photoUrl}

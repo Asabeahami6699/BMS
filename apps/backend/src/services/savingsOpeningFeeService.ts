@@ -1,4 +1,4 @@
-import { formatAccountAmount } from "@bms/shared";
+import { accountUsesOpeningCharge, formatAccountAmount } from "@bms/shared";
 import type { Customer } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { getCustomerById } from "./customerService.js";
@@ -15,7 +15,18 @@ export function computeOpeningFeeDeduction(
   collectionAmount: number,
   openingFeeGhs: number
 ): OpeningFeeDeduction | null {
-  if (customer.accountType !== "savings" || customer.savingsOpeningFeeCollected) {
+  if (!accountUsesOpeningCharge(customer.accountType) || customer.savingsOpeningFeeCollected) {
+    return null;
+  }
+
+  // Existing Meba Daakye accounts were opened before this charge. Only accounts
+  // registered with a lock target (including deduct-later) take it from deposits.
+  if (
+    customer.accountType === "meba_daakye" &&
+    !(customer.savingsLockTargetAmount && customer.savingsLockTargetAmount > 0) &&
+    !customer.initialDepositCreditedAt &&
+    customer.savingsLockTiming == null
+  ) {
     return null;
   }
 

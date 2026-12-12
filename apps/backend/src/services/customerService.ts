@@ -19,6 +19,7 @@ import {
   type CustomerRegistrationInput,
   type KycIntroducerDetails,
   type NextOfKinDetails,
+  accountUsesOpeningCharge,
   isMebaDaakyeAccount,
   isMebaMinor,
   MEBA_DAAKYE_ADULT_AGE,
@@ -887,7 +888,7 @@ export async function submitCustomerRegistration(
   let resolvedSavingsOpeningFeeCollected = false;
   let resolvedSavingsLockTargetAmount: number | undefined;
 
-  if (payload.accountType === "savings") {
+  if (accountUsesOpeningCharge(payload.accountType)) {
     const lockedTarget = Math.round(formSetup.savingsOpeningFeeGhs * 100) / 100;
     if (payload.initialDepositAmount !== undefined) {
       const initialDeposit = Math.round(payload.initialDepositAmount * 100) / 100;
@@ -914,13 +915,15 @@ export async function submitCustomerRegistration(
           payload.savingsOpeningFeeCollected !== false
         ) {
           throw new Error(
-            `This company is configured to defer the GHS ${formatAccountAmount(lockedTarget)} savings opening fee to first deposit(s).`
+            `This company is configured to defer the GHS ${formatAccountAmount(lockedTarget)} ${payload.accountType === "meba_daakye" ? "Meba Daakye opening charge" : "savings opening fee"} to first deposit(s).`
           );
         }
       }
       resolvedSavingsOpeningFeeCollected = Boolean(payload.savingsOpeningFeeCollected);
       if (resolvedSavingsOpeningFeeCollected) {
         resolvedInitialDepositAmount = lockedTarget;
+        resolvedSavingsLockTargetAmount = lockedTarget;
+      } else if (lockedTarget > 0 && payload.savingsOpeningFeeCollected === false) {
         resolvedSavingsLockTargetAmount = lockedTarget;
       }
     }
@@ -1150,7 +1153,7 @@ export async function submitCustomerRegistration(
             kycUpgradedAt: nextCustomer.kycUpgradedAt
           });
         }
-        if (missingSavingsCols && nextCustomer.accountType === "savings") {
+        if (missingSavingsCols && accountUsesOpeningCharge(nextCustomer.accountType)) {
           savingsDepositMetadataFallback.set(pendingDailyKey(tenantId, nextCustomer.id), {
             initialDepositAmount: nextCustomer.initialDepositAmount,
             initialDepositCreditedAt: nextCustomer.initialDepositCreditedAt,
@@ -1322,7 +1325,7 @@ export async function approveCustomerRegistration(
       title: "Registration approved",
 
       body:
-        withDeposit.accountType === "savings"
+        accountUsesOpeningCharge(withDeposit.accountType)
           ? (() => {
               const credited = withDeposit.initialDepositAmount ?? withDeposit.lockedBalance ?? 0;
               const lockedNow = withDeposit.lockedBalance ?? 0;
@@ -1408,7 +1411,7 @@ export async function approveCustomerRegistration(
     title: "Registration approved",
 
     body:
-      target.accountType === "savings"
+      accountUsesOpeningCharge(target.accountType)
         ? (() => {
             const credited = target.initialDepositAmount ?? target.lockedBalance ?? 0;
             const lockedNow = target.lockedBalance ?? 0;
@@ -1679,7 +1682,7 @@ export async function resubmitCustomerRegistration(
   let resolvedSavingsOpeningFeeCollected = false;
   let resolvedSavingsLockTargetAmount: number | undefined;
 
-  if (payload.accountType === "savings") {
+  if (accountUsesOpeningCharge(payload.accountType)) {
     const lockedTarget = Math.round(formSetup.savingsOpeningFeeGhs * 100) / 100;
     if (payload.initialDepositAmount !== undefined) {
       const initialDeposit = Math.round(payload.initialDepositAmount * 100) / 100;
@@ -1706,13 +1709,15 @@ export async function resubmitCustomerRegistration(
           payload.savingsOpeningFeeCollected !== false
         ) {
           throw new Error(
-            `This company is configured to defer the GHS ${formatAccountAmount(lockedTarget)} savings opening fee to first deposit(s).`
+            `This company is configured to defer the GHS ${formatAccountAmount(lockedTarget)} ${payload.accountType === "meba_daakye" ? "Meba Daakye opening charge" : "savings opening fee"} to first deposit(s).`
           );
         }
       }
       resolvedSavingsOpeningFeeCollected = Boolean(payload.savingsOpeningFeeCollected);
       if (resolvedSavingsOpeningFeeCollected) {
         resolvedInitialDepositAmount = lockedTarget;
+        resolvedSavingsLockTargetAmount = lockedTarget;
+      } else if (lockedTarget > 0 && payload.savingsOpeningFeeCollected === false) {
         resolvedSavingsLockTargetAmount = lockedTarget;
       }
     }
@@ -1823,7 +1828,7 @@ export async function resubmitCustomerRegistration(
             kycUpgradedAt: updatedCustomer.kycUpgradedAt
           });
         }
-        if (missingSavingsCols && updatedCustomer.accountType === "savings") {
+        if (missingSavingsCols && accountUsesOpeningCharge(updatedCustomer.accountType)) {
           savingsDepositMetadataFallback.set(pendingDailyKey(tenantId, updatedCustomer.id), {
             initialDepositAmount: updatedCustomer.initialDepositAmount,
             initialDepositCreditedAt: updatedCustomer.initialDepositCreditedAt,

@@ -1007,7 +1007,7 @@ async function ensureLegacySavingsOpeningFeeIncome(context: RequestContext): Pro
       "id, home_branch_id, locked_balance, created_at, savings_opening_fee_collected, savings_opening_fee_recovered, status"
     )
     .eq("tenant_id", context.tenantId)
-    .eq("account_type", "savings")
+    .in("account_type", ["savings", "meba_daakye"])
     .limit(5000);
   if (error || !customers?.length) {
     return;
@@ -1118,7 +1118,7 @@ async function ensureLegacySavingsOpeningFeeIncome(context: RequestContext): Pro
     for (const tx of txRows ?? []) {
       const notes = String(tx.notes ?? "");
       if (
-        !/savings initial deposit/i.test(notes) &&
+        !/savings initial deposit|meba daakye initial deposit/i.test(notes) &&
         !/opening fee/i.test(notes)
       ) {
         continue;

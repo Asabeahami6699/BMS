@@ -1,4 +1,4 @@
-import { formatAccountAmount } from "@bms/shared";
+import { accountUsesOpeningCharge, formatAccountAmount } from "@bms/shared";
 import type { Customer, SusuCommissionDeductionTiming } from "@bms/shared";
 import { randomUUID } from "node:crypto";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
@@ -50,7 +50,7 @@ function isMissingSavingsInitialDepositColumnsError(message: string): boolean {
  */
 export function resolveSavingsEffectiveLockAmount(customer: Customer): number {
   const locked = Math.max(0, customer.lockedBalance ?? 0);
-  if (customer.accountType !== "savings") {
+  if (!accountUsesOpeningCharge(customer.accountType)) {
     return locked;
   }
   if (customer.savingsLockTiming === "withdrawal") {
@@ -72,7 +72,7 @@ export async function applySavingsInitialDepositOnApproval(
   recordedByUserId: string,
   options?: { cashHolder?: "office" | "field_agent" }
 ): Promise<void> {
-  if (customer.accountType !== "savings") {
+  if (!accountUsesOpeningCharge(customer.accountType)) {
     return;
   }
 
@@ -123,12 +123,13 @@ export async function applySavingsInitialDepositOnApproval(
   const lockedNow = lockImmediately ? round2(Math.min(depositAmount, lockedTarget)) : 0;
   const nowIso = new Date().toISOString();
 
+  const chargeLabel = customer.accountType === "meba_daakye" ? "Meba Daakye" : "Savings";
   const notes =
     lockedNow > 0
-      ? `Savings initial deposit (GHS ${formatAccountAmount(lockedNow)} locked non-withdrawable)`
+      ? `${chargeLabel} initial deposit (GHS ${formatAccountAmount(lockedNow)} locked non-withdrawable)`
       : lockedTarget > 0
-        ? `Savings initial deposit (GHS ${formatAccountAmount(lockedTarget)} locked balance applies on withdrawal)`
-        : "Savings initial deposit";
+        ? `${chargeLabel} initial deposit (GHS ${formatAccountAmount(lockedTarget)} locked balance applies on withdrawal)`
+        : `${chargeLabel} initial deposit`;
 
   const resolvedCashHolder: "office" | "field_agent" =
     options?.cashHolder ?? customer.initialDepositCashHolder ?? "office";
@@ -295,7 +296,7 @@ export async function enforceSavingsLockOnWithdrawal(options: {
   branchId?: string;
 }): Promise<{ applied: boolean; lockedAmount: number }> {
   const { tenantId, customer, recordedByUserId, branchId } = options;
-  if (customer.accountType !== "savings" || customer.savingsLockTiming !== "withdrawal") {
+  if (!accountUsesOpeningCharge(customer.accountType) || customer.savingsLockTiming !== "withdrawal") {
     return { applied: false, lockedAmount: Math.max(0, customer.lockedBalance ?? 0) };
   }
 
@@ -341,7 +342,10 @@ export async function enforceSavingsLockOnWithdrawal(options: {
     amount: target,
     recordedByUserId,
     businessDate: new Date().toISOString().slice(0, 10),
-    notes: "Savings locked balance applied on withdrawal"
+    notes:
+      customer.accountType === "meba_daakye"
+        ? "Meba Daakye locked balance applied on withdrawal"
+        : "Savings locked balance applied on withdrawal"
   });
 
   return { applied: true, lockedAmount: target };
