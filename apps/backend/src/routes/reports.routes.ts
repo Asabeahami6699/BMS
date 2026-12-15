@@ -410,6 +410,7 @@ reportsRouter.put("/susu-closing-balance", requirePermission("transactions.read"
     businessDate?: string;
     openingVault?: number;
     cashToBank?: number;
+    cashFromBank?: number;
     closingVaultCounted?: number | null;
     initialCash?: number;
     susuExpenses?: number;
@@ -445,6 +446,7 @@ reportsRouter.put("/susu-closing-balance", requirePermission("transactions.read"
         businessDate: body.businessDate,
         openingVault: Number(body.openingVault ?? body.initialCash ?? 0),
         cashToBank: Number(body.cashToBank ?? 0),
+        cashFromBank: Number(body.cashFromBank ?? 0),
         closingVaultCounted:
           body.closingVaultCounted === null || body.closingVaultCounted === undefined
             ? null
@@ -463,6 +465,7 @@ reportsRouter.put("/susu-closing-balance", requirePermission("transactions.read"
         ? {
             openingVault: before.openingVault,
             cashToBank: before.cashToBank,
+            cashFromBank: before.cashFromBank,
             susuExpenses: before.susuExpenses,
             closingVaultCounted: before.closingVaultCounted,
             vaultCountVariance: before.vaultCountVariance
@@ -471,6 +474,7 @@ reportsRouter.put("/susu-closing-balance", requirePermission("transactions.read"
       after: {
         openingVault: saved.openingVault,
         cashToBank: saved.cashToBank,
+        cashFromBank: saved.cashFromBank,
         susuExpenses: saved.susuExpenses,
         closingVaultCounted: saved.closingVaultCounted,
         vaultCountVariance: saved.vaultCountVariance,

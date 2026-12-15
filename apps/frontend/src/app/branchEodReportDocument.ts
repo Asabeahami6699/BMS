@@ -110,9 +110,10 @@ export async function printBranchEodSummary(options: {
       <tr><td>− Field agent withdrawals from vault</td><td class="num">−${money(snapshot.fieldAgentWithdrawals)}</td></tr>
       ${(snapshot.directFromVaultWithdrawals ?? 0) > 0 ? `<tr><td>− Direct withdrawals (off-till from vault)</td><td class="num">−${money(snapshot.directFromVaultWithdrawals ?? 0)}</td></tr>` : ""}
       <tr><td>− Cash banked (Cash to bank)</td><td class="num">−${money(snapshot.cashToBank)}</td></tr>
+      <tr><td>+ Cash from bank</td><td class="num">+${money(snapshot.cashFromBank ?? 0)}</td></tr>
       <tr><td>− Extra branch expenses</td><td class="num">−${money(Math.max(0, snapshot.susuExpenses - snapshot.tillExpenses))}</td></tr>
       <tr class="total"><td>Expected closing vault (in safe)</td><td class="num">${money(snapshot.expectedClosingVault)}</td></tr>
-      <tr class="total"><td>Branch full cash (safe + all cash sent to the bank)</td><td class="num">${money(snapshot.branchFullCash ?? snapshot.expectedClosingVault + (snapshot.cashBankedToDate ?? snapshot.cashToBank))}</td></tr>
+      <tr class="total"><td>Branch full cash (safe + cash still at the bank)</td><td class="num">${money(snapshot.branchFullCash ?? snapshot.expectedClosingVault + (snapshot.cashAtBank ?? (snapshot.cashBankedToDate ?? snapshot.cashToBank) - (snapshot.cashFromBankToDate ?? snapshot.cashFromBank ?? 0)))}</td></tr>
       <tr><td>Cash still held in open teller tills</td><td class="num">${money(snapshot.cashStillInOpenTills)}</td></tr>
       <tr class="total"><td>Total branch cash position (vault + open tills)</td><td class="num">${money(snapshot.branchCashPosition)}</td></tr>
     </tbody>

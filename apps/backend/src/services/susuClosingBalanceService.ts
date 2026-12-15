@@ -49,10 +49,16 @@ export type SusuClosingBalanceSnapshot = {
   openingVault: number;
   openingVaultDelta: number;
   cashToBank: number;
+  /** Cash brought back from the bank into the safe today. */
+  cashFromBank: number;
   expectedClosingVault: number;
   /** Sum of cash to bank saved for this branch on or before this business date. */
   cashBankedToDate: number;
-  /** Expected closing vault plus every cash-to-bank amount through this business date. */
+  /** Sum of cash from bank saved for this branch on or before this business date. */
+  cashFromBankToDate: number;
+  /** Cash still at the bank: every cash to bank minus every cash from bank through this date. */
+  cashAtBank: number;
+  /** Expected closing vault plus cash still at the bank. */
   branchFullCash: number;
   closingVaultCounted: number | null;
   vaultCountVariance: number | null;
@@ -121,6 +127,7 @@ type TillCashRollup = {
 type SavedClosingRecord = {
   openingVault: number | null;
   cashToBank: number;
+  cashFromBank: number;
   closingVaultCounted: number | null;
   /** Legacy / optional circulation override. */
   initialCash: number | null;
@@ -367,6 +374,7 @@ function memoryKey(tenantId: string, branchId: string, businessDate: string): st
 type LegacyVaultPayload = {
   openingVault: number;
   cashToBank: number;
+  cashFromBank: number;
   closingVaultCounted: number | null;
 };
 
@@ -411,23 +419,58 @@ function decodeLegacyVaultNotes(raw: string | null | undefined): {
       typeof parsed.cashToBank === "number" && Number.isFinite(parsed.cashToBank)
         ? roundMoney(Math.max(0, parsed.cashToBank))
         : 0;
+    const cashFromBank =
+      typeof parsed.cashFromBank === "number" && Number.isFinite(parsed.cashFromBank)
+        ? roundMoney(Math.max(0, parsed.cashFromBank))
+        : 0;
     const closingVaultCounted =
       typeof parsed.closingVaultCounted === "number" && Number.isFinite(parsed.closingVaultCounted)
         ? roundMoney(Math.max(0, parsed.closingVaultCounted))
         : null;
     return {
       notes: notesPart.length > 0 ? notesPart : undefined,
-      vault: openingVault != null ? { openingVault, cashToBank, closingVaultCounted } : undefined
+      vault:
+        openingVault != null
+          ? { openingVault, cashToBank, cashFromBank, closingVaultCounted }
+          : undefined
     };
   } catch {
     return { notes: notesPart.length > 0 ? notesPart : undefined };
   }
 }
 
+function isMissingCashFromBankColumn(message: string): boolean {
+  return /cash_from_bank/i.test(message) && /does not exist|schema cache/i.test(message);
+}
+
 function isMissingVaultColumnsError(message: string): boolean {
   return /opening_vault|cash_to_bank|closing_vault_counted|does not exist|schema cache/i.test(
     message
   );
+}
+
+/** supabase-js only type-checks string-literal selects, and cash_from_bank is newer than those types. */
+function closingTable(supabase: NonNullable<ReturnType<typeof getSupabaseAdminClient>>) {
+  return supabase.from("susu_daily_closing_records") as unknown as {
+    select: (columns: string) => any;
+  };
+}
+
+function closingSelectColumns(includeFromBank: boolean, includeDate: boolean): string {
+  return [
+    includeDate ? "business_date" : null,
+    "initial_cash",
+    "susu_expenses",
+    "opening_vault",
+    "cash_to_bank",
+    includeFromBank ? "cash_from_bank" : null,
+    "closing_vault_counted",
+    "notes",
+    "recorded_by",
+    "updated_at"
+  ]
+    .filter((column): column is string => column != null)
+    .join(", ");
 }
 
 function mapLegacyClosingRow(legacy: Record<string, unknown>): SavedClosingRecord {
@@ -442,6 +485,7 @@ function mapLegacyClosingRow(legacy: Record<string, unknown>): SavedClosingRecor
           ? Number(legacy.initial_cash)
           : null,
     cashToBank: decoded.vault?.cashToBank ?? 0,
+    cashFromBank: decoded.vault?.cashFromBank ?? 0,
     closingVaultCounted: decoded.vault?.closingVaultCounted ?? null,
     initialCash: legacy.initial_cash != null ? Number(legacy.initial_cash) : null,
     susuExpenses: legacy.susu_expenses != null ? Number(legacy.susu_expenses) : null,
@@ -463,6 +507,10 @@ function mapFullClosingRow(data: Record<string, unknown>): SavedClosingRecord {
       data.cash_to_bank != null && Number(data.cash_to_bank) !== 0
         ? Number(data.cash_to_bank)
         : (decoded.vault?.cashToBank ?? Number(data.cash_to_bank ?? 0)),
+    cashFromBank:
+      data.cash_from_bank != null && Number(data.cash_from_bank) !== 0
+        ? Number(data.cash_from_bank)
+        : (decoded.vault?.cashFromBank ?? Number(data.cash_from_bank ?? 0)),
     closingVaultCounted:
       data.closing_vault_counted != null
         ? Number(data.closing_vault_counted)
@@ -486,20 +534,27 @@ async function loadSavedClosingRow(
     return memoryClosingRecords.get(memoryKey(tenantId, branchId, businessDate)) ?? null;
   }
 
-  const { data, error } = await supabase
-    .from("susu_daily_closing_records")
-    .select(
-      "initial_cash, susu_expenses, opening_vault, cash_to_bank, closing_vault_counted, notes, recorded_by, updated_at"
-    )
+  let { data, error } = await closingTable(supabase)
+    .select(closingSelectColumns(true, false))
     .eq("tenant_id", tenantId)
     .eq("branch_id", branchId)
     .eq("business_date", businessDate)
     .maybeSingle();
 
+  if (error && isMissingCashFromBankColumn(error.message)) {
+    const retry = await closingTable(supabase)
+      .select(closingSelectColumns(false, false))
+      .eq("tenant_id", tenantId)
+      .eq("branch_id", branchId)
+      .eq("business_date", businessDate)
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
+
   if (error) {
     if (isMissingVaultColumnsError(error.message)) {
-      const { data: legacy, error: legacyErr } = await supabase
-        .from("susu_daily_closing_records")
+      const { data: legacy, error: legacyErr } = await closingTable(supabase)
         .select("initial_cash, susu_expenses, notes, recorded_by, updated_at")
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)
@@ -530,11 +585,8 @@ async function loadLatestPriorClosingRow(
     return latest ? { businessDate: latest.businessDate, record: latest } : null;
   }
 
-  const { data, error } = await supabase
-    .from("susu_daily_closing_records")
-    .select(
-      "business_date, initial_cash, susu_expenses, opening_vault, cash_to_bank, closing_vault_counted, notes, recorded_by, updated_at"
-    )
+  let { data, error } = await closingTable(supabase)
+    .select(closingSelectColumns(true, true))
     .eq("tenant_id", tenantId)
     .eq("branch_id", branchId)
     .lt("business_date", businessDate)
@@ -542,10 +594,22 @@ async function loadLatestPriorClosingRow(
     .limit(1)
     .maybeSingle();
 
+  if (error && isMissingCashFromBankColumn(error.message)) {
+    const retry = await closingTable(supabase)
+      .select(closingSelectColumns(false, true))
+      .eq("tenant_id", tenantId)
+      .eq("branch_id", branchId)
+      .lt("business_date", businessDate)
+      .order("business_date", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
+
   if (error) {
     if (isMissingVaultColumnsError(error.message)) {
-      const { data: legacy, error: legacyErr } = await supabase
-        .from("susu_daily_closing_records")
+      const { data: legacy, error: legacyErr } = await closingTable(supabase)
         .select("business_date, initial_cash, susu_expenses, notes, recorded_by, updated_at")
         .eq("tenant_id", tenantId)
         .eq("branch_id", branchId)
@@ -573,31 +637,37 @@ async function loadLatestPriorClosingRow(
   };
 }
 
-/** Every cash-to-bank amount saved for the branch on or before this business date. */
-async function sumCashToBankThroughDate(
+type BankCashTotals = { cashToBank: number; cashFromBank: number };
+
+/** Every cash-to-bank and cash-from-bank amount saved on or before this business date. */
+async function sumBankCashThroughDate(
   tenantId: string,
   branchId: string,
   businessDate: string
-): Promise<number> {
+): Promise<BankCashTotals> {
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
-    let total = 0;
+    let cashToBank = 0;
+    let cashFromBank = 0;
     for (const [key, val] of memoryClosingRecords) {
       if (!key.startsWith(`${tenantId}::${branchId}::`) || val.businessDate > businessDate) {
         continue;
       }
-      total += Math.max(0, val.cashToBank ?? 0);
+      cashToBank += Math.max(0, val.cashToBank ?? 0);
+      cashFromBank += Math.max(0, val.cashFromBank ?? 0);
     }
-    return roundMoney(total);
+    return { cashToBank: roundMoney(cashToBank), cashFromBank: roundMoney(cashFromBank) };
   }
 
   const pageSize = 1000;
   let offset = 0;
-  let total = 0;
+  let cashToBank = 0;
+  let cashFromBank = 0;
+  let includeFromBank = true;
   for (;;) {
-    const { data, error } = await supabase
-      .from("susu_daily_closing_records")
-      .select("cash_to_bank, notes")
+    const select = includeFromBank ? "cash_to_bank, cash_from_bank, notes" : "cash_to_bank, notes";
+    const { data, error } = await closingTable(supabase)
+      .select(select)
       .eq("tenant_id", tenantId)
       .eq("branch_id", branchId)
       .lte("business_date", businessDate)
@@ -605,39 +675,45 @@ async function sumCashToBankThroughDate(
       .range(offset, offset + pageSize - 1);
 
     if (error) {
-      if (isMissingVaultColumnsError(error.message)) {
-        return sumLegacyCashToBankThroughDate(tenantId, branchId, businessDate);
+      if (includeFromBank && isMissingCashFromBankColumn(error.message)) {
+        includeFromBank = false;
+        continue;
       }
-      throw new Error(`Failed to total cash to bank: ${error.message}`);
+      if (isMissingVaultColumnsError(error.message)) {
+        return sumLegacyBankCashThroughDate(tenantId, branchId, businessDate);
+      }
+      throw new Error(`Failed to total bank cash: ${error.message}`);
     }
 
     const rows = data ?? [];
     for (const row of rows) {
-      total += Math.max(0, mapFullClosingRow(row as Record<string, unknown>).cashToBank);
+      const mapped = mapFullClosingRow(row as Record<string, unknown>);
+      cashToBank += Math.max(0, mapped.cashToBank);
+      cashFromBank += Math.max(0, mapped.cashFromBank);
     }
     if (rows.length < pageSize) {
       break;
     }
     offset += pageSize;
   }
-  return roundMoney(total);
+  return { cashToBank: roundMoney(cashToBank), cashFromBank: roundMoney(cashFromBank) };
 }
 
-async function sumLegacyCashToBankThroughDate(
+async function sumLegacyBankCashThroughDate(
   tenantId: string,
   branchId: string,
   businessDate: string
-): Promise<number> {
+): Promise<BankCashTotals> {
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
-    return 0;
+    return { cashToBank: 0, cashFromBank: 0 };
   }
   const pageSize = 1000;
   let offset = 0;
-  let total = 0;
+  let cashToBank = 0;
+  let cashFromBank = 0;
   for (;;) {
-    const { data, error } = await supabase
-      .from("susu_daily_closing_records")
+    const { data, error } = await closingTable(supabase)
       .select("notes")
       .eq("tenant_id", tenantId)
       .eq("branch_id", branchId)
@@ -645,17 +721,19 @@ async function sumLegacyCashToBankThroughDate(
       .order("business_date", { ascending: true })
       .range(offset, offset + pageSize - 1);
     if (error || !data) {
-      return roundMoney(total);
+      break;
     }
     for (const row of data) {
-      total += Math.max(0, mapLegacyClosingRow(row as Record<string, unknown>).cashToBank);
+      const mapped = mapLegacyClosingRow(row as Record<string, unknown>);
+      cashToBank += Math.max(0, mapped.cashToBank);
+      cashFromBank += Math.max(0, mapped.cashFromBank);
     }
     if (data.length < pageSize) {
       break;
     }
     offset += pageSize;
   }
-  return roundMoney(total);
+  return { cashToBank: roundMoney(cashToBank), cashFromBank: roundMoney(cashFromBank) };
 }
 
 /**
@@ -697,8 +775,9 @@ async function computeSuggestedOpeningVault(
       runningVault = roundMoney(savedSnap.expectedClosingVault);
     } catch {
       const banked = roundMoney(Math.max(0, priorSaved.cashToBank ?? 0));
+      const fromBank = roundMoney(Math.max(0, priorSaved.cashFromBank ?? 0));
       if (priorSaved.closingVaultCounted != null) {
-        runningVault = roundMoney(priorSaved.closingVaultCounted - banked);
+        runningVault = roundMoney(priorSaved.closingVaultCounted - banked + fromBank);
       } else {
         runningVault = priorSaved.openingVault != null ? roundMoney(priorSaved.openingVault) : 0;
       }
@@ -849,7 +928,7 @@ export function computeOffTillVaultFlows(
 
 /**
  * Automated cash-conservation invariant:
- * Compares physical branch cash position (expectedClosingVault + cashStillInOpenTills + cashToBank)
+ * Compares physical branch cash position (expected vault + open tills + cash to bank − cash from bank)
  * against ledger-level inflows/outflows (openingVault + net capital + all customer deposits
  * - all customer withdrawals - total effective expenses + closed till count variances).
  * Any non-zero discrepancy indicates an accounting drift (e.g. a post-close reversal on a closed till).
@@ -1224,12 +1303,12 @@ async function buildSnapshot(
   businessDate: string,
   options?: { skipPriorSuggestion?: boolean }
 ): Promise<SusuClosingBalanceSnapshot> {
-  const [activity, till, saved, capital, cashBankedToDate] = await Promise.all([
+  const [activity, till, saved, capital, bankTotals] = await Promise.all([
     loadDayActivity(tenantId, branchId, businessDate),
     loadTillCashRollup(tenantId, branchId, businessDate),
     loadSavedClosingRow(tenantId, branchId, businessDate),
     loadDayBranchCapitalTotals(tenantId, branchId, businessDate),
-    sumCashToBankThroughDate(tenantId, branchId, businessDate)
+    sumBankCashThroughDate(tenantId, branchId, businessDate)
   ]);
 
   const suggestedOpeningVault = options?.skipPriorSuggestion
@@ -1266,6 +1345,10 @@ async function buildSnapshot(
   const openingVault =
     saved?.openingVault != null ? roundMoney(saved.openingVault) : suggestedOpeningVault;
   const cashToBank = saved?.cashToBank != null ? roundMoney(saved.cashToBank) : 0;
+  const cashFromBank = saved?.cashFromBank != null ? roundMoney(saved.cashFromBank) : 0;
+  const cashBankedToDate = bankTotals.cashToBank;
+  const cashFromBankToDate = bankTotals.cashFromBank;
+  const cashAtBank = roundMoney(cashBankedToDate - cashFromBankToDate);
   // Default total expenses = till expenses. Vault formula only deducts amounts above till
   // expenses, because closed-till returns are already net of till expenses.
   const susuExpenses =
@@ -1293,7 +1376,8 @@ async function buildSnapshot(
       activity.fieldAgentWithdrawals -
       directFromVaultWithdrawals +
       till.cashReturnedFromClosedTills -
-      cashToBank -
+      cashToBank +
+      cashFromBank -
       extraBranchExpenses
   );
 
@@ -1303,9 +1387,9 @@ async function buildSnapshot(
       ? roundMoney(closingVaultCounted - expectedClosingVault)
       : null;
 
-  const branchFullCash = roundMoney(expectedClosingVault + cashBankedToDate);
+  const branchFullCash = roundMoney(expectedClosingVault + cashAtBank);
   const branchCashPosition = roundMoney(
-    expectedClosingVault + till.cashStillInOpenTills + cashToBank
+    expectedClosingVault + till.cashStillInOpenTills + cashToBank - cashFromBank
   );
 
   const reconciliationCheck = checkCashConservationInvariant({
@@ -1325,7 +1409,11 @@ async function buildSnapshot(
   const initialCash =
     saved?.initialCash != null ? roundMoney(saved.initialCash) : till.physicalCash;
   const totalInflows = roundMoney(
-    openingVault + capital.dayInjections + activity.fieldAgentDeposits + activity.walkInDeposits
+    openingVault +
+      capital.dayInjections +
+      activity.fieldAgentDeposits +
+      activity.walkInDeposits +
+      cashFromBank
   );
   const totalOutflows = roundMoney(
     capital.dayDrawings +
@@ -1360,8 +1448,11 @@ async function buildSnapshot(
     openingVault,
     openingVaultDelta,
     cashToBank,
+    cashFromBank,
     expectedClosingVault,
     cashBankedToDate,
+    cashFromBankToDate,
+    cashAtBank,
     branchFullCash,
     closingVaultCounted,
     vaultCountVariance,
@@ -1408,6 +1499,7 @@ export async function saveSusuClosingRecord(
     businessDate: string;
     openingVault: number;
     cashToBank: number;
+    cashFromBank: number;
     susuExpenses: number;
     closingVaultCounted?: number | null;
     notes?: string;
@@ -1425,6 +1517,7 @@ export async function saveSusuClosingRecord(
   const before = await buildSnapshot(tenantId, context, input.branchId, input.businessDate);
   const openingVault = roundMoney(Math.max(0, input.openingVault));
   const cashToBank = roundMoney(Math.max(0, input.cashToBank));
+  const cashFromBank = roundMoney(Math.max(0, input.cashFromBank));
   const susuExpenses = roundMoney(Math.max(0, input.susuExpenses));
   const closingVaultCounted =
     input.closingVaultCounted == null || input.closingVaultCounted === undefined
@@ -1442,6 +1535,7 @@ export async function saveSusuClosingRecord(
       businessDate: input.businessDate,
       openingVault,
       cashToBank,
+      cashFromBank,
       closingVaultCounted,
       initialCash,
       susuExpenses,
@@ -1459,6 +1553,7 @@ export async function saveSusuClosingRecord(
       susu_expenses: susuExpenses,
       opening_vault: openingVault,
       cash_to_bank: cashToBank,
+      cash_from_bank: cashFromBank,
       closing_vault_counted: closingVaultCounted,
       notes: cleanNotes ?? null,
       recorded_by: context.userId,
@@ -1469,7 +1564,40 @@ export async function saveSusuClosingRecord(
       onConflict: "tenant_id,branch_id,business_date"
     });
 
-    if (error) {
+    if (error && isMissingCashFromBankColumn(error.message)) {
+      const legacyNotes = encodeLegacyVaultNotes(cleanNotes, {
+        openingVault,
+        cashToBank,
+        cashFromBank,
+        closingVaultCounted
+      });
+      const rowWithoutFromBank = { ...row };
+      delete rowWithoutFromBank.cash_from_bank;
+      const { error: retryErr } = await supabase.from("susu_daily_closing_records").upsert(
+        { ...rowWithoutFromBank, notes: legacyNotes },
+        { onConflict: "tenant_id,branch_id,business_date" }
+      );
+      if (retryErr && isMissingVaultColumnsError(retryErr.message)) {
+        const { error: legacyErr } = await supabase.from("susu_daily_closing_records").upsert(
+          {
+            tenant_id: tenantId,
+            branch_id: input.branchId,
+            business_date: input.businessDate,
+            initial_cash: openingVault,
+            susu_expenses: susuExpenses,
+            notes: legacyNotes,
+            recorded_by: context.userId,
+            updated_at: now
+          },
+          { onConflict: "tenant_id,branch_id,business_date" }
+        );
+        if (legacyErr) {
+          throw new Error(`Failed to save closing record: ${legacyErr.message}`);
+        }
+      } else if (retryErr) {
+        throw new Error(`Failed to save closing record: ${retryErr.message}`);
+      }
+    } else if (error) {
       // Fallback if migration 087_branch_vault_closing.sql has not been applied yet:
       // persist opening_vault in initial_cash AND store full vault payload inside notes metadata
       // so values survive page refreshes and date changes without silent data loss.
@@ -1477,6 +1605,7 @@ export async function saveSusuClosingRecord(
         const legacyNotes = encodeLegacyVaultNotes(cleanNotes, {
           openingVault,
           cashToBank,
+          cashFromBank,
           closingVaultCounted
         });
         const { error: legacyErr } = await supabase.from("susu_daily_closing_records").upsert(

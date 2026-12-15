@@ -34,7 +34,7 @@ const UNSAVED_CHANGES_TOOLTIP =
 const RESET_CLOSING_TOOLTIP =
   "Clears your entered amounts back to the suggested opening vault and blank end-of-day fields (does not change saved records until you click Save closing).";
 const SAVE_CLOSING_TOOLTIP =
-  "Saves today's vault closing figures (opening vault, cash to bank, branch expenses, safe count, and notes). Tomorrow's opening vault is the expected closing vault, with cash to bank already removed.";
+  "Saves today's vault closing figures (opening vault, cash to bank, cash from bank, branch expenses, safe count, and notes). Tomorrow's opening vault is the expected closing vault. Cash to bank is already out of it and cash from bank is already in it.";
 
 export function SusuClosingBalancesPage({ role }: Props) {
   const { showToast } = useToast();
@@ -49,6 +49,7 @@ export function SusuClosingBalancesPage({ role }: Props) {
   const capitalSummary = useSusuClosingBalancesStore((s) => s.capitalSummary);
   const openingVault = useSusuClosingBalancesStore((s) => s.openingVault);
   const cashToBank = useSusuClosingBalancesStore((s) => s.cashToBank);
+  const cashFromBank = useSusuClosingBalancesStore((s) => s.cashFromBank);
   const susuExpenses = useSusuClosingBalancesStore((s) => s.susuExpenses);
   const closingVaultCounted = useSusuClosingBalancesStore((s) => s.closingVaultCounted);
   const notes = useSusuClosingBalancesStore((s) => s.notes);
@@ -65,6 +66,7 @@ export function SusuClosingBalancesPage({ role }: Props) {
   const setBusinessDate = useSusuClosingBalancesStore((s) => s.setBusinessDate);
   const setOpeningVault = useSusuClosingBalancesStore((s) => s.setOpeningVault);
   const setCashToBank = useSusuClosingBalancesStore((s) => s.setCashToBank);
+  const setCashFromBank = useSusuClosingBalancesStore((s) => s.setCashFromBank);
   const setSusuExpenses = useSusuClosingBalancesStore((s) => s.setSusuExpenses);
   const setClosingVaultCounted = useSusuClosingBalancesStore((s) => s.setClosingVaultCounted);
   const setNotes = useSusuClosingBalancesStore((s) => s.setNotes);
@@ -149,6 +151,12 @@ export function SusuClosingBalancesPage({ role }: Props) {
       ? Math.max(0, parsedCashToBank)
       : 0;
 
+    const parsedCashFromBank =
+      cashFromBank.trim() !== "" ? parseAccountingAmount(cashFromBank) : Number.NaN;
+    const effectiveCashFromBank = Number.isFinite(parsedCashFromBank)
+      ? Math.max(0, parsedCashFromBank)
+      : 0;
+
     const parsedExpenses =
       susuExpenses.trim() !== "" ? parseAccountingAmount(susuExpenses) : Number.NaN;
     const effectiveExpenses = Number.isFinite(parsedExpenses)
@@ -170,7 +178,8 @@ export function SusuClosingBalancesPage({ role }: Props) {
           snapshot.fieldAgentWithdrawals -
           directFromVaultWithdrawals +
           snapshot.cashReturnedFromClosedTills -
-          effectiveCashToBank -
+          effectiveCashToBank +
+          effectiveCashFromBank -
           extraBranchExpenses) *
           100
       ) / 100
@@ -179,6 +188,7 @@ export function SusuClosingBalancesPage({ role }: Props) {
     snapshot,
     openingVault,
     cashToBank,
+    cashFromBank,
     susuExpenses,
     capitalInjectedToday,
     capitalDrawingsToday
@@ -195,24 +205,37 @@ export function SusuClosingBalancesPage({ role }: Props) {
     return Math.round((counted - liveExpectedClosingVault) * 100) / 100;
   }, [snapshot, closingVaultCounted, liveExpectedClosingVault]);
 
-  const { liveBranchFullCash, cashBankedThroughDate } = useMemo(() => {
+  const { liveBranchFullCash, cashAtBankThroughDate } = useMemo(() => {
     const parsedCashToBank =
       cashToBank.trim() !== "" ? parseAccountingAmount(cashToBank) : Number.NaN;
     const effectiveCashToBank = Number.isFinite(parsedCashToBank)
       ? Math.max(0, parsedCashToBank)
       : 0;
-    const savedToday = snapshot?.cashToBank ?? 0;
+    const parsedCashFromBank =
+      cashFromBank.trim() !== "" ? parseAccountingAmount(cashFromBank) : Number.NaN;
+    const effectiveCashFromBank = Number.isFinite(parsedCashFromBank)
+      ? Math.max(0, parsedCashFromBank)
+      : 0;
+    const savedToBank = snapshot?.cashToBank ?? 0;
+    const savedFromBank = snapshot?.cashFromBank ?? 0;
     const bankedToDate = snapshot?.cashBankedToDate;
-    const earlierBanked =
+    const fromBankToDate = snapshot?.cashFromBankToDate;
+    const earlierToBank =
       bankedToDate == null
         ? 0
-        : Math.max(0, Math.round((bankedToDate - savedToday) * 100) / 100);
-    const throughDate = Math.round((earlierBanked + effectiveCashToBank) * 100) / 100;
+        : Math.max(0, Math.round((bankedToDate - savedToBank) * 100) / 100);
+    const earlierFromBank =
+      fromBankToDate == null
+        ? 0
+        : Math.max(0, Math.round((fromBankToDate - savedFromBank) * 100) / 100);
+    const atBank = Math.round(
+      (earlierToBank + effectiveCashToBank - (earlierFromBank + effectiveCashFromBank)) * 100
+    ) / 100;
     return {
-      liveBranchFullCash: Math.round((liveExpectedClosingVault + throughDate) * 100) / 100,
-      cashBankedThroughDate: throughDate
+      liveBranchFullCash: Math.round((liveExpectedClosingVault + atBank) * 100) / 100,
+      cashAtBankThroughDate: atBank
     };
-  }, [liveExpectedClosingVault, cashToBank, snapshot]);
+  }, [liveExpectedClosingVault, cashToBank, cashFromBank, snapshot]);
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
@@ -440,12 +463,17 @@ export function SusuClosingBalancesPage({ role }: Props) {
             <article className="kpi-card kpi-card--warning">
               <span className="kpi-label">Cash to bank</span>
               <p className="kpi-value">{formatMoney(snapshot.cashToBank)}</p>
-              <p className="kpi-meta muted">Susu worksheet only</p>
+              <p className="kpi-meta muted">Leaves the safe</p>
+            </article>
+            <article className="kpi-card">
+              <span className="kpi-label">Cash from bank</span>
+              <p className="kpi-value">{formatMoney(snapshot.cashFromBank ?? 0)}</p>
+              <p className="kpi-meta muted">Returns to the safe</p>
             </article>
             <article className="kpi-card">
               <span className="kpi-label">Branch full cash</span>
               <p className="kpi-value">{formatMoney(liveBranchFullCash)}</p>
-              <p className="kpi-meta muted">Safe + all cash sent to the bank</p>
+              <p className="kpi-meta muted">Safe + cash still at the bank</p>
             </article>
             <article className="kpi-card">
               <span className="kpi-label">Still in open tills</span>
@@ -611,6 +639,10 @@ export function SusuClosingBalancesPage({ role }: Props) {
                 <strong>− {formatMoney(snapshot.cashToBank)}</strong>
               </div>
               <div>
+                <span className="muted">Cash from bank</span>
+                <strong>+ {formatMoney(snapshot.cashFromBank ?? 0)}</strong>
+              </div>
+              <div>
                 <span className="muted">Extra branch expenses</span>
                 <strong>
                   − {formatMoney(Math.max(0, snapshot.susuExpenses - snapshot.tillExpenses))}
@@ -621,12 +653,14 @@ export function SusuClosingBalancesPage({ role }: Props) {
                 <strong>{formatMoney(snapshot.expectedClosingVault)}</strong>
               </div>
               <div>
-                <span className="muted">Branch full cash (safe + all cash to bank)</span>
+                <span className="muted">Branch full cash (safe + cash still at the bank)</span>
                 <strong>
                   {formatMoney(
                     snapshot.branchFullCash ??
                       snapshot.expectedClosingVault +
-                        (snapshot.cashBankedToDate ?? snapshot.cashToBank)
+                        (snapshot.cashAtBank ??
+                          (snapshot.cashBankedToDate ?? snapshot.cashToBank) -
+                            (snapshot.cashFromBankToDate ?? snapshot.cashFromBank ?? 0))
                   )}
                 </strong>
               </div>
@@ -1083,6 +1117,15 @@ export function SusuClosingBalancesPage({ role }: Props) {
                       />
                     </label>
                     <label className="field">
+                      <span>Cash from bank</span>
+                      <AccountingAmountInput
+                        value={cashFromBank}
+                        onChange={setCashFromBank}
+                        allowEmpty
+                        placeholder="0.00"
+                      />
+                    </label>
+                    <label className="field">
                       <span>Branch expenses</span>
                       <AccountingAmountInput
                         value={susuExpenses}
@@ -1093,9 +1136,13 @@ export function SusuClosingBalancesPage({ role }: Props) {
                     </label>
                   </div>
                   <p className="muted susu-closing-editor__meta">
-                    Bank amount is Susu worksheet only. Expenses default to till{" "}
-                    {formatMoney(snapshot.tillExpenses)}; only the extra above that hits the vault
-                    again.
+                    Cash to bank leaves the safe. Cash from bank brings notes back when a payout is
+                    larger than the safe. Record the bank-slip amount. The customer withdrawal is
+                    still posted on its own. Expenses default to till {formatMoney(snapshot.tillExpenses)};
+                    only the extra above that hits the vault again.
+                    {cashAtBankThroughDate < -0.005
+                      ? ` Cash from bank is ${formatMoney(Math.abs(cashAtBankThroughDate))} above the cash still recorded at the bank.`
+                      : ""}
                   </p>
                 </section>
 
@@ -1164,8 +1211,8 @@ export function SusuClosingBalancesPage({ role }: Props) {
                   ) : null}
                   <p className="muted susu-closing-editor__meta">
                     Expected {formatMoney(liveExpectedClosingVault)}. Tomorrow&apos;s opening
-                    vault uses this expected figure, with cash to bank already removed. The count
-                    is the variance check.
+                    vault uses this expected figure. Cash to bank is already out and cash from bank
+                    is already in. The count is the variance check.
                   </p>
                 </section>
 
@@ -1176,9 +1223,9 @@ export function SusuClosingBalancesPage({ role }: Props) {
                   <p className="susu-closing-editor__figure">{formatMoney(liveBranchFullCash)}</p>
                   <p className="muted susu-closing-editor__meta">
                     Safe {formatMoney(liveExpectedClosingVault)} plus{" "}
-                    {formatMoney(cashBankedThroughDate)} sent to the bank through this date. Earlier
-                    cash to bank stays in this total. Tomorrow&apos;s opening uses only the expected
-                    vault.
+                    {formatMoney(cashAtBankThroughDate)} still at the bank. Cash from bank moves
+                    money into the safe and leaves this total unchanged. Tomorrow&apos;s opening
+                    uses only the expected vault.
                   </p>
                 </section>
 

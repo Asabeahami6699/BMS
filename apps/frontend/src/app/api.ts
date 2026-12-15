@@ -3784,10 +3784,16 @@ export type SusuClosingBalanceSnapshot = {
   openingVault: number;
   openingVaultDelta: number;
   cashToBank: number;
+  /** Cash brought back from the bank into the safe today. */
+  cashFromBank?: number;
   expectedClosingVault: number;
   /** Sum of cash to bank saved for this branch on or before this business date. */
   cashBankedToDate?: number;
-  /** Expected closing vault plus every cash-to-bank amount through this business date. */
+  /** Sum of cash from bank saved for this branch on or before this business date. */
+  cashFromBankToDate?: number;
+  /** Cash still at the bank through this business date. */
+  cashAtBank?: number;
+  /** Expected closing vault plus cash still at the bank. */
   branchFullCash?: number;
   closingVaultCounted: number | null;
   vaultCountVariance: number | null;
@@ -3912,6 +3918,7 @@ export async function saveSusuClosingBalance(input: {
   businessDate: string;
   openingVault: number;
   cashToBank: number;
+  cashFromBank: number;
   susuExpenses: number;
   closingVaultCounted?: number | null;
   initialCash?: number;

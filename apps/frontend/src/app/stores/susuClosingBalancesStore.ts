@@ -32,6 +32,7 @@ function todayIso(): string {
 type DraftFields = {
   openingVault: string;
   cashToBank: string;
+  cashFromBank: string;
   susuExpenses: string;
   closingVaultCounted: string;
   notes: string;
@@ -95,6 +96,7 @@ function loadPersistedDraft(branchId: string, businessDate: string): DraftFields
     return {
       openingVault: parsed.openingVault,
       cashToBank: typeof parsed.cashToBank === "string" ? parsed.cashToBank : "0",
+      cashFromBank: typeof parsed.cashFromBank === "string" ? parsed.cashFromBank : "",
       susuExpenses: typeof parsed.susuExpenses === "string" ? parsed.susuExpenses : "0",
       closingVaultCounted:
         typeof parsed.closingVaultCounted === "string" ? parsed.closingVaultCounted : "",
@@ -134,6 +136,8 @@ function applyDraftFromSnapshot(snapshot: SusuClosingBalanceSnapshot): DraftFiel
       : "";
   const showBank =
     snapshot.cashToBank > 0 ? formatAccountingInput(snapshot.cashToBank) : "";
+  const showFromBank =
+    (snapshot.cashFromBank ?? 0) > 0 ? formatAccountingInput(snapshot.cashFromBank ?? 0) : "";
   const showExpenses =
     snapshot.usingSavedInputs && snapshot.susuExpenses > 0
       ? formatAccountingInput(snapshot.susuExpenses)
@@ -141,6 +145,7 @@ function applyDraftFromSnapshot(snapshot: SusuClosingBalanceSnapshot): DraftFiel
   return {
     openingVault: showOpening,
     cashToBank: showBank,
+    cashFromBank: showFromBank,
     susuExpenses: showExpenses,
     closingVaultCounted:
       snapshot.closingVaultCounted != null
@@ -158,6 +163,7 @@ type SusuClosingBalancesState = {
   capitalSummary: BranchCapitalSummary | null;
   openingVault: string;
   cashToBank: string;
+  cashFromBank: string;
   susuExpenses: string;
   closingVaultCounted: string;
   notes: string;
@@ -179,6 +185,7 @@ type SusuClosingBalancesState = {
   setBusinessDate: (date: string) => void;
   setOpeningVault: (value: string) => void;
   setCashToBank: (value: string) => void;
+  setCashFromBank: (value: string) => void;
   setSusuExpenses: (value: string) => void;
   setClosingVaultCounted: (value: string) => void;
   setNotes: (value: string) => void;
@@ -208,6 +215,7 @@ export const useSusuClosingBalancesStore = create<SusuClosingBalancesState>((set
       const next: DraftFields = {
         openingVault: patch.openingVault ?? state.openingVault,
         cashToBank: patch.cashToBank ?? state.cashToBank,
+        cashFromBank: patch.cashFromBank ?? state.cashFromBank,
         susuExpenses: patch.susuExpenses ?? state.susuExpenses,
         closingVaultCounted: patch.closingVaultCounted ?? state.closingVaultCounted,
         notes: patch.notes ?? state.notes
@@ -225,6 +233,7 @@ export const useSusuClosingBalancesStore = create<SusuClosingBalancesState>((set
     capitalSummary: null,
     openingVault: "",
     cashToBank: "",
+    cashFromBank: "",
     susuExpenses: "",
     closingVaultCounted: "",
     notes: "",
@@ -270,6 +279,7 @@ export const useSusuClosingBalancesStore = create<SusuClosingBalancesState>((set
 
     setOpeningVault: (value) => updateDraftField({ openingVault: value }),
     setCashToBank: (value) => updateDraftField({ cashToBank: value }),
+    setCashFromBank: (value) => updateDraftField({ cashFromBank: value }),
     setSusuExpenses: (value) => updateDraftField({ susuExpenses: value }),
     setClosingVaultCounted: (value) => updateDraftField({ closingVaultCounted: value }),
     setNotes: (value) => updateDraftField({ notes: value }),
@@ -283,6 +293,7 @@ export const useSusuClosingBalancesStore = create<SusuClosingBalancesState>((set
       const nextDraft: DraftFields = {
         openingVault: "",
         cashToBank: "",
+        cashFromBank: "",
         susuExpenses: "",
         closingVaultCounted: "",
         notes: get().notes
@@ -471,6 +482,7 @@ export const useSusuClosingBalancesStore = create<SusuClosingBalancesState>((set
       try {
         const openingRaw = state.openingVault.trim();
         const bankRaw = state.cashToBank.trim();
+        const fromBankRaw = state.cashFromBank.trim();
         const expenseRaw = state.susuExpenses.trim();
         const countedRaw = state.closingVaultCounted.trim();
         const openingParsed =
@@ -478,6 +490,7 @@ export const useSusuClosingBalancesStore = create<SusuClosingBalancesState>((set
             ? (state.snapshot?.suggestedOpeningVault ?? 0)
             : parseAccountingAmount(openingRaw);
         const bankParsed = bankRaw === "" ? 0 : parseAccountingAmount(bankRaw);
+        const fromBankParsed = fromBankRaw === "" ? 0 : parseAccountingAmount(fromBankRaw);
         const expenseParsed =
           expenseRaw === ""
             ? (state.snapshot?.tillExpenses ?? 0)
@@ -488,6 +501,7 @@ export const useSusuClosingBalancesStore = create<SusuClosingBalancesState>((set
           businessDate: state.businessDate,
           openingVault: Number.isFinite(openingParsed) ? openingParsed : 0,
           cashToBank: Number.isFinite(bankParsed) ? bankParsed : 0,
+          cashFromBank: Number.isFinite(fromBankParsed) ? fromBankParsed : 0,
           susuExpenses: Number.isFinite(expenseParsed) ? expenseParsed : 0,
           closingVaultCounted:
             countedParsed == null || !Number.isFinite(countedParsed) ? null : countedParsed,
