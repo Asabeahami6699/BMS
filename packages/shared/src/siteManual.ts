@@ -561,12 +561,12 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
     modules: ["susu_management"],
     body: [
       "Go to Susu → Closing balances. Pick branch and business date.",
-      "Opening vault auto-fills from the latest saved closing balance and automatically chains forward across any unsaved intermediate days using real branch cash movements — so if a closing count was skipped yesterday, no cash movement is lost.",
+      "Opening vault auto-fills from the previous day's expected closing vault, which already has cash to bank removed. It chains forward across any unsaved intermediate days using real branch cash movements — so if a closing count was skipped yesterday, no cash movement is lost. The physical safe count checks the variance and does not become the next opening.",
       "Prior-day EOD checklist banner: whenever yesterday’s vault closing count was not saved, prior teller tills remain open, or field agent batches remain unposted/unsubmitted, a warning banner appears at the top with 1-click shortcuts to Open yesterday & close, Review open tills, or Post pending batches.",
       "Tills: cash issued = initial + extra cash (not float). Closed tills return to vault; open tills show as still in drawers.",
       "Field deposits increase the vault; field withdrawals decrease it. Walk-in activity stays inside till cash.",
       "Enter cash to bank (Susu worksheet only — Banking Treasury post comes later), optional vault count, and save.",
-      "Expected closing vault = opening − issued to tills + field deposits − field withdrawals + returned closed tills − cash to bank − extra branch expenses. Commission-to-capital allocations (Income allocation entries) appear on Branch Capital without altering physical vault cash.",
+      "Expected closing vault = opening − issued to tills + field deposits − field withdrawals + returned closed tills − cash to bank − extra branch expenses. Branch full cash adds cash to bank back, so it shows the safe and the bank together. Commission-to-capital allocations (Income allocation entries) appear on Branch Capital without altering physical vault cash.",
       "Print Daily EOD Summary: click Print Daily EOD Summary at the top of Susu → Closing balances to generate a signed 1-page branch vault sheet with Coordinator, Branch Manager, and Internal Audit sign-off lines.",
       "Teller drawer OS remains on Overages/Shortages → Branch till."
     ]

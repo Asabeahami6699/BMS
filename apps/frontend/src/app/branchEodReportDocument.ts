@@ -112,6 +112,7 @@ export async function printBranchEodSummary(options: {
       <tr><td>− Cash banked (Cash to bank)</td><td class="num">−${money(snapshot.cashToBank)}</td></tr>
       <tr><td>− Extra branch expenses</td><td class="num">−${money(Math.max(0, snapshot.susuExpenses - snapshot.tillExpenses))}</td></tr>
       <tr class="total"><td>Expected closing vault (in safe)</td><td class="num">${money(snapshot.expectedClosingVault)}</td></tr>
+      <tr class="total"><td>Branch full cash (expected vault + cash to bank)</td><td class="num">${money(snapshot.branchFullCash ?? snapshot.expectedClosingVault + snapshot.cashToBank)}</td></tr>
       <tr><td>Cash still held in open teller tills</td><td class="num">${money(snapshot.cashStillInOpenTills)}</td></tr>
       <tr class="total"><td>Total branch cash position (vault + open tills)</td><td class="num">${money(snapshot.branchCashPosition)}</td></tr>
     </tbody>

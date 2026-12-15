@@ -3785,6 +3785,8 @@ export type SusuClosingBalanceSnapshot = {
   openingVaultDelta: number;
   cashToBank: number;
   expectedClosingVault: number;
+  /** Expected closing vault plus cash sent to the bank. */
+  branchFullCash?: number;
   closingVaultCounted: number | null;
   vaultCountVariance: number | null;
   branchCashPosition: number;

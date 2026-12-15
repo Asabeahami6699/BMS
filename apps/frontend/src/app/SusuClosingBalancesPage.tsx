@@ -34,7 +34,7 @@ const UNSAVED_CHANGES_TOOLTIP =
 const RESET_CLOSING_TOOLTIP =
   "Clears your entered amounts back to the suggested opening vault and blank end-of-day fields (does not change saved records until you click Save closing).";
 const SAVE_CLOSING_TOOLTIP =
-  "Saves today's vault closing figures (opening vault, cash to bank, branch expenses, safe count, and notes) and carries the closing vault forward to tomorrow.";
+  "Saves today's vault closing figures (opening vault, cash to bank, branch expenses, safe count, and notes). Tomorrow's opening vault is the expected closing vault, with cash to bank already removed.";
 
 export function SusuClosingBalancesPage({ role }: Props) {
   const { showToast } = useToast();
@@ -194,6 +194,15 @@ export function SusuClosingBalancesPage({ role }: Props) {
     }
     return Math.round((counted - liveExpectedClosingVault) * 100) / 100;
   }, [snapshot, closingVaultCounted, liveExpectedClosingVault]);
+
+  const liveBranchFullCash = useMemo(() => {
+    const parsedCashToBank =
+      cashToBank.trim() !== "" ? parseAccountingAmount(cashToBank) : Number.NaN;
+    const effectiveCashToBank = Number.isFinite(parsedCashToBank)
+      ? Math.max(0, parsedCashToBank)
+      : 0;
+    return Math.round((liveExpectedClosingVault + effectiveCashToBank) * 100) / 100;
+  }, [liveExpectedClosingVault, cashToBank]);
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
@@ -424,6 +433,11 @@ export function SusuClosingBalancesPage({ role }: Props) {
               <p className="kpi-meta muted">Susu worksheet only</p>
             </article>
             <article className="kpi-card">
+              <span className="kpi-label">Branch full cash</span>
+              <p className="kpi-value">{formatMoney(liveBranchFullCash)}</p>
+              <p className="kpi-meta muted">Expected vault + cash to bank</p>
+            </article>
+            <article className="kpi-card">
               <span className="kpi-label">Still in open tills</span>
               <p className="kpi-value">{formatMoney(snapshot.cashStillInOpenTills)}</p>
               <p className="kpi-meta muted">
@@ -595,6 +609,14 @@ export function SusuClosingBalancesPage({ role }: Props) {
               <div>
                 <span className="muted">Expected closing vault</span>
                 <strong>{formatMoney(snapshot.expectedClosingVault)}</strong>
+              </div>
+              <div>
+                <span className="muted">Branch full cash</span>
+                <strong>
+                  {formatMoney(
+                    snapshot.branchFullCash ?? snapshot.expectedClosingVault + snapshot.cashToBank
+                  )}
+                </strong>
               </div>
             </div>
           </section>
@@ -1129,8 +1151,21 @@ export function SusuClosingBalancesPage({ role }: Props) {
                     </p>
                   ) : null}
                   <p className="muted susu-closing-editor__meta">
-                    Expected {formatMoney(liveExpectedClosingVault)}. Counted value becomes
-                    tomorrow&apos;s opening; variance is notified.
+                    Expected {formatMoney(liveExpectedClosingVault)}. Tomorrow&apos;s opening
+                    vault uses this expected figure, with cash to bank already removed. The count
+                    is the variance check.
+                  </p>
+                </section>
+
+                <section className="susu-closing-editor__block">
+                  <div className="susu-closing-editor__block-head">
+                    <h4>Branch full cash</h4>
+                  </div>
+                  <p className="susu-closing-editor__figure">{formatMoney(liveBranchFullCash)}</p>
+                  <p className="muted susu-closing-editor__meta">
+                    Expected vault {formatMoney(liveExpectedClosingVault)} plus cash to bank. Money
+                    sent to the bank stays in this total. Tomorrow&apos;s opening uses only the
+                    expected vault.
                   </p>
                 </section>
 

@@ -4149,6 +4149,13 @@ select:disabled {
   font-weight: 700;
 }
 
+.susu-closing-editor__figure {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
 .susu-closing-editor__pill {
   display: inline-flex;
   align-items: center;

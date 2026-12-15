@@ -50,6 +50,8 @@ export type SusuClosingBalanceSnapshot = {
   openingVaultDelta: number;
   cashToBank: number;
   expectedClosingVault: number;
+  /** Expected closing vault plus cash already sent to the bank. */
+  branchFullCash: number;
   closingVaultCounted: number | null;
   vaultCountVariance: number | null;
   branchCashPosition: number;
@@ -572,8 +574,8 @@ async function loadLatestPriorClosingRow(
 /**
  * Prior closing vault carry-forward:
  * Looks up the most recent saved closing record strictly before `businessDate` (handles weekends,
- * holidays, and date switches cleanly). Uses `closingVaultCounted` if recorded; otherwise recomputes
- * that prior day's `expectedClosingVault`.
+ * holidays, and date switches cleanly). The next opening is that day's expected closing vault,
+ * which already has cash to bank removed. The physical safe count is only a variance check.
  */
 function nextBusinessDate(dateStr: string): string {
   const d = new Date(`${dateStr}T12:00:00.000Z`);
@@ -583,7 +585,7 @@ function nextBusinessDate(dateStr: string): string {
 
 /**
  * Targeted EOD Guard vault carry-forward:
- * Starts from the latest saved prior closing row (counted vault if present, otherwise expected),
+ * Starts from the latest saved prior day's expected closing vault (cash to bank already removed),
  * then chains day-by-day through every intermediate unsaved day up to yesterday (max 31 days)
  * so missed closing sheets never drop a day's physical cash movement.
  */
@@ -601,15 +603,16 @@ async function computeSuggestedOpeningVault(
   let chainStartDate = yesterday;
 
   if (latestPrior && priorSaved) {
-    if (priorSaved.closingVaultCounted != null) {
-      runningVault = roundMoney(priorSaved.closingVaultCounted);
-    } else {
-      try {
-        const savedSnap = await buildSnapshot(tenantId, context, branchId, latestPrior.businessDate, {
-          skipPriorSuggestion: true
-        });
-        runningVault = roundMoney(savedSnap.expectedClosingVault);
-      } catch {
+    try {
+      const savedSnap = await buildSnapshot(tenantId, context, branchId, latestPrior.businessDate, {
+        skipPriorSuggestion: true
+      });
+      runningVault = roundMoney(savedSnap.expectedClosingVault);
+    } catch {
+      const banked = roundMoney(Math.max(0, priorSaved.cashToBank ?? 0));
+      if (priorSaved.closingVaultCounted != null) {
+        runningVault = roundMoney(priorSaved.closingVaultCounted - banked);
+      } else {
         runningVault = priorSaved.openingVault != null ? roundMoney(priorSaved.openingVault) : 0;
       }
     }
@@ -1212,6 +1215,7 @@ async function buildSnapshot(
       ? roundMoney(closingVaultCounted - expectedClosingVault)
       : null;
 
+  const branchFullCash = roundMoney(expectedClosingVault + cashToBank);
   const branchCashPosition = roundMoney(
     expectedClosingVault + till.cashStillInOpenTills + cashToBank
   );
@@ -1269,6 +1273,7 @@ async function buildSnapshot(
     openingVaultDelta,
     cashToBank,
     expectedClosingVault,
+    branchFullCash,
     closingVaultCounted,
     vaultCountVariance,
     branchCashPosition,
