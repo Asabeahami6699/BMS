@@ -50,7 +50,9 @@ export type SusuClosingBalanceSnapshot = {
   openingVaultDelta: number;
   cashToBank: number;
   expectedClosingVault: number;
-  /** Expected closing vault plus cash already sent to the bank. */
+  /** Sum of cash to bank saved for this branch on or before this business date. */
+  cashBankedToDate: number;
+  /** Expected closing vault plus every cash-to-bank amount through this business date. */
   branchFullCash: number;
   closingVaultCounted: number | null;
   vaultCountVariance: number | null;
@@ -569,6 +571,91 @@ async function loadLatestPriorClosingRow(
     businessDate: String(data.business_date),
     record: mapFullClosingRow(data as Record<string, unknown>)
   };
+}
+
+/** Every cash-to-bank amount saved for the branch on or before this business date. */
+async function sumCashToBankThroughDate(
+  tenantId: string,
+  branchId: string,
+  businessDate: string
+): Promise<number> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    let total = 0;
+    for (const [key, val] of memoryClosingRecords) {
+      if (!key.startsWith(`${tenantId}::${branchId}::`) || val.businessDate > businessDate) {
+        continue;
+      }
+      total += Math.max(0, val.cashToBank ?? 0);
+    }
+    return roundMoney(total);
+  }
+
+  const pageSize = 1000;
+  let offset = 0;
+  let total = 0;
+  for (;;) {
+    const { data, error } = await supabase
+      .from("susu_daily_closing_records")
+      .select("cash_to_bank, notes")
+      .eq("tenant_id", tenantId)
+      .eq("branch_id", branchId)
+      .lte("business_date", businessDate)
+      .order("business_date", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      if (isMissingVaultColumnsError(error.message)) {
+        return sumLegacyCashToBankThroughDate(tenantId, branchId, businessDate);
+      }
+      throw new Error(`Failed to total cash to bank: ${error.message}`);
+    }
+
+    const rows = data ?? [];
+    for (const row of rows) {
+      total += Math.max(0, mapFullClosingRow(row as Record<string, unknown>).cashToBank);
+    }
+    if (rows.length < pageSize) {
+      break;
+    }
+    offset += pageSize;
+  }
+  return roundMoney(total);
+}
+
+async function sumLegacyCashToBankThroughDate(
+  tenantId: string,
+  branchId: string,
+  businessDate: string
+): Promise<number> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return 0;
+  }
+  const pageSize = 1000;
+  let offset = 0;
+  let total = 0;
+  for (;;) {
+    const { data, error } = await supabase
+      .from("susu_daily_closing_records")
+      .select("notes")
+      .eq("tenant_id", tenantId)
+      .eq("branch_id", branchId)
+      .lte("business_date", businessDate)
+      .order("business_date", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error || !data) {
+      return roundMoney(total);
+    }
+    for (const row of data) {
+      total += Math.max(0, mapLegacyClosingRow(row as Record<string, unknown>).cashToBank);
+    }
+    if (data.length < pageSize) {
+      break;
+    }
+    offset += pageSize;
+  }
+  return roundMoney(total);
 }
 
 /**
@@ -1137,11 +1224,12 @@ async function buildSnapshot(
   businessDate: string,
   options?: { skipPriorSuggestion?: boolean }
 ): Promise<SusuClosingBalanceSnapshot> {
-  const [activity, till, saved, capital] = await Promise.all([
+  const [activity, till, saved, capital, cashBankedToDate] = await Promise.all([
     loadDayActivity(tenantId, branchId, businessDate),
     loadTillCashRollup(tenantId, branchId, businessDate),
     loadSavedClosingRow(tenantId, branchId, businessDate),
-    loadDayBranchCapitalTotals(tenantId, branchId, businessDate)
+    loadDayBranchCapitalTotals(tenantId, branchId, businessDate),
+    sumCashToBankThroughDate(tenantId, branchId, businessDate)
   ]);
 
   const suggestedOpeningVault = options?.skipPriorSuggestion
@@ -1215,7 +1303,7 @@ async function buildSnapshot(
       ? roundMoney(closingVaultCounted - expectedClosingVault)
       : null;
 
-  const branchFullCash = roundMoney(expectedClosingVault + cashToBank);
+  const branchFullCash = roundMoney(expectedClosingVault + cashBankedToDate);
   const branchCashPosition = roundMoney(
     expectedClosingVault + till.cashStillInOpenTills + cashToBank
   );
@@ -1273,6 +1361,7 @@ async function buildSnapshot(
     openingVaultDelta,
     cashToBank,
     expectedClosingVault,
+    cashBankedToDate,
     branchFullCash,
     closingVaultCounted,
     vaultCountVariance,

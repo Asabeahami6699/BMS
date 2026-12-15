@@ -195,14 +195,24 @@ export function SusuClosingBalancesPage({ role }: Props) {
     return Math.round((counted - liveExpectedClosingVault) * 100) / 100;
   }, [snapshot, closingVaultCounted, liveExpectedClosingVault]);
 
-  const liveBranchFullCash = useMemo(() => {
+  const { liveBranchFullCash, cashBankedThroughDate } = useMemo(() => {
     const parsedCashToBank =
       cashToBank.trim() !== "" ? parseAccountingAmount(cashToBank) : Number.NaN;
     const effectiveCashToBank = Number.isFinite(parsedCashToBank)
       ? Math.max(0, parsedCashToBank)
       : 0;
-    return Math.round((liveExpectedClosingVault + effectiveCashToBank) * 100) / 100;
-  }, [liveExpectedClosingVault, cashToBank]);
+    const savedToday = snapshot?.cashToBank ?? 0;
+    const bankedToDate = snapshot?.cashBankedToDate;
+    const earlierBanked =
+      bankedToDate == null
+        ? 0
+        : Math.max(0, Math.round((bankedToDate - savedToday) * 100) / 100);
+    const throughDate = Math.round((earlierBanked + effectiveCashToBank) * 100) / 100;
+    return {
+      liveBranchFullCash: Math.round((liveExpectedClosingVault + throughDate) * 100) / 100,
+      cashBankedThroughDate: throughDate
+    };
+  }, [liveExpectedClosingVault, cashToBank, snapshot]);
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
@@ -435,7 +445,7 @@ export function SusuClosingBalancesPage({ role }: Props) {
             <article className="kpi-card">
               <span className="kpi-label">Branch full cash</span>
               <p className="kpi-value">{formatMoney(liveBranchFullCash)}</p>
-              <p className="kpi-meta muted">Expected vault + cash to bank</p>
+              <p className="kpi-meta muted">Safe + all cash sent to the bank</p>
             </article>
             <article className="kpi-card">
               <span className="kpi-label">Still in open tills</span>
@@ -611,10 +621,12 @@ export function SusuClosingBalancesPage({ role }: Props) {
                 <strong>{formatMoney(snapshot.expectedClosingVault)}</strong>
               </div>
               <div>
-                <span className="muted">Branch full cash</span>
+                <span className="muted">Branch full cash (safe + all cash to bank)</span>
                 <strong>
                   {formatMoney(
-                    snapshot.branchFullCash ?? snapshot.expectedClosingVault + snapshot.cashToBank
+                    snapshot.branchFullCash ??
+                      snapshot.expectedClosingVault +
+                        (snapshot.cashBankedToDate ?? snapshot.cashToBank)
                   )}
                 </strong>
               </div>
@@ -1163,9 +1175,10 @@ export function SusuClosingBalancesPage({ role }: Props) {
                   </div>
                   <p className="susu-closing-editor__figure">{formatMoney(liveBranchFullCash)}</p>
                   <p className="muted susu-closing-editor__meta">
-                    Expected vault {formatMoney(liveExpectedClosingVault)} plus cash to bank. Money
-                    sent to the bank stays in this total. Tomorrow&apos;s opening uses only the
-                    expected vault.
+                    Safe {formatMoney(liveExpectedClosingVault)} plus{" "}
+                    {formatMoney(cashBankedThroughDate)} sent to the bank through this date. Earlier
+                    cash to bank stays in this total. Tomorrow&apos;s opening uses only the expected
+                    vault.
                   </p>
                 </section>
 

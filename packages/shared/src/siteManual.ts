@@ -566,7 +566,7 @@ export const SITE_MANUAL_ARTICLES: SiteManualArticle[] = [
       "Tills: cash issued = initial + extra cash (not float). Closed tills return to vault; open tills show as still in drawers.",
       "Field deposits increase the vault; field withdrawals decrease it. Walk-in activity stays inside till cash.",
       "Enter cash to bank (Susu worksheet only — Banking Treasury post comes later), optional vault count, and save.",
-      "Expected closing vault = opening − issued to tills + field deposits − field withdrawals + returned closed tills − cash to bank − extra branch expenses. Branch full cash adds cash to bank back, so it shows the safe and the bank together. Commission-to-capital allocations (Income allocation entries) appear on Branch Capital without altering physical vault cash.",
+      "Expected closing vault = opening − issued to tills + field deposits − field withdrawals + returned closed tills − cash to bank − extra branch expenses. Branch full cash adds every cash-to-bank amount for the branch through that date, so it shows the safe and all money already at the bank. Commission-to-capital allocations (Income allocation entries) appear on Branch Capital without altering physical vault cash.",
       "Print Daily EOD Summary: click Print Daily EOD Summary at the top of Susu → Closing balances to generate a signed 1-page branch vault sheet with Coordinator, Branch Manager, and Internal Audit sign-off lines.",
       "Teller drawer OS remains on Overages/Shortages → Branch till."
     ]
