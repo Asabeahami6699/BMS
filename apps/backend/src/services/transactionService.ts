@@ -1284,22 +1284,36 @@ export async function listTransactions(
     return branchId ? rows.filter((tx) => tx.transactionBranchId === branchId) : rows;
   }
 
-  let query = supabase
-    .from("customer_transactions")
-    .select("*")
-    .eq("tenant_id", tenantId);
+  // PostgREST returns at most 1,000 rows per request. Page until the tenant's ledger is exhausted.
+  const PAGE_SIZE = 1000;
+  const rows: Record<string, unknown>[] = [];
+  let offset = 0;
+  for (;;) {
+    let page = supabase
+      .from("customer_transactions")
+      .select("*")
+      .eq("tenant_id", tenantId);
+    if (branchId) {
+      page = page.eq("transaction_branch_id", branchId);
+    }
+    const { data, error } = await page
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + PAGE_SIZE - 1);
 
-  if (branchId) {
-    query = query.eq("transaction_branch_id", branchId);
+    if (error) {
+      throw new Error(`Failed to list transactions: ${error.message}`);
+    }
+
+    const batch = (data ?? []) as Record<string, unknown>[];
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) {
+      break;
+    }
+    offset += PAGE_SIZE;
   }
 
-  const { data, error } = await query.order("created_at", { ascending: false });
-
-  if (error) {
-    throw new Error(`Failed to list transactions: ${error.message}`);
-  }
-
-  return (data ?? []).map((row) => mapTransactionRow(row as Record<string, unknown>));
+  return rows.map((row) => mapTransactionRow(row));
 }
 
 /**
