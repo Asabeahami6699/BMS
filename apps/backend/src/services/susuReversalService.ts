@@ -17,9 +17,11 @@ import { notifyTenantStaff } from "./notificationService.js";
 import {
   findTransaction,
   listTransactions,
+  stampTransactionClassification,
   upsertMemoryTransaction,
   type TransactionRequestContext
 } from "./transactionService.js";
+import { reverseTransactionFromFloat } from "./branchFloatService.js";
 import { fetchUserNameMap } from "./userNameResolver.js";
 
 const REVERSAL_ROLES = new Set(["admin", "coordinator"]);
@@ -354,6 +356,11 @@ export async function reverseSusuCollection(
       if (refundError) {
         throw new Error(`Failed to refund paired Susu commission: ${refundError.message}`);
       }
+      await stampTransactionClassification({
+        tenantId: context.tenantId,
+        transactionId: refundTxId,
+        systemEntryKind: "commission_refund"
+      });
     } else {
       upsertMemoryTransaction(context.tenantId, {
         id: refundTxId,
@@ -376,6 +383,11 @@ export async function reverseSusuCollection(
         entryType: "credit",
         amount: pairedCommissionAmount,
         transactionBranchId: existing.transactionBranchId
+      });
+      await stampTransactionClassification({
+        tenantId: context.tenantId,
+        transactionId: refundTxId,
+        systemEntryKind: "commission_refund"
       });
     }
   }
@@ -402,6 +414,14 @@ export async function reverseSusuCollection(
         throw new Error("This collection has already been reversed");
       }
       throw new Error(message);
+    }
+    try {
+      await reverseTransactionFromFloat(context, existing);
+    } catch (tillError) {
+      console.warn(
+        "[susu-reversal] till cash was not reduced:",
+        tillError instanceof Error ? tillError.message : tillError
+      );
     }
   }
 
@@ -439,6 +459,11 @@ export async function reverseSusuCollection(
       if (batchLine?.batch_id) {
         const linkedBatchId = String(batchLine.batch_id);
         batchContextLabel = ` · Batch ${linkedBatchId.slice(0, 8)}`;
+        await stampTransactionClassification({
+          tenantId: context.tenantId,
+          transactionId: reversalId,
+          collectionBatchId: linkedBatchId
+        });
         // Append an audit trail note to any open cash variance on this batch so reconciliation history stays clear.
         const { data: openVar } = await supabase
           .from("field_agent_cash_variances")

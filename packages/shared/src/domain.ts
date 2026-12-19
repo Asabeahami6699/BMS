@@ -502,6 +502,15 @@ export const transactionSchema = z.object({
 
   notes: z.string().optional(),
 
+  /** Field collection batch that posted this row. */
+  collectionBatchId: z.string().min(1).optional(),
+
+  /** Cash kept as the savings opening fee, on top of the amount credited to the customer. */
+  retainedOpeningFee: z.number().nonnegative().optional(),
+
+  /** Book entry that is not physical branch cash. */
+  systemEntryKind: z.string().min(1).optional(),
+
   /** Set on the reversal row. Points at the original susu credit. */
   reversesTransactionId: z.string().min(1).optional(),
 

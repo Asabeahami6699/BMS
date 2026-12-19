@@ -1,5 +1,14 @@
 import { isActiveDailySusu, type Transaction } from "@bms/shared";
-import { listTransactions } from "./transactionService.js";
+import { isSystemLedgerEntry, listTransactions, retainedOpeningFeeOf } from "./transactionService.js";
+
+function isReversedCollection(tx: Transaction): boolean {
+  return tx.type === "susu_reversal" || (tx.type === "daily_susu" && Boolean(tx.reversedAt));
+}
+
+/** Customer cash in this row, including an opening fee kept on top of the credited amount. */
+function customerCashAmount(tx: Transaction): number {
+  return Math.round((tx.amount + retainedOpeningFeeOf(tx)) * 100) / 100;
+}
 
 type RoleContext = {
   role: string;
@@ -51,16 +60,17 @@ export async function getBranchPerformanceSummary(
   };
 
   for (const transaction of transactions) {
-    if (transaction.type === "susu_reversal" || (transaction.type === "daily_susu" && transaction.reversedAt)) {
+    if (isSystemLedgerEntry(transaction) || isReversedCollection(transaction)) {
       continue;
     }
+    const cash = customerCashAmount(transaction);
     summary.totalTransactions += 1;
     if (transaction.type === "deposit") {
-      summary.totalDeposits += transaction.amount;
+      summary.totalDeposits += cash;
     } else if (transaction.type === "withdrawal") {
-      summary.totalWithdrawals += transaction.amount;
+      summary.totalWithdrawals += cash;
     } else if (isActiveDailySusu(transaction)) {
-      summary.totalDailySusu += transaction.amount;
+      summary.totalDailySusu += cash;
     }
   }
 
@@ -86,6 +96,10 @@ export async function getAgentPerformance(
   const map = new Map<string, AgentPerformanceRow>();
 
   for (const transaction of transactions) {
+    if (isSystemLedgerEntry(transaction) || isReversedCollection(transaction)) {
+      continue;
+    }
+    const cash = customerCashAmount(transaction);
     const existing = map.get(transaction.fieldAgentId) ?? {
       fieldAgentId: transaction.fieldAgentId,
       totalCollections: 0,
@@ -99,15 +113,15 @@ export async function getAgentPerformance(
 
     if (isActiveDailySusu(transaction)) {
       existing.dailySusuCount += 1;
-      existing.dailySusuAmount += transaction.amount;
-      existing.totalCollections += transaction.amount;
+      existing.dailySusuAmount += cash;
+      existing.totalCollections += cash;
     } else if (transaction.type === "deposit") {
       existing.depositCount += 1;
-      existing.depositAmount += transaction.amount;
-      existing.totalCollections += transaction.amount;
+      existing.depositAmount += cash;
+      existing.totalCollections += cash;
     } else if (transaction.type === "withdrawal") {
       existing.withdrawalCount += 1;
-      existing.withdrawalAmount += transaction.amount;
+      existing.withdrawalAmount += cash;
     }
 
     map.set(transaction.fieldAgentId, existing);
@@ -151,17 +165,18 @@ export async function getBranchBreakdown(
       withdrawalAmount: 0,
       dailySusuAmount: 0
     };
-    if (transaction.type === "susu_reversal" || (transaction.type === "daily_susu" && transaction.reversedAt)) {
+    if (isSystemLedgerEntry(transaction) || isReversedCollection(transaction)) {
       continue;
     }
+    const cash = customerCashAmount(transaction);
     bucket.transactionCount += 1;
-    bucket.totalAmount += transaction.amount;
+    bucket.totalAmount += cash;
     if (transaction.type === "deposit") {
-      bucket.depositAmount += transaction.amount;
+      bucket.depositAmount += cash;
     } else if (transaction.type === "withdrawal") {
-      bucket.withdrawalAmount += transaction.amount;
+      bucket.withdrawalAmount += cash;
     } else if (isActiveDailySusu(transaction)) {
-      bucket.dailySusuAmount += transaction.amount;
+      bucket.dailySusuAmount += cash;
     }
     map.set(transaction.transactionBranchId, bucket);
   }
@@ -224,16 +239,17 @@ export async function getDailyTransactionTrend(
     if (!bucket) {
       continue;
     }
-    if (tx.type === "susu_reversal" || (tx.type === "daily_susu" && tx.reversedAt)) {
+    if (isSystemLedgerEntry(tx) || isReversedCollection(tx)) {
       continue;
     }
+    const cash = customerCashAmount(tx);
     bucket.transactionCount += 1;
     if (tx.type === "deposit") {
-      bucket.deposits += tx.amount;
+      bucket.deposits += cash;
     } else if (tx.type === "withdrawal") {
-      bucket.withdrawals += tx.amount;
+      bucket.withdrawals += cash;
     } else if (isActiveDailySusu(tx)) {
-      bucket.dailySusu += tx.amount;
+      bucket.dailySusu += cash;
     }
     bucket.net = bucket.deposits + bucket.dailySusu - bucket.withdrawals;
   }

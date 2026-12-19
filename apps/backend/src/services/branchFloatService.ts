@@ -1012,20 +1012,7 @@ export async function applyTransactionToFloat(
   });
 }
 
-export async function reverseTransactionFromFloat(
-  context: ActorContext,
-  transaction: Transaction
-): Promise<void> {
-  const session = await getFloatSessionForCashier(
-    context.tenantId,
-    context.userId,
-    transaction.createdAt.slice(0, 10),
-    transaction.transactionBranchId
-  );
-  if (!session || session.status !== "open") {
-    return;
-  }
-
+function applyReversalToFloatSession(session: BranchFloatSession, transaction: Transaction): void {
   if (transaction.type === "withdrawal") {
     session.totalWithdrawals = Math.max(0, session.totalWithdrawals - transaction.amount);
     if (isFieldAgentTillPayout(transaction)) {
@@ -1041,6 +1028,75 @@ export async function reverseTransactionFromFloat(
   }
   session.transactionCount = Math.max(0, session.transactionCount - 1);
   session.expectedClosing = expectedCash(session);
+  if (session.actualClosing != null) {
+    const nextActual =
+      transaction.type === "withdrawal"
+        ? session.actualClosing + transaction.amount
+        : session.actualClosing - transaction.amount;
+    session.actualClosing = Math.round(Math.max(0, nextActual) * 100) / 100;
+    session.variance = Math.round((session.actualClosing - session.expectedClosing) * 100) / 100;
+  }
+}
+
+export async function reverseTransactionFromFloat(
+  context: ActorContext,
+  transaction: Transaction
+): Promise<void> {
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("branch_float_movements")
+      .select("session_id, movement_type")
+      .eq("tenant_id", context.tenantId)
+      .eq("customer_transaction_id", transaction.id);
+    if (error) {
+      if (!isMissingSupabaseResource(error.message)) {
+        throw new Error(`Failed to find the till entry for this collection: ${error.message}`);
+      }
+    } else {
+      const rows = data ?? [];
+      const alreadyReversed = rows.some((row) => String(row.movement_type) === "adjustment");
+      const original = rows.find((row) => {
+        const kind = String(row.movement_type);
+        return kind === "deposit" || kind === "withdrawal";
+      });
+      if (alreadyReversed) {
+        return;
+      }
+      if (!original?.session_id) {
+        const notes = (transaction.notes ?? "").toLowerCase();
+        if (transaction.collectionBatchId || notes.includes("batch ")) {
+          return;
+        }
+      } else {
+        const session = await getBranchFloatSessionById(context.tenantId, String(original.session_id));
+        if (!session || session.status === "rejected" || session.status === "requested") {
+          return;
+        }
+        applyReversalToFloatSession(session, transaction);
+        await persistSession(session);
+        await recordMovement(session, {
+          movementType: "adjustment",
+          amount: transaction.amount,
+          customerTransactionId: transaction.id,
+          createdBy: context.userId,
+          notes: "Reversed collection removed from till"
+        });
+        return;
+      }
+    }
+  }
+
+  const session = await getFloatSessionForCashier(
+    context.tenantId,
+    context.userId,
+    transaction.createdAt.slice(0, 10),
+    transaction.transactionBranchId
+  );
+  if (!session || session.status !== "open") {
+    return;
+  }
+  applyReversalToFloatSession(session, transaction);
   await persistSession(session);
 }
 

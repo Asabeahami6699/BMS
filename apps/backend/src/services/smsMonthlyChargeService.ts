@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { getCustomerWithdrawableBalance, listCustomers } from "./customerService.js";
 import { addLedgerEntry, computeCustomerBalance } from "./ledgerService.js";
+import { stampTransactionClassification } from "./transactionService.js";
 
 export const SMS_MONTHLY_CHARGE_NOTE_TAG = "sms_charge:";
 const SYSTEM_USER_ID = "system:sms-monthly-charge";
@@ -95,6 +96,12 @@ export async function postCustomerSmsMonthlyCharge(params: {
         `SMS charge debit did not update ledger (expected GHS ${formatAccountAmount(expected)}, actual GHS ${formatAccountAmount(balanceAfter)})`
       );
     }
+
+    await stampTransactionClassification({
+      tenantId: params.tenantId,
+      transactionId,
+      systemEntryKind: "sms_charge"
+    });
 
     return { transactionId };
   }

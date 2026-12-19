@@ -17,7 +17,7 @@ import {
 } from "./customerService.js";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { beginIdempotency } from "../middleware/idempotency.js";
-import { createTransaction, listTransactions } from "./transactionService.js";
+import { createTransaction, listTransactions, stampTransactionClassification } from "./transactionService.js";
 import { computeCustomerBalance, computeCustomerBalancesBulk } from "./ledgerService.js";
 import { getRegistrationFormSetup } from "./registrationFormService.js";
 import { createAgentNotification, notifyTenantStaff } from "./notificationService.js";
@@ -1352,22 +1352,46 @@ async function loadAllActiveDayCredits(
   const out: ExistingDayCredit[] = [];
   const supabase = getSupabaseAdminClient();
   if (supabase) {
-    const { data, error } = await supabase
-      .from("customer_transactions")
-      .select("id, customer_id, type, amount, notes, created_at, reversed_at, execution_status")
-      .eq("tenant_id", tenantId)
-      .in("type", ["deposit", "daily_susu"])
-      .gte("created_at", startIso)
-      .lte("created_at", endIso);
+    const pageSize = 1000;
+    let offset = 0;
+    let includeKind = true;
+    for (;;) {
+      const columns = includeKind
+        ? "id, customer_id, type, amount, notes, created_at, reversed_at, execution_status, system_entry_kind"
+        : "id, customer_id, type, amount, notes, created_at, reversed_at, execution_status";
+      const { data, error } = await (supabase.from("customer_transactions") as unknown as {
+        select: (columns: string) => any;
+      })
+        .select(columns)
+        .eq("tenant_id", tenantId)
+        .in("type", ["deposit", "daily_susu"])
+        .gte("created_at", startIso)
+        .lte("created_at", endIso)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
 
-    if (!error) {
-      for (const row of data ?? []) {
+      if (error) {
+        if (includeKind && /system_entry_kind/i.test(error.message)) {
+          includeKind = false;
+          offset = 0;
+          out.length = 0;
+          continue;
+        }
+        throw new Error(`Failed to load same-day collections: ${error.message}`);
+      }
+
+      const batch = data ?? [];
+      for (const row of batch) {
         const r = row as Record<string, unknown>;
         if (r.reversed_at != null) {
           continue;
         }
         const execStatus = typeof r.execution_status === "string" ? r.execution_status : null;
         if (execStatus && execStatus !== "completed" && execStatus !== "settled") {
+          continue;
+        }
+        if (r.system_entry_kind) {
           continue;
         }
         const notes = r.notes != null ? String(r.notes) : undefined;
@@ -1382,6 +1406,10 @@ async function loadAllActiveDayCredits(
           createdAt: String(r.created_at)
         });
       }
+      if (batch.length < pageSize) {
+        break;
+      }
+      offset += pageSize;
     }
     return out;
   }
@@ -2612,6 +2640,11 @@ async function postSingleBatchUnlocked(
           .from("field_agent_collection_batch_lines")
           .update({ transaction_id: transactionId })
           .eq("id", line.id);
+        await stampTransactionClassification({
+          tenantId: context.tenantId,
+          transactionId,
+          collectionBatchId: current.id
+        });
       }
 
       activeBatchPostProgress.set(current.id, {

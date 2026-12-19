@@ -7,6 +7,7 @@ import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { getCustomerById, getCustomerWithdrawableBalance } from "./customerService.js";
 import { notifyCustomerLoanRepaymentFromSusu } from "./customerNotificationService.js";
 import { addLedgerEntry, computeCustomerBalance } from "./ledgerService.js";
+import { stampTransactionClassification } from "./transactionService.js";
 import { getSusuLoanBridgeEnabled } from "./tenantProfileService.js";
 import { loadTenantModules } from "./tenantModuleService.js";
 
@@ -175,6 +176,11 @@ export async function postSusuDebitForLoanRepayment(params: {
     if (rpcError) {
       throw new Error(rpcPostFailedMessage("debit Susu for loan repayment", rpcError.message));
     }
+    await stampTransactionClassification({
+      tenantId: params.tenantId,
+      transactionId,
+      systemEntryKind: "loan_repay"
+    });
 
     const balanceAfter = await computeCustomerBalance(params.tenantId, params.customerId);
     const expected = Math.round((balanceBefore - params.amount) * 100) / 100;
@@ -286,6 +292,11 @@ export async function reverseSusuDebitForLoanRepayment(params: {
       console.warn("[loans] Susu repayment reverse failed:", rpcError.message);
       return null;
     }
+    await stampTransactionClassification({
+      tenantId: params.tenantId,
+      transactionId,
+      systemEntryKind: "loan_repay_reverse"
+    });
     return transactionId;
   }
 
@@ -366,6 +377,11 @@ export async function postSusuCreditForLoanDisbursement(params: {
     if (rpcError) {
       throw new Error(rpcPostFailedMessage("credit Susu for loan disbursement", rpcError.message));
     }
+    await stampTransactionClassification({
+      tenantId: params.tenantId,
+      transactionId,
+      systemEntryKind: "loan_disburse"
+    });
 
     const balanceAfter = await computeCustomerBalance(params.tenantId, params.customerId);
     const expected = Math.round((balanceBefore + params.amount) * 100) / 100;

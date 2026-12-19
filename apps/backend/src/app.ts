@@ -126,7 +126,13 @@ function isAllowedCorsOrigin(origin: string | undefined): boolean {
 export function createApp() {
   const app = express();
   app.set("trust proxy", 1);
-  app.use(helmet());
+  // The app calls this API from aabanker.com and tenant subdomains.
+  // Helmet's default same-origin policy makes the browser report those calls as CORS failures.
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: "cross-origin" }
+    })
+  );
   app.use(
     cors({
       origin(origin, callback) {

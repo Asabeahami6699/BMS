@@ -1,15 +1,17 @@
 import type { Transaction } from "@bms/shared";
 import {
   formatAccountAmount,
-  SUSU_COMMISSION_DEBIT_TAG,
-  SUSU_COMMISSION_REFUND_TAG,
   transactionSchema
 } from "@bms/shared";
 import type { Role } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { listUsersByTenant } from "./authStore.js";
 import { notifyTenantStaff } from "./notificationService.js";
-import { DISCLOSURE_WITHDRAWAL_NOTE_TAG } from "./transactionService.js";
+import {
+  DISCLOSURE_WITHDRAWAL_NOTE_TAG,
+  isSystemLedgerEntry,
+  retainedOpeningFeeOf
+} from "./transactionService.js";
 import { fetchTenantUserNameMap, userDisplayName } from "./userNameResolver.js";
 import { branchDisplayLabel } from "./branchService.js";
 import { loadDayBranchCapitalTotals } from "./branchCapitalService.js";
@@ -259,7 +261,11 @@ function mapTransactionRow(row: Record<string, unknown>): Transaction {
     recordedByUserId: String(row.recorded_by_user_id),
     fieldAgentId: String(row.field_agent_id),
     createdAt: String(row.created_at),
-    notes: row.notes ? String(row.notes) : undefined
+    notes: row.notes ? String(row.notes) : undefined,
+    collectionBatchId: row.collection_batch_id ? String(row.collection_batch_id) : undefined,
+    retainedOpeningFee:
+      Number(row.retained_opening_fee) > 0 ? Number(row.retained_opening_fee) : undefined,
+    systemEntryKind: row.system_entry_kind ? String(row.system_entry_kind) : undefined
   });
 }
 
@@ -639,6 +645,96 @@ async function loadLatestPriorClosingRow(
 
 type BankCashTotals = { cashToBank: number; cashFromBank: number };
 
+function bankMovementTable(supabase: NonNullable<ReturnType<typeof getSupabaseAdminClient>>) {
+  return (supabase as unknown as { from: (name: string) => any }).from("susu_bank_cash_movements");
+}
+
+async function sumRecordedBankMovements(
+  tenantId: string,
+  branchId: string,
+  businessDate: string
+): Promise<BankCashTotals | null> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return null;
+  }
+  const pageSize = 1000;
+  let offset = 0;
+  let cashToBank = 0;
+  let cashFromBank = 0;
+  for (;;) {
+    const { data, error } = await bankMovementTable(supabase)
+      .select("direction, amount")
+      .eq("tenant_id", tenantId)
+      .eq("branch_id", branchId)
+      .lte("business_date", businessDate)
+      .order("business_date", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      if (/does not exist|schema cache|susu_bank_cash_movements/i.test(error.message)) {
+        return null;
+      }
+      throw new Error(`Failed to sum bank cash movements: ${error.message}`);
+    }
+    const batch = (data ?? []) as Array<{ direction?: string; amount?: number }>;
+    if (offset === 0 && batch.length === 0) {
+      return null;
+    }
+    for (const row of batch) {
+      const amount = Number(row.amount ?? 0);
+      if (row.direction === "from_bank") {
+        cashFromBank += amount;
+      } else {
+        cashToBank += amount;
+      }
+    }
+    if (batch.length < pageSize) {
+      break;
+    }
+    offset += pageSize;
+  }
+  return { cashToBank: roundMoney(cashToBank), cashFromBank: roundMoney(cashFromBank) };
+}
+
+async function syncBankCashMovements(
+  tenantId: string,
+  branchId: string,
+  businessDate: string,
+  cashToBank: number,
+  cashFromBank: number,
+  recordedByUserId: string
+): Promise<void> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return;
+  }
+  const now = new Date().toISOString();
+  for (const row of [
+    { direction: "to_bank", amount: Math.max(0, cashToBank) },
+    { direction: "from_bank", amount: Math.max(0, cashFromBank) }
+  ]) {
+    const { error } = await bankMovementTable(supabase).upsert(
+      {
+        tenant_id: tenantId,
+        branch_id: branchId,
+        business_date: businessDate,
+        direction: row.direction,
+        amount: roundMoney(row.amount),
+        recorded_by_user_id: recordedByUserId,
+        updated_at: now
+      },
+      { onConflict: "tenant_id,branch_id,business_date,direction" }
+    );
+    if (error && /does not exist|schema cache|susu_bank_cash_movements/i.test(error.message)) {
+      return;
+    }
+    if (error) {
+      console.warn(`[susu-closing] bank movement was not saved: ${error.message}`);
+    }
+  }
+}
+
 /** Every cash-to-bank and cash-from-bank amount saved on or before this business date. */
 async function sumBankCashThroughDate(
   tenantId: string,
@@ -657,6 +753,11 @@ async function sumBankCashThroughDate(
       cashFromBank += Math.max(0, val.cashFromBank ?? 0);
     }
     return { cashToBank: roundMoney(cashToBank), cashFromBank: roundMoney(cashFromBank) };
+  }
+
+  const recorded = await sumRecordedBankMovements(tenantId, branchId, businessDate);
+  if (recorded) {
+    return recorded;
   }
 
   const pageSize = 1000;
@@ -895,15 +996,7 @@ async function loadPriorDayEodStatus(
  * totals reflect the full gross amount handed over by the customer (net credit + retained fee).
  */
 export function parseRetainedOpeningFeeFromNotes(notes: string | undefined): number {
-  if (!notes) {
-    return 0;
-  }
-  const match = notes.match(/Opening fee GHS\s+([\d,]+(?:\.\d+)?)\s+retained from collection/i);
-  if (!match) {
-    return 0;
-  }
-  const parsed = Number(match[1].replace(/,/g, ""));
-  return Number.isFinite(parsed) && parsed > 0 ? roundMoney(parsed) : 0;
+  return retainedOpeningFeeOf({ notes });
 }
 
 /**
@@ -1127,20 +1220,56 @@ async function loadTodayEodIntegrityChecks(
 
     // 3. Orphan batch transactions on businessDate (non-reversed daily_susu referencing a batch id not linked to any batch line)
     (async () => {
-      const { data: txRows, error: txErr } = await supabase
-        .from("customer_transactions")
-        .select("id, amount, notes")
-        .eq("tenant_id", tenantId)
-        .eq("transaction_branch_id", branchId)
-        .eq("type", "daily_susu")
-        .is("reversed_at", null)
-        .gte("created_at", start)
-        .lte("created_at", end)
-        .ilike("notes", "%batch %");
-      if (txErr || !txRows || txRows.length === 0) {
+      const pageSize = 1000;
+      const txRows: Record<string, unknown>[] = [];
+      let offset = 0;
+      let includeBatchLink = true;
+      for (;;) {
+        const columns = includeBatchLink
+          ? "id, amount, notes, collection_batch_id"
+          : "id, amount, notes";
+        let query = (supabase.from("customer_transactions") as unknown as {
+          select: (columns: string) => any;
+        })
+          .select(columns)
+          .eq("tenant_id", tenantId)
+          .eq("transaction_branch_id", branchId)
+          .eq("type", "daily_susu")
+          .is("reversed_at", null)
+          .gte("created_at", start)
+          .lte("created_at", end);
+        query = includeBatchLink
+          ? query.or("notes.ilike.%batch %,collection_batch_id.not.is.null")
+          : query.ilike("notes", "%batch %");
+        const { data: page, error: txErr } = await query
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (txErr && includeBatchLink && /collection_batch_id/i.test(txErr.message)) {
+          includeBatchLink = false;
+          offset = 0;
+          txRows.length = 0;
+          continue;
+        }
+        if (txErr) {
+          return { count: 0, amount: 0 };
+        }
+        const batch = (page ?? []) as Record<string, unknown>[];
+        txRows.push(...batch);
+        if (batch.length < pageSize) {
+          break;
+        }
+        offset += pageSize;
+      }
+      if (txRows.length === 0) {
         return { count: 0, amount: 0 };
       }
-      const candidates = txRows.filter((r) => /\bbatch\s+[a-f0-9]{8}\b/i.test(String(r.notes ?? "")));
+      const candidates = txRows.filter((r) => {
+        if (r.collection_batch_id) {
+          return false;
+        }
+        return /\bbatch\s+[a-f0-9]{8}\b/i.test(String(r.notes ?? ""));
+      });
       if (candidates.length === 0) {
         return { count: 0, amount: 0 };
       }
@@ -1180,22 +1309,6 @@ async function loadTodayEodIntegrityChecks(
   };
 }
 
-function isNonCashSystemEntry(notes: string | undefined): boolean {
-  if (!notes) {
-    return false;
-  }
-  const lower = notes.toLowerCase();
-  return (
-    notes.includes(SUSU_COMMISSION_DEBIT_TAG) ||
-    notes.includes(SUSU_COMMISSION_REFUND_TAG) ||
-    lower.includes("[opening-balance]") ||
-    lower.includes("sms_charge:") ||
-    lower.includes("loan_disburse:") ||
-    lower.includes("loan_repay:") ||
-    lower.includes("loan_repay_reverse:")
-  );
-}
-
 async function loadDayActivity(
   tenantId: string,
   branchId: string,
@@ -1212,17 +1325,31 @@ async function loadDayActivity(
 
   let transactions: Transaction[] = [];
   if (supabase) {
-    const { data, error } = await supabase
-      .from("customer_transactions")
-      .select("*")
-      .eq("tenant_id", tenantId)
-      .eq("transaction_branch_id", branchId)
-      .gte("created_at", start)
-      .lte("created_at", end);
-    if (error) {
-      throw new Error(`Failed to load transactions: ${error.message}`);
+    const pageSize = 1000;
+    const rows: Record<string, unknown>[] = [];
+    let offset = 0;
+    for (;;) {
+      const { data, error } = await supabase
+        .from("customer_transactions")
+        .select("*")
+        .eq("tenant_id", tenantId)
+        .eq("transaction_branch_id", branchId)
+        .gte("created_at", start)
+        .lte("created_at", end)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (error) {
+        throw new Error(`Failed to load transactions: ${error.message}`);
+      }
+      const batch = (data ?? []) as Record<string, unknown>[];
+      rows.push(...batch);
+      if (batch.length < pageSize) {
+        break;
+      }
+      offset += pageSize;
     }
-    transactions = (data ?? [])
+    transactions = rows
       .filter((row) => {
         const r = row as Record<string, unknown>;
         if (r.reversed_at != null) {
@@ -1258,7 +1385,7 @@ async function loadDayActivity(
   let walkInWithdrawals = 0;
 
   for (const tx of transactions) {
-    if (isNonCashSystemEntry(tx.notes)) {
+    if (isSystemLedgerEntry(tx)) {
       continue;
     }
     const isField = isFieldAgentChannelPost(tx, userMeta);
@@ -1278,9 +1405,7 @@ async function loadDayActivity(
       continue;
     }
 
-    const grossCashCollected = roundMoney(
-      tx.amount + parseRetainedOpeningFeeFromNotes(tx.notes)
-    );
+    const grossCashCollected = roundMoney(tx.amount + retainedOpeningFeeOf(tx));
     if (isField) {
       fieldAgentDeposits += grossCashCollected;
     } else if (isHall) {
@@ -1629,6 +1754,15 @@ export async function saveSusuClosingRecord(
       }
     }
   }
+
+  await syncBankCashMovements(
+    tenantId,
+    input.branchId,
+    input.businessDate,
+    cashToBank,
+    cashFromBank,
+    context.userId
+  );
 
   const saved = await getSusuClosingBalance(tenantId, context, input.branchId, input.businessDate);
   const branchLabel = await branchDisplayLabel(tenantId, input.branchId);

@@ -7,6 +7,7 @@ import {
   mebaEmergencyWithdrawalSchema,
   resolveMebaWithdrawalHold,
   SUSU_COMMISSION_DEBIT_TAG,
+  SUSU_COMMISSION_REFUND_TAG,
   transactionSchema,
   type Transaction,
   formatAccountAmount,
@@ -80,6 +81,10 @@ export function mapTransactionRow(row: Record<string, unknown>): Transaction {
     fieldAgentId: row.field_agent_id,
     createdAt: row.created_at,
     notes: row.notes ?? undefined,
+    collectionBatchId: row.collection_batch_id ? String(row.collection_batch_id) : undefined,
+    retainedOpeningFee:
+      Number(row.retained_opening_fee) > 0 ? Number(row.retained_opening_fee) : undefined,
+    systemEntryKind: row.system_entry_kind ? String(row.system_entry_kind) : undefined,
     reversesTransactionId: row.reverses_transaction_id ?? undefined,
     reversedByTransactionId: row.reversed_by_transaction_id ?? undefined,
     reversalReason: row.reversal_reason ?? undefined,
@@ -126,6 +131,106 @@ export function upsertMemoryTransaction(tenantId: string, transaction: Transacti
     rows.unshift(transaction);
   }
   setTenantTransactions(tenantId, rows);
+}
+
+const OPENING_FEE_NOTE = /Opening fee GHS\s+([\d,]+(?:\.\d+)?)\s+retained from collection/i;
+
+export type SystemEntryKind =
+  | "commission"
+  | "commission_refund"
+  | "opening_balance"
+  | "sms_charge"
+  | "loan_disburse"
+  | "loan_repay"
+  | "loan_repay_reverse";
+
+/** Cash kept from a collection as the savings opening fee. The column wins; older rows still use the note. */
+export function retainedOpeningFeeOf(tx: { retainedOpeningFee?: number; notes?: string }): number {
+  if (tx.retainedOpeningFee != null && Number.isFinite(tx.retainedOpeningFee) && tx.retainedOpeningFee > 0) {
+    return Math.round(tx.retainedOpeningFee * 100) / 100;
+  }
+  const match = tx.notes?.match(OPENING_FEE_NOTE);
+  if (!match?.[1]) {
+    return 0;
+  }
+  const parsed = Number(match[1].replace(/,/g, ""));
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : 0;
+}
+
+/** Commission, SMS, opening balance, and loan bridge rows are book entries, not branch cash. */
+export function isSystemLedgerEntry(tx: { systemEntryKind?: string; notes?: string }): boolean {
+  if (tx.systemEntryKind && tx.systemEntryKind.trim()) {
+    return true;
+  }
+  const notes = tx.notes ?? "";
+  if (!notes) {
+    return false;
+  }
+  const lower = notes.toLowerCase();
+  return (
+    notes.includes(SUSU_COMMISSION_DEBIT_TAG) ||
+    notes.includes(SUSU_COMMISSION_REFUND_TAG) ||
+    lower.includes("[opening-balance]") ||
+    lower.includes("sms_charge:") ||
+    lower.includes("loan_disburse:") ||
+    lower.includes("loan_repay:") ||
+    lower.includes("loan_repay_reverse:")
+  );
+}
+
+export async function stampTransactionClassification(input: {
+  tenantId: string;
+  transactionId: string;
+  collectionBatchId?: string;
+  retainedOpeningFee?: number;
+  systemEntryKind?: SystemEntryKind;
+}): Promise<void> {
+  const patch: Record<string, unknown> = {};
+  if (input.collectionBatchId) {
+    patch.collection_batch_id = input.collectionBatchId;
+  }
+  if (input.retainedOpeningFee != null && input.retainedOpeningFee > 0) {
+    patch.retained_opening_fee = Math.round(input.retainedOpeningFee * 100) / 100;
+  }
+  if (input.systemEntryKind) {
+    patch.system_entry_kind = input.systemEntryKind;
+  }
+  if (Object.keys(patch).length === 0) {
+    return;
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    const existing = getTenantTransactions(input.tenantId).find((tx) => tx.id === input.transactionId);
+    if (!existing) {
+      return;
+    }
+    upsertMemoryTransaction(
+      input.tenantId,
+      transactionSchema.parse({
+        ...existing,
+        collectionBatchId: input.collectionBatchId ?? existing.collectionBatchId,
+        retainedOpeningFee:
+          input.retainedOpeningFee != null && input.retainedOpeningFee > 0
+            ? Math.round(input.retainedOpeningFee * 100) / 100
+            : existing.retainedOpeningFee,
+        systemEntryKind: input.systemEntryKind ?? existing.systemEntryKind
+      })
+    );
+    return;
+  }
+
+  const { error } = await supabase
+    .from("customer_transactions")
+    .update(patch)
+    .eq("tenant_id", input.tenantId)
+    .eq("id", input.transactionId);
+  if (error && /does not exist|schema cache|column/i.test(error.message)) {
+    return;
+  }
+  if (error) {
+    console.warn(`[transaction] classification update skipped: ${error.message}`);
+  }
 }
 
 async function persistBankProductId(
@@ -259,6 +364,11 @@ async function postSeparateSusuCommissionDebit(params: {
             amount: commissionAmount,
             transactionBranchId: params.transactionBranchId
           });
+          await stampTransactionClassification({
+            tenantId: params.tenantId,
+            transactionId: commTxId,
+            systemEntryKind: "commission"
+          });
           return commTxId;
         }
         console.warn(
@@ -273,6 +383,11 @@ async function postSeparateSusuCommissionDebit(params: {
       }
       return undefined;
     }
+    await stampTransactionClassification({
+      tenantId: params.tenantId,
+      transactionId: commTxId,
+      systemEntryKind: "commission"
+    });
     return commTxId;
   }
 
@@ -298,6 +413,11 @@ async function postSeparateSusuCommissionDebit(params: {
     entryType: "debit",
     amount: commissionAmount,
     transactionBranchId: params.transactionBranchId
+  });
+  await stampTransactionClassification({
+    tenantId: params.tenantId,
+    transactionId: commTx.id,
+    systemEntryKind: "commission"
   });
   return commTx.id;
 }
@@ -1095,6 +1215,13 @@ export async function createTransaction(
       );
     }
     await persistBankProductId(transaction.id, bankProductId);
+    if (feeDeduction && feeDeduction.feeRetained > 0) {
+      await stampTransactionClassification({
+        tenantId: context.tenantId,
+        transactionId: transaction.id,
+        retainedOpeningFee: feeDeduction.feeRetained
+      });
+    }
   } else {
     const transactions = getTenantTransactions(context.tenantId);
     setTenantTransactions(context.tenantId, [...transactions, transaction]);
@@ -1106,6 +1233,13 @@ export async function createTransaction(
       amount: ledgerAmount,
       transactionBranchId: transaction.transactionBranchId
     });
+    if (feeDeduction && feeDeduction.feeRetained > 0) {
+      await stampTransactionClassification({
+        tenantId: context.tenantId,
+        transactionId: transaction.id,
+        retainedOpeningFee: feeDeduction.feeRetained
+      });
+    }
   }
 
   // Capture balance immediately after the primary deposit/withdrawal posts, before any separate
@@ -1273,12 +1407,30 @@ export async function createTransaction(
   return enrichTransactionProduct(context.tenantId, transaction);
 }
 
+const transactionListInflight = new Map<string, Promise<Transaction[]>>();
+
 export async function listTransactions(
   tenantId: string,
   options?: { branchId?: string }
 ): Promise<Transaction[]> {
-  const supabase = getSupabaseAdminClient();
   const branchId = options?.branchId?.trim() || undefined;
+  const key = `${tenantId}::${branchId ?? "*"}`;
+  const pending = transactionListInflight.get(key);
+  if (pending) {
+    return pending;
+  }
+  const load = loadTransactionList(tenantId, branchId).finally(() => {
+    transactionListInflight.delete(key);
+  });
+  transactionListInflight.set(key, load);
+  return load;
+}
+
+async function loadTransactionList(
+  tenantId: string,
+  branchId: string | undefined
+): Promise<Transaction[]> {
+  const supabase = getSupabaseAdminClient();
   if (!supabase) {
     const rows = getTenantTransactions(tenantId);
     return branchId ? rows.filter((tx) => tx.transactionBranchId === branchId) : rows;
@@ -1373,9 +1525,19 @@ export async function recordOpeningBalanceTransaction(input: {
     if (error) {
       throw new Error(`Failed to record opening balance transaction: ${error.message}`);
     }
+    await stampTransactionClassification({
+      tenantId: input.tenantId,
+      transactionId: transaction.id,
+      systemEntryKind: "opening_balance"
+    });
   } else {
     const existing = getTenantTransactions(input.tenantId);
     setTenantTransactions(input.tenantId, [...existing, transaction]);
+    await stampTransactionClassification({
+      tenantId: input.tenantId,
+      transactionId: transaction.id,
+      systemEntryKind: "opening_balance"
+    });
   }
 
   await addLedgerEntry({
