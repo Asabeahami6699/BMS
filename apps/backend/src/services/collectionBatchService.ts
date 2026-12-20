@@ -16,6 +16,7 @@ import {
   updateCustomerSavingsLockInMemory
 } from "./customerService.js";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { collectSupabasePages } from "../lib/supabasePages.js";
 import { beginIdempotency } from "../middleware/idempotency.js";
 import { createTransaction, listTransactions, stampTransactionClassification } from "./transactionService.js";
 import { computeCustomerBalance, computeCustomerBalancesBulk } from "./ledgerService.js";
@@ -806,17 +807,26 @@ async function loadAgentSimplifiedKycRoom(
   let simplifiedIds: string[] = [];
   const supabase = getSupabaseAdminClient();
   if (supabase) {
-    const { data, error } = await supabase
-      .from("customers")
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .eq("assigned_field_agent_id", fieldAgentId)
-      .eq("status", "active")
-      .eq("kyc_tier", "simplified");
-    if (error || !data || data.length === 0) {
+    try {
+      const data = await collectSupabasePages<{ id: string }>(async (from, to) => {
+        const { data: page, error } = await supabase
+          .from("customers")
+          .select("id")
+          .eq("tenant_id", tenantId)
+          .eq("assigned_field_agent_id", fieldAgentId)
+          .eq("status", "active")
+          .eq("kyc_tier", "simplified")
+          .order("id", { ascending: true })
+          .range(from, to);
+        return { data: page ?? [], error };
+      });
+      if (data.length === 0) {
+        return {};
+      }
+      simplifiedIds = data.map((r) => String(r.id));
+    } catch {
       return {};
     }
-    simplifiedIds = data.map((r) => String(r.id));
   } else {
     const all = await listCustomers(tenantId, { agentId: fieldAgentId, status: "active", light: true });
     simplifiedIds = all.filter((c) => c.kycTier === "simplified").map((c) => c.id);
@@ -840,13 +850,23 @@ async function loadAgentSimplifiedKycRoom(
     const CHUNK = 100;
     for (let i = 0; i < simplifiedIds.length; i += CHUNK) {
       const slice = simplifiedIds.slice(i, i + CHUNK);
-      const { data: txRows } = await supabase
-        .from("customer_transactions")
-        .select("customer_id, type, amount, reversed_at")
-        .eq("tenant_id", tenantId)
-        .in("customer_id", slice)
-        .is("reversed_at", null);
-      for (const row of txRows ?? []) {
+      let txRows: Array<Record<string, unknown>> = [];
+      try {
+        txRows = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+          const { data, error } = await supabase
+            .from("customer_transactions")
+            .select("customer_id, type, amount, reversed_at")
+            .eq("tenant_id", tenantId)
+            .in("customer_id", slice)
+            .is("reversed_at", null)
+            .order("id", { ascending: true })
+            .range(from, to);
+          return { data: (data ?? []) as Record<string, unknown>[], error };
+        });
+      } catch {
+        txRows = [];
+      }
+      for (const row of txRows) {
         const cid = String(row.customer_id);
         const amt = Number(row.amount ?? 0);
         const prev = balanceByCustomer.get(cid) ?? 0;

@@ -760,6 +760,22 @@ async function sumBankCashThroughDate(
     return recorded;
   }
 
+  const fromClosings = await sumClosingBankCashThroughDate(tenantId, branchId, businessDate);
+  await backfillBankMovementsFromClosings(tenantId, branchId, businessDate);
+  return fromClosings;
+}
+
+/** Same cash-to-bank and cash-from-bank totals as the closing worksheet, used until movement rows exist. */
+async function sumClosingBankCashThroughDate(
+  tenantId: string,
+  branchId: string,
+  businessDate: string
+): Promise<BankCashTotals> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return { cashToBank: 0, cashFromBank: 0 };
+  }
+
   const pageSize = 1000;
   let offset = 0;
   let cashToBank = 0;
@@ -798,6 +814,75 @@ async function sumBankCashThroughDate(
     offset += pageSize;
   }
   return { cashToBank: roundMoney(cashToBank), cashFromBank: roundMoney(cashFromBank) };
+}
+
+/** Copy saved closing amounts into the movement table. Closing rows themselves are not changed. */
+async function backfillBankMovementsFromClosings(
+  tenantId: string,
+  branchId: string,
+  businessDate: string
+): Promise<void> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return;
+  }
+
+  const pageSize = 1000;
+  let offset = 0;
+  let includeFromBank = true;
+  const now = new Date().toISOString();
+  for (;;) {
+    const select = includeFromBank
+      ? "business_date, cash_to_bank, cash_from_bank, notes"
+      : "business_date, cash_to_bank, notes";
+    const { data, error } = await closingTable(supabase)
+      .select(select)
+      .eq("tenant_id", tenantId)
+      .eq("branch_id", branchId)
+      .lte("business_date", businessDate)
+      .order("business_date", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      if (includeFromBank && isMissingCashFromBankColumn(error.message)) {
+        includeFromBank = false;
+        offset = 0;
+        continue;
+      }
+      return;
+    }
+    const rows = data ?? [];
+    for (const row of rows) {
+      const mapped = mapFullClosingRow(row as Record<string, unknown>);
+      const day = String((row as { business_date?: string }).business_date ?? "");
+      if (!day) {
+        continue;
+      }
+      for (const movement of [
+        { direction: "to_bank", amount: Math.max(0, mapped.cashToBank) },
+        { direction: "from_bank", amount: Math.max(0, mapped.cashFromBank) }
+      ]) {
+        const { error: upsertError } = await bankMovementTable(supabase).upsert(
+          {
+            tenant_id: tenantId,
+            branch_id: branchId,
+            business_date: day,
+            direction: movement.direction,
+            amount: roundMoney(movement.amount),
+            recorded_by_user_id: null,
+            updated_at: now
+          },
+          { onConflict: "tenant_id,branch_id,business_date,direction" }
+        );
+        if (upsertError && /does not exist|schema cache|susu_bank_cash_movements/i.test(upsertError.message)) {
+          return;
+        }
+      }
+    }
+    if (rows.length < pageSize) {
+      break;
+    }
+    offset += pageSize;
+  }
 }
 
 async function sumLegacyBankCashThroughDate(

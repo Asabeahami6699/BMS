@@ -1,4 +1,5 @@
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { collectSupabasePages } from "../lib/supabasePages.js";
 import { listUsersByTenant } from "./authStore.js";
 import { listCustomers } from "./customerService.js";
 import { listTransactions } from "./transactionService.js";
@@ -45,7 +46,8 @@ export async function listDormantSusuCustomers(
   const days = Math.min(365, Math.max(1, Math.floor(options.days ?? 7)));
   const customers = await listCustomers(tenantId, {
     branchId: options.branchId,
-    agentId: options.agentId
+    agentId: options.agentId,
+    light: true
   });
   const activeSusu = customers.filter(
     (c) => c.status === "active" && (c.accountType ?? "susu") === "susu"
@@ -66,17 +68,21 @@ export async function listDormantSusuCustomers(
     const CHUNK = 100;
     for (let i = 0; i < customerIds.length; i += CHUNK) {
       const slice = customerIds.slice(i, i + CHUNK);
-      const [recentRes, custRes] = await Promise.all([
-        supabase
-          .from("customer_transactions")
-          .select("customer_id, created_at")
-          .eq("tenant_id", tenantId)
-          .in("customer_id", slice)
-          .in("type", ["daily_susu", "deposit"])
-          .is("reversed_at", null)
-          .gte("created_at", cutoffIso)
-          .order("created_at", { ascending: false })
-          .limit(5000),
+      const [recentRows, custRes] = await Promise.all([
+        collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+          const { data, error } = await supabase
+            .from("customer_transactions")
+            .select("customer_id, created_at")
+            .eq("tenant_id", tenantId)
+            .in("customer_id", slice)
+            .in("type", ["daily_susu", "deposit"])
+            .is("reversed_at", null)
+            .gte("created_at", cutoffIso)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to);
+          return { data: (data ?? []) as Record<string, unknown>[], error };
+        }).catch(() => [] as Record<string, unknown>[]),
         supabase
           .from("customers")
           .select("id, created_at")
@@ -84,13 +90,11 @@ export async function listDormantSusuCustomers(
           .in("id", slice)
       ]);
 
-      if (!recentRes.error && recentRes.data) {
-        for (const row of recentRes.data) {
-          const cid = String(row.customer_id);
-          recentlyActive.add(cid);
-          if (!latestByCustomer.has(cid) && row.created_at) {
-            latestByCustomer.set(cid, String(row.created_at));
-          }
+      for (const row of recentRows) {
+        const cid = String(row.customer_id);
+        recentlyActive.add(cid);
+        if (!latestByCustomer.has(cid) && row.created_at) {
+          latestByCustomer.set(cid, String(row.created_at));
         }
       }
       if (!custRes.error && custRes.data) {
@@ -106,22 +110,24 @@ export async function listDormantSusuCustomers(
     const candidateIds = customerIds.filter((id) => !recentlyActive.has(id));
     for (let i = 0; i < candidateIds.length; i += CHUNK) {
       const slice = candidateIds.slice(i, i + CHUNK);
-      const { data: histData, error: histErr } = await supabase
-        .from("customer_transactions")
-        .select("customer_id, created_at")
-        .eq("tenant_id", tenantId)
-        .in("customer_id", slice)
-        .in("type", ["daily_susu", "deposit"])
-        .is("reversed_at", null)
-        .lt("created_at", cutoffIso)
-        .order("created_at", { ascending: false })
-        .limit(5000);
-      if (!histErr && histData) {
-        for (const row of histData) {
-          const cid = String(row.customer_id);
-          if (!latestByCustomer.has(cid) && row.created_at) {
-            latestByCustomer.set(cid, String(row.created_at));
-          }
+      const histData = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+        const { data, error } = await supabase
+          .from("customer_transactions")
+          .select("customer_id, created_at")
+          .eq("tenant_id", tenantId)
+          .in("customer_id", slice)
+          .in("type", ["daily_susu", "deposit"])
+          .is("reversed_at", null)
+          .lt("created_at", cutoffIso)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        return { data: (data ?? []) as Record<string, unknown>[], error };
+      }).catch(() => [] as Record<string, unknown>[]);
+      for (const row of histData) {
+        const cid = String(row.customer_id);
+        if (!latestByCustomer.has(cid) && row.created_at) {
+          latestByCustomer.set(cid, String(row.created_at));
         }
       }
     }
@@ -230,15 +236,20 @@ export async function listZeroCollectionFieldAgentsToday(
 
     const dayStart = `${businessDate}T00:00:00.000Z`;
     const dayEnd = `${businessDate}T23:59:59.999Z`;
-    const { data: txRows } = await supabase
-      .from("customer_transactions")
-      .select("field_agent_id")
-      .eq("tenant_id", tenantId)
-      .eq("type", "daily_susu")
-      .is("reversed_at", null)
-      .gte("created_at", dayStart)
-      .lte("created_at", dayEnd);
-    for (const tx of txRows ?? []) {
+    const txRows = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+      const { data, error } = await supabase
+        .from("customer_transactions")
+        .select("id, field_agent_id")
+        .eq("tenant_id", tenantId)
+        .eq("type", "daily_susu")
+        .is("reversed_at", null)
+        .gte("created_at", dayStart)
+        .lte("created_at", dayEnd)
+        .order("id", { ascending: true })
+        .range(from, to);
+      return { data: (data ?? []) as Record<string, unknown>[], error };
+    }).catch(() => [] as Record<string, unknown>[]);
+    for (const tx of txRows) {
       if (tx.field_agent_id) {
         agentsWithActivity.add(String(tx.field_agent_id));
       }

@@ -51,7 +51,7 @@ export async function getCoordinatorBootstrap(
 
   const [customers, pendingRequests, summary, agents, branchReports, branchRows] =
     await Promise.all([
-      listCustomers(tenantId),
+      listCustomers(tenantId, { light: true }),
       listPendingBalanceDisclosures(tenantId),
       getBranchPerformanceSummary(tenantId, scope),
       getAgentPerformance(tenantId, scope),

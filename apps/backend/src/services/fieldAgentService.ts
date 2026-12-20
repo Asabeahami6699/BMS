@@ -12,6 +12,7 @@ import {
   profileDeductions
 } from "./userPayrollProfileService.js";
 import { listTransactions } from "./transactionService.js";
+import { collectSupabasePages } from "../lib/supabasePages.js";
 import { listBranches } from "./branchService.js";
 
 type AgentContext = {
@@ -134,22 +135,28 @@ export async function getFieldAgentTodayCollections(
   const supabase = getSupabaseAdminClient();
   if (supabase) {
     const startIso = todayStartIso();
-    const { data, error } = await supabase
-      .from("customer_transactions")
-      .select("customer_id, amount, created_at")
-      .eq("tenant_id", context.tenantId)
-      .eq("field_agent_id", context.userId)
-      .eq("type", "daily_susu")
-      .is("reversed_at", null)
-      .gte("created_at", startIso)
-      .order("created_at", { ascending: true })
-      .limit(2000);
-    if (!error && data) {
+    try {
+      const data = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+        const { data: page, error } = await supabase
+          .from("customer_transactions")
+          .select("customer_id, amount, created_at")
+          .eq("tenant_id", context.tenantId)
+          .eq("field_agent_id", context.userId)
+          .eq("type", "daily_susu")
+          .is("reversed_at", null)
+          .gte("created_at", startIso)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to);
+        return { data: (page ?? []) as Record<string, unknown>[], error };
+      });
       items = data.map((row) => ({
         customerId: String(row.customer_id),
         amount: Number(row.amount ?? 0),
         createdAt: String(row.created_at)
       }));
+    } catch {
+      items = [];
     }
   } else {
     const transactions = await listTransactions(context.tenantId);

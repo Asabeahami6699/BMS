@@ -19,6 +19,7 @@ import {
   type ReverseInstitutionalIncomeInput
 } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { collectSupabasePages } from "../lib/supabasePages.js";
 import { branchDisplayLabel, listBranches } from "./branchService.js";
 import {
   notifyOwnerCommissionTransferAlert,
@@ -1001,15 +1002,24 @@ async function ensureLegacySavingsOpeningFeeIncome(context: RequestContext): Pro
   const { getSavingsOpeningFeeGhs } = await import("./tenantProfileService.js");
   const defaultOpeningFee = await getSavingsOpeningFeeGhs(context.tenantId).catch(() => 0);
 
-  const { data: customers, error } = await supabase
-    .from("customers")
-    .select(
-      "id, home_branch_id, locked_balance, created_at, savings_opening_fee_collected, savings_opening_fee_recovered, status"
-    )
-    .eq("tenant_id", context.tenantId)
-    .in("account_type", ["savings", "meba_daakye"])
-    .limit(5000);
-  if (error || !customers?.length) {
+  let customers: Array<Record<string, unknown>> = [];
+  try {
+    customers = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+      const { data, error } = await supabase
+        .from("customers")
+        .select(
+          "id, home_branch_id, locked_balance, created_at, savings_opening_fee_collected, savings_opening_fee_recovered, status"
+        )
+        .eq("tenant_id", context.tenantId)
+        .in("account_type", ["savings", "meba_daakye"])
+        .order("id", { ascending: true })
+        .range(from, to);
+      return { data: (data ?? []) as Record<string, unknown>[], error };
+    });
+  } catch {
+    return;
+  }
+  if (!customers.length) {
     return;
   }
 
@@ -1107,15 +1117,24 @@ async function ensureLegacySavingsOpeningFeeIncome(context: RequestContext): Pro
   const firstTxByCustomer = new Map<string, { id: string; createdAt: string }>();
   for (let i = 0; i < pendingIds.length; i += 200) {
     const chunk = pendingIds.slice(i, i + 200);
-    const { data: txRows } = await supabase
-      .from("customer_transactions")
-      .select("id, customer_id, created_at, amount, notes")
-      .eq("tenant_id", context.tenantId)
-      .in("customer_id", chunk)
-      .not("notes", "is", null)
-      .order("created_at", { ascending: true })
-      .limit(2000);
-    for (const tx of txRows ?? []) {
+    let txRows: Array<Record<string, unknown>> = [];
+    try {
+      txRows = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+        const { data, error } = await supabase
+          .from("customer_transactions")
+          .select("id, customer_id, created_at, amount, notes")
+          .eq("tenant_id", context.tenantId)
+          .in("customer_id", chunk)
+          .not("notes", "is", null)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to);
+        return { data: (data ?? []) as Record<string, unknown>[], error };
+      });
+    } catch {
+      txRows = [];
+    }
+    for (const tx of txRows) {
       const notes = String(tx.notes ?? "");
       if (
         !/savings initial deposit|meba daakye initial deposit/i.test(notes) &&
@@ -1204,27 +1223,34 @@ export async function getInstitutionalIncomeReport(
         (tenantBranchIds.size === 0 || tenantBranchIds.has(String(e.branchId)))
     );
   } else {
-    let query = supabase
-      .from("institutional_income_entries")
-      .select("*")
-      .eq("tenant_id", context.tenantId)
-      .gte("business_date", fromDate)
-      .lte("business_date", toDate)
-      .order("business_date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(5000);
-    if (scopedBranchId) {
-      query = query.eq("branch_id", scopedBranchId);
-    } else if (tenantBranchIds.size > 0) {
-      query = query.in("branch_id", [...tenantBranchIds]);
+    try {
+      const data = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+        let query = supabase
+          .from("institutional_income_entries")
+          .select("*")
+          .eq("tenant_id", context.tenantId)
+          .gte("business_date", fromDate)
+          .lte("business_date", toDate)
+          .order("business_date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        if (scopedBranchId) {
+          query = query.eq("branch_id", scopedBranchId);
+        } else if (tenantBranchIds.size > 0) {
+          query = query.in("branch_id", [...tenantBranchIds]);
+        }
+        const { data: page, error } = await query;
+        return { data: (page ?? []) as Record<string, unknown>[], error };
+      });
+      entries = data
+        .map((row) => mapEntry(row))
+        .filter((e) => tenantBranchIds.size === 0 || tenantBranchIds.has(String(e.branchId)));
+    } catch (error) {
+      throw new Error(
+        `Failed to load income entries: ${error instanceof Error ? error.message : "unknown error"}`
+      );
     }
-    const { data, error } = await query;
-    if (error) {
-      throw new Error(`Failed to load income entries: ${error.message}`);
-    }
-    entries = (data ?? [])
-      .map((row) => mapEntry(row as Record<string, unknown>))
-      .filter((e) => tenantBranchIds.size === 0 || tenantBranchIds.has(String(e.branchId)));
   }
 
   const active = entries.filter(isActiveIncomeEntry);

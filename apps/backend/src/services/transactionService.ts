@@ -1409,6 +1409,109 @@ export async function createTransaction(
 
 const transactionListInflight = new Map<string, Promise<Transaction[]>>();
 
+export type PeriodCollectionRow = {
+  fieldAgentId: string;
+  type: string;
+  amount: number;
+  createdAt: string;
+  reversedAt?: string;
+};
+
+/**
+ * Daily susu and deposit rows in a payroll window.
+ * Same rows the old full-ledger scan used: reversed daily susu is dropped later,
+ * and a reversed deposit still counts, matching the previous commission total.
+ */
+export async function listPeriodCollectionRows(
+  tenantId: string,
+  startIso: string,
+  endIso: string,
+  fieldAgentId?: string
+): Promise<PeriodCollectionRow[]> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return getTenantTransactions(tenantId)
+      .filter((tx) => {
+        if (fieldAgentId && tx.fieldAgentId !== fieldAgentId) {
+          return false;
+        }
+        return (
+          ((tx.type === "daily_susu" && !tx.reversedAt) || tx.type === "deposit") &&
+          tx.createdAt >= startIso &&
+          tx.createdAt <= endIso
+        );
+      })
+      .map((tx) => ({
+        fieldAgentId: tx.fieldAgentId,
+        type: tx.type,
+        amount: tx.amount,
+        createdAt: tx.createdAt,
+        reversedAt: tx.reversedAt
+      }));
+  }
+
+  const PAGE_SIZE = 1000;
+  const rows: PeriodCollectionRow[] = [];
+  let offset = 0;
+  for (;;) {
+    let page = supabase
+      .from("customer_transactions")
+      .select("field_agent_id, type, amount, created_at, reversed_at")
+      .eq("tenant_id", tenantId)
+      .in("type", ["daily_susu", "deposit"])
+      .gte("created_at", startIso)
+      .lte("created_at", endIso);
+    if (fieldAgentId) {
+      page = page.eq("field_agent_id", fieldAgentId);
+    }
+    const { data, error } = await page
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + PAGE_SIZE - 1);
+    if (error) {
+      throw new Error(`Failed to load period collections: ${error.message}`);
+    }
+    const batch = data ?? [];
+    for (const row of batch) {
+      const type = String(row.type ?? "");
+      const reversedAt = row.reversed_at ? String(row.reversed_at) : undefined;
+      if (!((type === "daily_susu" && !reversedAt) || type === "deposit")) {
+        continue;
+      }
+      rows.push({
+        fieldAgentId: String(row.field_agent_id ?? ""),
+        type,
+        amount: Number(row.amount ?? 0),
+        createdAt: String(row.created_at ?? ""),
+        reversedAt
+      });
+    }
+    if (batch.length < PAGE_SIZE) {
+      break;
+    }
+    offset += PAGE_SIZE;
+  }
+  return rows;
+}
+
+export async function sumCollectionsByAgentInPeriod(
+  tenantId: string,
+  startIso: string,
+  endIso: string
+): Promise<Map<string, number>> {
+  const totals = new Map<string, number>();
+  for (const row of await listPeriodCollectionRows(tenantId, startIso, endIso)) {
+    if (!row.fieldAgentId) {
+      continue;
+    }
+    totals.set(
+      row.fieldAgentId,
+      Math.round(((totals.get(row.fieldAgentId) ?? 0) + row.amount) * 100) / 100
+    );
+  }
+  return totals;
+}
+
 export async function listTransactions(
   tenantId: string,
   options?: { branchId?: string }
@@ -1424,6 +1527,70 @@ export async function listTransactions(
   });
   transactionListInflight.set(key, load);
   return load;
+}
+
+const OVERVIEW_LEDGER_COLUMNS =
+  "id, tenant_id, customer_id, type, amount, transaction_branch_id, home_branch_id, recorded_by_user_id, field_agent_id, created_at, notes, reversed_at, execution_status, retained_opening_fee, system_entry_kind";
+const OVERVIEW_LEDGER_COLUMNS_FALLBACK =
+  "id, tenant_id, customer_id, type, amount, transaction_branch_id, home_branch_id, recorded_by_user_id, field_agent_id, created_at, notes, reversed_at, execution_status";
+
+const overviewLedgerInflight = new Map<string, Promise<Transaction[]>>();
+
+/** Slim ledger rows for overview totals when the database aggregate is not applied yet. */
+export async function listOverviewLedgerTransactions(tenantId: string): Promise<Transaction[]> {
+  const pending = overviewLedgerInflight.get(tenantId);
+  if (pending) {
+    return pending;
+  }
+  const load = loadOverviewLedgerTransactions(tenantId).finally(() => {
+    overviewLedgerInflight.delete(tenantId);
+  });
+  overviewLedgerInflight.set(tenantId, load);
+  return load;
+}
+
+async function loadOverviewLedgerTransactions(tenantId: string): Promise<Transaction[]> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return getTenantTransactions(tenantId);
+  }
+
+  const PAGE_SIZE = 1000;
+  const rows: Record<string, unknown>[] = [];
+  let offset = 0;
+  let columns = OVERVIEW_LEDGER_COLUMNS;
+  for (;;) {
+    const { data, error } = await (supabase.from("customer_transactions") as unknown as {
+      select: (columns: string) => any;
+    })
+      .select(columns)
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + PAGE_SIZE - 1);
+
+    if (error) {
+      if (
+        columns === OVERVIEW_LEDGER_COLUMNS &&
+        /retained_opening_fee|system_entry_kind/i.test(error.message)
+      ) {
+        columns = OVERVIEW_LEDGER_COLUMNS_FALLBACK;
+        offset = 0;
+        rows.length = 0;
+        continue;
+      }
+      throw new Error(`Failed to list overview transactions: ${error.message}`);
+    }
+
+    const batch = (data ?? []) as Record<string, unknown>[];
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) {
+      break;
+    }
+    offset += PAGE_SIZE;
+  }
+
+  return rows.map((row) => mapTransactionRow(row));
 }
 
 async function loadTransactionList(

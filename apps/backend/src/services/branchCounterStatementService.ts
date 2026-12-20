@@ -1,6 +1,7 @@
 import type { Role, Transaction } from "@bms/shared";
 import { transactionSchema } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { collectSupabasePages } from "../lib/supabasePages.js";
 import { findUserById, listUsersByTenant } from "./authStore.js";
 import { getCustomerById } from "./customerService.js";
 import { userDisplayName } from "./userNameResolver.js";
@@ -121,20 +122,26 @@ export async function listBranchCounterStatement(
   let transactions: Transaction[] = [];
 
   if (supabase) {
-    const { data, error } = await supabase
-      .from("customer_transactions")
-      .select("*")
-      .eq("tenant_id", tenantId)
-      .eq("transaction_branch_id", branchId)
-      .gte("created_at", start)
-      .lte("created_at", end)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      throw new Error(`Failed to load branch transactions: ${error.message}`);
+    try {
+      const data = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+        const { data: page, error } = await supabase
+          .from("customer_transactions")
+          .select("*")
+          .eq("tenant_id", tenantId)
+          .eq("transaction_branch_id", branchId)
+          .gte("created_at", start)
+          .lte("created_at", end)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        return { data: (page ?? []) as Record<string, unknown>[], error };
+      });
+      transactions = data.map((row) => mapTransactionRow(row));
+    } catch (error) {
+      throw new Error(
+        `Failed to load branch transactions: ${error instanceof Error ? error.message : "unknown error"}`
+      );
     }
-
-    transactions = (data ?? []).map((row) => mapTransactionRow(row as Record<string, unknown>));
   } else {
     const { listTransactions } = await import("./transactionService.js");
     const all = await listTransactions(tenantId);

@@ -9,6 +9,7 @@ import type {
   MobilizerPerformanceRow
 } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { collectSupabasePages } from "../lib/supabasePages.js";
 import { listUsersByTenant } from "./authStore.js";
 import { listBranches } from "./branchService.js";
 import { listMemoryCollectionBatchesForTenant } from "./collectionBatchService.js";
@@ -655,27 +656,47 @@ export async function getMobilizerActivityReport(
 
     const [lineChunks, withdrawalChunks] = await Promise.all([
       Promise.all(
-        chunkArray(batchIds, 150).map((ids) =>
-          supabase
-            .from("field_agent_collection_batch_lines")
-            .select("id, batch_id, customer_id, amount, notes, created_at")
-            .in("batch_id", ids)
-            .order("created_at", { ascending: true })
-        )
+        chunkArray(batchIds, 150).map(async (ids) => {
+          try {
+            const data = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+              const { data: page, error } = await supabase
+                .from("field_agent_collection_batch_lines")
+                .select("id, batch_id, customer_id, amount, notes, created_at")
+                .in("batch_id", ids)
+                .order("created_at", { ascending: true })
+                .order("id", { ascending: true })
+                .range(from, to);
+              return { data: (page ?? []) as Record<string, unknown>[], error };
+            });
+            return { data, error: null };
+          } catch (error) {
+            return { data: null, error: { message: error instanceof Error ? error.message : "failed" } };
+          }
+        })
       ),
       Promise.all(
-        chunkArray(createdCustomerIds, 200).map((ids) =>
-          supabase
-            .from("customer_transactions")
-            .select("id, customer_id, amount, notes, created_at, reversed_at, execution_status")
-            .eq("tenant_id", tenantId)
-            .eq("type", "withdrawal")
-            .is("reversed_at", null)
-            .in("customer_id", ids)
-            .gte("created_at", startIso)
-            .lte("created_at", endIso)
-            .order("created_at", { ascending: false })
-        )
+        chunkArray(createdCustomerIds, 200).map(async (ids) => {
+          try {
+            const data = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+              const { data: page, error } = await supabase
+                .from("customer_transactions")
+                .select("id, customer_id, amount, notes, created_at, reversed_at, execution_status")
+                .eq("tenant_id", tenantId)
+                .eq("type", "withdrawal")
+                .is("reversed_at", null)
+                .in("customer_id", ids)
+                .gte("created_at", startIso)
+                .lte("created_at", endIso)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: false })
+                .range(from, to);
+              return { data: (page ?? []) as Record<string, unknown>[], error };
+            });
+            return { data, error: null };
+          } catch (error) {
+            return { data: null, error: { message: error instanceof Error ? error.message : "failed" } };
+          }
+        })
       )
     ]);
 

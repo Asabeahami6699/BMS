@@ -14,6 +14,7 @@ import { listBranches } from "../branchService.js";
 import { listLoanApplications } from "../loanService.js";
 import { getPerformanceBootstrap } from "../performanceBootstrapService.js";
 import { listTransactions } from "../transactionService.js";
+import { collectSupabasePages } from "../../lib/supabasePages.js";
 import type { ResolvedUserContext } from "../userContextService.js";
 import { getSupabaseAdminClient } from "../../config/supabaseClient.js";
 
@@ -40,6 +41,33 @@ function scopedTransactions(transactions: Transaction[], context: RoleScope): Tr
     return transactions.filter((entry) => entry.transactionBranchId === context.branchId);
   }
   return transactions;
+}
+
+async function loadPeriodTransactions(
+  tenantId: string,
+  sinceIso: string
+): Promise<Transaction[]> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return (await listTransactions(tenantId)).filter((tx) => tx.createdAt >= sinceIso);
+  }
+
+  const rows = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+    const { data, error } = await supabase
+      .from("customer_transactions")
+      .select(
+        "id, tenant_id, customer_id, type, amount, transaction_branch_id, home_branch_id, recorded_by_user_id, field_agent_id, created_at, notes, reversed_at, execution_status"
+      )
+      .eq("tenant_id", tenantId)
+      .gte("created_at", sinceIso)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to);
+    return { data: (data ?? []) as Record<string, unknown>[], error };
+  });
+
+  const { mapTransactionRow } = await import("../transactionService.js");
+  return rows.map((row) => mapTransactionRow(row));
 }
 
 function summarizeTransactions(transactions: Transaction[]) {
@@ -178,18 +206,22 @@ export async function buildAiPlatformSnapshot(
     filterBranchId: undefined as string | undefined
   };
 
+  const needsPeriodTransactions =
+    (hasTenantModule(modules, "susu_management") && canReadSusuData(permissions)) ||
+    (hasTenantModule(modules, "banking") && canReadAgencyData(permissions));
+  const periodLedger = needsPeriodTransactions
+    ? await loadPeriodTransactions(context.tenantId, sinceIso)
+    : [];
+
   if (hasTenantModule(modules, "susu_management") && canReadSusuData(permissions)) {
-    const [allTransactions, perf, accountMix, pendingRequests, dailyTrend] = await Promise.all([
-      listTransactions(context.tenantId),
+    const [perf, accountMix, pendingRequests, dailyTrend] = await Promise.all([
       getPerformanceBootstrap(context.tenantId, scope),
       getCustomerAccountMix(context.tenantId, scopedScope),
       listPendingBalanceDisclosures(context.tenantId),
       getDailyTransactionTrend(context.tenantId, scopedScope, TREND_DAYS)
     ]);
 
-    const periodTransactions = scopedTransactions(allTransactions, scope).filter(
-      (tx) => tx.createdAt >= sinceIso
-    );
+    const periodTransactions = scopedTransactions(periodLedger, scope);
     const agents = await getAgentPerformance(context.tenantId, scopedScope);
     const periodAgentMap = new Map<
       string,
@@ -286,8 +318,7 @@ export async function buildAiPlatformSnapshot(
       txContext,
       context.scopeType === "branch" ? context.branchId : undefined
     );
-    const allTransactions = scopedTransactions(await listTransactions(context.tenantId), scope);
-    const periodTransactions = allTransactions.filter((tx) => tx.createdAt >= sinceIso);
+    const periodTransactions = scopedTransactions(periodLedger, scope);
 
     snapshot.agencyBanking = {
       queues: {

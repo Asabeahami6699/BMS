@@ -4,6 +4,7 @@ import {
   COMPANY_ACCOUNT_DEFAULT_EXECUTION_LIMIT
 } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { collectSupabasePages } from "../lib/supabasePages.js";
 import { getBankProductById, listBankProducts } from "./bankProductService.js";
 
 function todayDate(): string {
@@ -22,17 +23,26 @@ export async function sumExecutedDepositsForCompanyAccount(
   }
   const dayStart = `${businessDate}T00:00:00.000Z`;
   const dayEnd = `${businessDate}T23:59:59.999Z`;
-  const { data } = await supabase
-    .from("customer_transactions")
-    .select("amount")
-    .eq("tenant_id", tenantId)
-    .eq("transaction_branch_id", branchId)
-    .eq("type", "deposit")
-    .eq("execution_status", "completed")
-    .eq("execution_bank_product_id", executionBankProductId)
-    .gte("bank_executed_at", dayStart)
-    .lte("bank_executed_at", dayEnd);
-  return (data ?? []).reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
+  try {
+    const data = await collectSupabasePages<{ amount?: number }>(async (from, to) => {
+      const { data: page, error } = await supabase
+        .from("customer_transactions")
+        .select("amount")
+        .eq("tenant_id", tenantId)
+        .eq("transaction_branch_id", branchId)
+        .eq("type", "deposit")
+        .eq("execution_status", "completed")
+        .eq("execution_bank_product_id", executionBankProductId)
+        .gte("bank_executed_at", dayStart)
+        .lte("bank_executed_at", dayEnd)
+        .order("id", { ascending: true })
+        .range(from, to);
+      return { data: page ?? [], error };
+    });
+    return data.reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
+  } catch {
+    return 0;
+  }
 }
 
 export type CompanyAccountHeadroom = {

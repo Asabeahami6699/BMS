@@ -18,7 +18,7 @@ import { isMissingSupabaseResource } from "../lib/supabaseSchema.js";
 import { listUsersByTenant } from "./authStore.js";
 import { getCommissionPolicy } from "./commissionPolicyService.js";
 import { loadRolePayrollDefaults } from "./rolePayrollDefaultService.js";
-import { listTransactions } from "./transactionService.js";
+import { sumCollectionsByAgentInPeriod } from "./transactionService.js";
 
 type ProfileRow = {
   tenant_id: string;
@@ -291,24 +291,6 @@ export async function applyRoleDefaultsToAllUsers(tenantId: string): Promise<num
   return count;
 }
 
-async function collectionsForUserInPeriod(
-  tenantId: string,
-  userId: string,
-  startIso: string,
-  endIso: string
-): Promise<number> {
-  const transactions = await listTransactions(tenantId);
-  return transactions
-    .filter(
-      (tx) =>
-        tx.fieldAgentId === userId &&
-        ((tx.type === "daily_susu" && !tx.reversedAt) || tx.type === "deposit") &&
-        tx.createdAt >= startIso &&
-        tx.createdAt <= endIso
-    )
-    .reduce((sum, tx) => sum + tx.amount, 0);
-}
-
 export async function listStaffPayrollSetup(
   tenantId: string,
   period = currentPayrollPeriod()
@@ -317,6 +299,11 @@ export async function listStaffPayrollSetup(
   const users = await listTenantUsers(tenantId);
   const profiles = await loadProfileRows(tenantId);
   const roleDefaults = await loadRolePayrollDefaults(tenantId);
+  const collectionsByAgent = await sumCollectionsByAgentInPeriod(
+    tenantId,
+    period.startIso,
+    period.endIso
+  );
 
   const result: StaffPayrollSetupRow[] = [];
 
@@ -338,9 +325,7 @@ export async function listStaffPayrollSetup(
     const commissionsApply = roleReceivesCommission(role);
     const defaultPercent = defaultCommissionPercent(role, policy);
     const effectivePercent = effectiveCommissionPercent(role, policy, profile);
-    const collections = commissionsApply
-      ? await collectionsForUserInPeriod(tenantId, user.userId, period.startIso, period.endIso)
-      : 0;
+    const collections = commissionsApply ? (collectionsByAgent.get(user.userId) ?? 0) : 0;
 
     const preview = computeStaffPayrollPreview({
       baseSalary: effective.baseSalary,

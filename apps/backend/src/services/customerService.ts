@@ -2159,30 +2159,48 @@ export async function listCustomers(
     return enrichCustomersWithAccountBalances(tenantId, named);
   }
 
-  const runCustomerListQuery = async (selectCols: string) => {
-    let q = supabase
-      .from("customers")
-      .select(selectCols)
-      .eq("tenant_id", tenantId);
+  const loadCustomerPages = async (selectCols: string) => {
+    const PAGE_SIZE = 1000;
+    const rows: Record<string, unknown>[] = [];
+    let offset = 0;
+    for (;;) {
+      let q = supabase
+        .from("customers")
+        .select(selectCols)
+        .eq("tenant_id", tenantId);
 
-    if (options?.agentId) {
-      q = q.or(
-        `created_by_field_agent_id.eq.${options.agentId},assigned_field_agent_id.eq.${options.agentId}`
-      );
+      if (options?.agentId) {
+        q = q.or(
+          `created_by_field_agent_id.eq.${options.agentId},assigned_field_agent_id.eq.${options.agentId}`
+        );
+      }
+
+      if (branchId) {
+        q = q.eq("home_branch_id", branchId);
+      }
+
+      if (options?.status) {
+        q = q.eq("status", options.status);
+      }
+
+      const { data, error } = await q
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(offset, offset + PAGE_SIZE - 1);
+      if (error) {
+        return { data: null, error };
+      }
+      const batch = (data ?? []) as unknown as Record<string, unknown>[];
+      rows.push(...batch);
+      if (batch.length < PAGE_SIZE) {
+        break;
+      }
+      offset += PAGE_SIZE;
     }
-
-    if (branchId) {
-      q = q.eq("home_branch_id", branchId);
-    }
-
-    if (options?.status) {
-      q = q.eq("status", options.status);
-    }
-
-    return q.order("created_at", { ascending: false });
+    return { data: rows, error: null };
   };
 
-  let { data, error } = await runCustomerListQuery(includePhotos ? "*" : LIGHT_CUSTOMER_COLUMNS);
+  let { data, error } = await loadCustomerPages(includePhotos ? "*" : LIGHT_CUSTOMER_COLUMNS);
 
   if (
     error &&
@@ -2203,7 +2221,7 @@ export async function listCustomers(
           col !== "sms_alerts_enabled"
       )
       .join(",");
-    const retry = await runCustomerListQuery(fallbackCols);
+    const retry = await loadCustomerPages(fallbackCols);
     data = retry.data;
     error = retry.error;
   }

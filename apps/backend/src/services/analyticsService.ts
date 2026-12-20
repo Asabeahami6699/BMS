@@ -1,6 +1,10 @@
 import { isActiveDailySusu, type Transaction } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
-import { isSystemLedgerEntry, listTransactions, retainedOpeningFeeOf } from "./transactionService.js";
+import {
+  isSystemLedgerEntry,
+  listOverviewLedgerTransactions,
+  retainedOpeningFeeOf
+} from "./transactionService.js";
 
 function isReversedCollection(tx: Transaction): boolean {
   return tx.type === "susu_reversal" || (tx.type === "daily_susu" && Boolean(tx.reversedAt));
@@ -74,7 +78,9 @@ function countOf(value: unknown): number {
 }
 
 function missingOverviewFunction(message: string): boolean {
-  return /susu_overview_aggregates|could not find the function|schema cache/i.test(message);
+  return /susu_overview_aggregates|could not find the function|schema cache|retained_opening_fee|system_entry_kind/i.test(
+    message
+  );
 }
 
 async function loadOverviewAggregates(
@@ -180,7 +186,7 @@ export async function getBranchPerformanceSummary(
     return aggregates.summary;
   }
 
-  const transactions = scopedTransactions(await listTransactions(tenantId), context);
+  const transactions = scopedTransactions(await listOverviewLedgerTransactions(tenantId), context);
 
   const summary = {
     totalTransactions: 0,
@@ -227,7 +233,7 @@ export async function getAgentPerformance(
     return aggregates.agents;
   }
 
-  const transactions = scopedTransactions(await listTransactions(tenantId), context);
+  const transactions = scopedTransactions(await listOverviewLedgerTransactions(tenantId), context);
   const map = new Map<string, AgentPerformanceRow>();
 
   for (const transaction of transactions) {
@@ -283,7 +289,7 @@ export async function getBranchBreakdown(
     return aggregates.branches;
   }
 
-  const transactions = scopedTransactions(await listTransactions(tenantId), context);
+  const transactions = scopedTransactions(await listOverviewLedgerTransactions(tenantId), context);
   const map = new Map<
     string,
     {
@@ -394,7 +400,7 @@ export async function getDailyTransactionTrend(
     return Array.from(buckets.values()).sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  const transactions = scopedTransactions(await listTransactions(tenantId), context);
+  const transactions = scopedTransactions(await listOverviewLedgerTransactions(tenantId), context);
 
   for (const tx of transactions) {
     const key = tx.createdAt.slice(0, 10);

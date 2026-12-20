@@ -2,6 +2,7 @@ import { auditorDashboardSchema, type AuditorDashboard, type Permission, formatA
 import { getBackOfficeBootstrap } from "./backOfficeService.js";
 import { listBranches } from "./branchService.js";
 import { listTransactions } from "./transactionService.js";
+import { collectSupabasePages } from "../lib/supabasePages.js";
 import { getTreasuryBootstrap } from "./treasuryService.js";
 import type { TransactionRequestContext } from "./transactionService.js";
 import type { UserContext } from "../types/express.js";
@@ -33,7 +34,7 @@ export async function getAuditorDashboard(
       businessDate
     }).catch(() => null),
     listBranches(context.tenantId).catch(() => []),
-    listTransactions(context.tenantId),
+    loadAuditorTransactions(context.tenantId),
     loadRecentAuditLogs(context.tenantId, 300)
   ]);
 
@@ -124,6 +125,44 @@ export async function getAuditorDashboard(
     highValueThreshold: HIGH_VALUE_DEFAULT,
     reviewQueue
   });
+}
+
+type AuditorTx = {
+  id: string;
+  type: string;
+  amount: number;
+  transactionBranchId: string;
+};
+
+async function loadAuditorTransactions(tenantId: string): Promise<AuditorTx[]> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    const rows = await listTransactions(tenantId);
+    return rows.map((tx) => ({
+      id: tx.id,
+      type: tx.type,
+      amount: tx.amount,
+      transactionBranchId: tx.transactionBranchId
+    }));
+  }
+
+  const rows = await collectSupabasePages<Record<string, unknown>>(async (from, to) => {
+    const { data, error } = await supabase
+      .from("customer_transactions")
+      .select("id, type, amount, transaction_branch_id, created_at")
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to);
+    return { data: (data ?? []) as Record<string, unknown>[], error };
+  });
+
+  return rows.map((row) => ({
+    id: String(row.id),
+    type: String(row.type ?? ""),
+    amount: Number(row.amount ?? 0),
+    transactionBranchId: String(row.transaction_branch_id ?? "")
+  }));
 }
 
 async function loadRecentAuditLogs(

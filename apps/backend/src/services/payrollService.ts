@@ -23,7 +23,7 @@ import {
   profileDeductions
 } from "./userPayrollProfileService.js";
 
-import { listTransactions } from "./transactionService.js";
+import { listPeriodCollectionRows } from "./transactionService.js";
 import { getRolePayrollDefault } from "./rolePayrollDefaultService.js";
 import { listUsersByTenant } from "./authStore.js";
 
@@ -360,13 +360,11 @@ export async function getStaffCommissionStatement(
   const formula = effectiveCommissionFormula(role as Role, policy, profile);
   const isOverride = profile?.commissionPercentOverride != null;
 
-  const transactions = await listTransactions(tenantId);
-  const periodTxs = transactions.filter(
-    (tx) =>
-      tx.fieldAgentId === userId &&
-      ((tx.type === "daily_susu" && !tx.reversedAt) || tx.type === "deposit") &&
-      tx.createdAt >= period.startIso &&
-      tx.createdAt <= period.endIso
+  const periodTxs = await listPeriodCollectionRows(
+    tenantId,
+    period.startIso,
+    period.endIso,
+    userId
   );
 
   const byDate = new Map<string, { count: number; total: number }>();
