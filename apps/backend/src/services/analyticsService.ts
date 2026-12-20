@@ -1,4 +1,5 @@
 import { isActiveDailySusu, type Transaction } from "@bms/shared";
+import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { isSystemLedgerEntry, listTransactions, retainedOpeningFeeOf } from "./transactionService.js";
 
 function isReversedCollection(tx: Transaction): boolean {
@@ -41,6 +42,130 @@ function scopedTransactions(transactions: Transaction[], context: RoleContext): 
   return scoped;
 }
 
+type OverviewAggregates = {
+  summary: {
+    totalTransactions: number;
+    totalDeposits: number;
+    totalWithdrawals: number;
+    totalDailySusu: number;
+  };
+  agents: AgentPerformanceRow[];
+  branches: Array<{
+    branchId: string;
+    totalAmount: number;
+    transactionCount: number;
+    depositAmount: number;
+    withdrawalAmount: number;
+    dailySusuAmount: number;
+  }>;
+  trend: DailyTrendPoint[];
+};
+
+const overviewAggregateInflight = new Map<string, Promise<OverviewAggregates | null>>();
+
+function money(value: unknown): number {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : 0;
+}
+
+function countOf(value: unknown): number {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? Math.round(parsed) : 0;
+}
+
+function missingOverviewFunction(message: string): boolean {
+  return /susu_overview_aggregates|could not find the function|schema cache/i.test(message);
+}
+
+async function loadOverviewAggregates(
+  tenantId: string,
+  context: RoleContext
+): Promise<OverviewAggregates | null> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return null;
+  }
+
+  const scopeBranch = context.scopeType === "head_office" ? "" : context.branchId ?? "";
+  const filterBranch = context.filterBranchId ?? "";
+  const fromDate = context.fromDate?.slice(0, 10) ?? "";
+  const toDate = context.toDate?.slice(0, 10) ?? "";
+  const key = `${tenantId}::${scopeBranch}::${filterBranch}::${fromDate}::${toDate}`;
+  const pending = overviewAggregateInflight.get(key);
+  if (pending) {
+    return pending;
+  }
+
+  const load = (async () => {
+    const { data, error } = await supabase.rpc("susu_overview_aggregates", {
+      p_tenant_id: tenantId,
+      p_scope_branch: scopeBranch || null,
+      p_filter_branch: filterBranch || null,
+      p_from: fromDate || null,
+      p_to: toDate || null
+    });
+    if (error) {
+      if (missingOverviewFunction(error.message)) {
+        return null;
+      }
+      throw new Error(`Failed to load overview totals: ${error.message}`);
+    }
+    const payload = (data ?? {}) as Record<string, unknown>;
+    const summary = (payload.summary ?? {}) as Record<string, unknown>;
+    const agents = Array.isArray(payload.agents) ? payload.agents : [];
+    const branches = Array.isArray(payload.branches) ? payload.branches : [];
+    const trend = Array.isArray(payload.trend) ? payload.trend : [];
+    return {
+      summary: {
+        totalTransactions: countOf(summary.totalTransactions),
+        totalDeposits: money(summary.totalDeposits),
+        totalWithdrawals: money(summary.totalWithdrawals),
+        totalDailySusu: money(summary.totalDailySusu)
+      },
+      agents: agents.map((row) => {
+        const item = row as Record<string, unknown>;
+        return {
+          fieldAgentId: String(item.fieldAgentId ?? ""),
+          totalCollections: money(item.totalCollections),
+          dailySusuCount: countOf(item.dailySusuCount),
+          depositCount: countOf(item.depositCount),
+          withdrawalCount: countOf(item.withdrawalCount),
+          dailySusuAmount: money(item.dailySusuAmount),
+          depositAmount: money(item.depositAmount),
+          withdrawalAmount: money(item.withdrawalAmount)
+        };
+      }),
+      branches: branches.map((row) => {
+        const item = row as Record<string, unknown>;
+        return {
+          branchId: String(item.branchId ?? ""),
+          totalAmount: money(item.totalAmount),
+          transactionCount: countOf(item.transactionCount),
+          depositAmount: money(item.depositAmount),
+          withdrawalAmount: money(item.withdrawalAmount),
+          dailySusuAmount: money(item.dailySusuAmount)
+        };
+      }),
+      trend: trend.map((row) => {
+        const item = row as Record<string, unknown>;
+        return {
+          date: String(item.date ?? "").slice(0, 10),
+          deposits: money(item.deposits),
+          withdrawals: money(item.withdrawals),
+          dailySusu: money(item.dailySusu),
+          transactionCount: countOf(item.transactionCount),
+          net: money(item.net)
+        };
+      })
+    };
+  })().finally(() => {
+    overviewAggregateInflight.delete(key);
+  });
+
+  overviewAggregateInflight.set(key, load);
+  return load;
+}
+
 export async function getBranchPerformanceSummary(
   tenantId: string,
   context: RoleContext
@@ -50,6 +175,11 @@ export async function getBranchPerformanceSummary(
   totalWithdrawals: number;
   totalDailySusu: number;
 }> {
+  const aggregates = await loadOverviewAggregates(tenantId, context);
+  if (aggregates) {
+    return aggregates.summary;
+  }
+
   const transactions = scopedTransactions(await listTransactions(tenantId), context);
 
   const summary = {
@@ -92,6 +222,11 @@ export async function getAgentPerformance(
   tenantId: string,
   context: RoleContext
 ): Promise<AgentPerformanceRow[]> {
+  const aggregates = await loadOverviewAggregates(tenantId, context);
+  if (aggregates) {
+    return aggregates.agents;
+  }
+
   const transactions = scopedTransactions(await listTransactions(tenantId), context);
   const map = new Map<string, AgentPerformanceRow>();
 
@@ -143,6 +278,11 @@ export async function getBranchBreakdown(
     dailySusuAmount: number;
   }>
 > {
+  const aggregates = await loadOverviewAggregates(tenantId, context);
+  if (aggregates) {
+    return aggregates.branches;
+  }
+
   const transactions = scopedTransactions(await listTransactions(tenantId), context);
   const map = new Map<
     string,
@@ -198,7 +338,6 @@ export async function getDailyTransactionTrend(
   context: RoleContext,
   days = 14
 ): Promise<DailyTrendPoint[]> {
-  const transactions = scopedTransactions(await listTransactions(tenantId), context);
   const end = new Date();
   if (context.toDate && /^\d{4}-\d{2}-\d{2}$/.test(context.toDate)) {
     end.setTime(new Date(`${context.toDate}T23:59:59.999`).getTime());
@@ -232,6 +371,30 @@ export async function getDailyTransactionTrend(
       net: 0
     });
   }
+
+  const rangeStart = start.toISOString().slice(0, 10);
+  const rangeEnd = end.toISOString().slice(0, 10);
+  const aggregates = await loadOverviewAggregates(tenantId, {
+    ...context,
+    fromDate: rangeStart,
+    toDate: rangeEnd
+  });
+  if (aggregates) {
+    for (const point of aggregates.trend) {
+      const bucket = buckets.get(point.date);
+      if (!bucket) {
+        continue;
+      }
+      bucket.deposits = point.deposits;
+      bucket.withdrawals = point.withdrawals;
+      bucket.dailySusu = point.dailySusu;
+      bucket.transactionCount = point.transactionCount;
+      bucket.net = point.net;
+    }
+    return Array.from(buckets.values()).sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  const transactions = scopedTransactions(await listTransactions(tenantId), context);
 
   for (const tx of transactions) {
     const key = tx.createdAt.slice(0, 10);
