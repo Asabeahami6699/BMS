@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requirePermission } from "../middleware/requirePermission.js";
 import {
+  getAccountCreationSummary,
   getAgentPerformance,
   getBranchBreakdown,
   getBranchPerformanceSummary
@@ -253,28 +254,45 @@ reportsRouter.get("/export.csv", requirePermission("reports.read"), async (req, 
   }
 
   const branchIdFilter = resolveRequestBranchFilter(req);
+  const fromDate = typeof req.query.fromDate === "string" ? req.query.fromDate : undefined;
+  const toDate = typeof req.query.toDate === "string" ? req.query.toDate : undefined;
+  const period = typeof req.query.period === "string" ? req.query.period : undefined;
+  const scope = {
+    role: context.role,
+    scopeType: context.scopeType,
+    branchId: context.branchId,
+    filterBranchId: branchIdFilter,
+    fromDate,
+    toDate
+  };
   try {
-    const [summary, agents, branches, branchDirectory] = await Promise.all([
-      getBranchPerformanceSummary(context.tenantId, {
-        role: context.role,
-        scopeType: context.scopeType,
-        branchId: context.branchId,
-        filterBranchId: branchIdFilter
-      }),
-      getAgentPerformance(context.tenantId, {
-        role: context.role,
-        scopeType: context.scopeType,
-        branchId: context.branchId,
-        filterBranchId: branchIdFilter
-      }),
-      getBranchBreakdown(context.tenantId, {
-        role: context.role,
-        scopeType: context.scopeType,
-        branchId: context.branchId,
-        filterBranchId: branchIdFilter
-      }),
-      listBranches(context.tenantId).catch(() => [])
+    const [summary, agents, branches, branchDirectory, accountCreations] = await Promise.all([
+      getBranchPerformanceSummary(context.tenantId, scope),
+      getAgentPerformance(context.tenantId, scope),
+      getBranchBreakdown(context.tenantId, scope),
+      listBranches(context.tenantId).catch(() => []),
+      getAccountCreationSummary(context.tenantId, scope)
     ]);
+    const createdByBranch = new Map(
+      accountCreations.byBranch.map((row) => [row.branchId, row.accountsCreated])
+    );
+    const branchRows = branches.map((branch) => ({
+      ...branch,
+      accountsCreated: createdByBranch.get(branch.branchId) ?? 0
+    }));
+    for (const row of accountCreations.byBranch) {
+      if (!branchRows.some((branch) => branch.branchId === row.branchId)) {
+        branchRows.push({
+          branchId: row.branchId,
+          totalAmount: 0,
+          transactionCount: 0,
+          depositAmount: 0,
+          withdrawalAmount: 0,
+          dailySusuAmount: 0,
+          accountsCreated: row.accountsCreated
+        });
+      }
+    }
     const branchNameById = new Map(
       branchDirectory.map((branch) => [branch.id, `${branch.name} (${branch.code})`])
     );
@@ -289,14 +307,20 @@ reportsRouter.get("/export.csv", requirePermission("reports.read"), async (req, 
         "transactions",
         "deposits",
         "withdrawals",
-        "daily_susu"
+        "daily_susu",
+        "accounts_created"
       ],
       [
-        ["summary", "totalTransactions", summary.totalTransactions, "", "", "", "", "", ""],
-        ["summary", "totalDeposits", summary.totalDeposits, "", "", "", "", "", ""],
-        ["summary", "totalWithdrawals", summary.totalWithdrawals, "", "", "", "", "", ""],
-        ["summary", "totalDailySusu", summary.totalDailySusu, "", "", "", "", "", ""],
-        ...branches.map((b) => [
+        ["period", "label", period ?? "", "", "", "", "", "", "", ""],
+        ["period", "fromDate", fromDate ?? "", "", "", "", "", "", "", ""],
+        ["period", "toDate", toDate ?? "", "", "", "", "", "", "", ""],
+        ["period", "branchId", branchIdFilter ?? "", "", "", "", "", "", "", ""],
+        ["summary", "totalTransactions", summary.totalTransactions, "", "", "", "", "", "", ""],
+        ["summary", "totalDeposits", summary.totalDeposits, "", "", "", "", "", "", ""],
+        ["summary", "totalWithdrawals", summary.totalWithdrawals, "", "", "", "", "", "", ""],
+        ["summary", "totalDailySusu", summary.totalDailySusu, "", "", "", "", "", "", ""],
+        ["summary", "accountsCreated", accountCreations.total, "", "", "", "", "", "", accountCreations.total],
+        ...branchRows.map((b) => [
           "branch",
           "totalAmount",
           b.totalAmount,
@@ -305,7 +329,8 @@ reportsRouter.get("/export.csv", requirePermission("reports.read"), async (req, 
           b.transactionCount,
           b.depositAmount,
           b.withdrawalAmount,
-          b.dailySusuAmount
+          b.dailySusuAmount,
+          b.accountsCreated
         ]),
         ...agents.map((a) => [
           "agent",
@@ -316,13 +341,15 @@ reportsRouter.get("/export.csv", requirePermission("reports.read"), async (req, 
           a.dailySusuCount + a.depositCount + a.withdrawalCount,
           "",
           "",
+          "",
           ""
         ])
       ]
     );
 
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
-    res.setHeader("Content-Disposition", "attachment; filename=reports.csv");
+    const stamp = [period, fromDate, toDate].filter(Boolean).join("-") || "reports";
+    res.setHeader("Content-Disposition", `attachment; filename=branch-activity-${stamp}.csv`);
     res.status(200).send(csv);
   } catch (error) {
     res.status(500).json({ error: error instanceof Error ? error.message : "Failed to export reports CSV" });

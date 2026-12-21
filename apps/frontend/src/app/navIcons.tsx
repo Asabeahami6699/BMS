@@ -71,6 +71,7 @@ const iconByPath: Record<string, string> = {
   reports: "▤",
   profile: "👤",
   "susu/customers": "◎",
+  "susu/customer-forms": "▣",
   "susu/account-statements": "▤",
   "susu/pending-approvals": "◷",
   "susu/callover-batches": "✓",

@@ -10,6 +10,7 @@ import {
 } from "@bms/shared";
 import type { AppRole, AuthMe, BranchReport, SusuReversalHistoryItem } from "./api";
 import { exportReportsCsv, getLoansBootstrap, listSusuReversals } from "./api";
+import { printBranchActivityReport } from "./printBranchActivityReport";
 import { useReportsAnalyticsLiveSync } from "./hooks/useReportsAnalyticsLiveSync";
 import { useInvestmentsLiveSync } from "./hooks/useInvestmentsLiveSync";
 import { selectAgentDisplayName, selectBranchDisplayName } from "./stores/performanceStore";
@@ -318,7 +319,8 @@ export function ReportsAnalyticsPage({ role, me }: Props) {
       deposits: b.depositAmount ?? 0,
       withdrawals: b.withdrawalAmount ?? 0,
       susu: b.dailySusuAmount ?? 0,
-      tx: b.transactionCount
+      tx: b.transactionCount,
+      accountsCreated: b.accountsCreated ?? 0
     }));
   }, [data?.branchReports, branches]);
 
@@ -344,7 +346,8 @@ export function ReportsAnalyticsPage({ role, me }: Props) {
       .slice(0, 8);
   }, [reversals, reversalQuery]);
 
-  const canExport = role === "admin" || role === "accountant" || role === "auditor";
+  const canExport =
+    role === "admin" || role === "accountant" || role === "auditor" || role === "coordinator";
   const canFilterBranch =
     role === "admin" || role === "accountant" || role === "auditor" || role === "coordinator";
 
@@ -380,19 +383,64 @@ export function ReportsAnalyticsPage({ role, me }: Props) {
 
   async function handleExportCsv() {
     try {
-      const csv = await exportReportsCsv(branchFilter || undefined);
+      const csv = await exportReportsCsv(branchFilter || undefined, {
+        fromDate,
+        toDate,
+        period
+      });
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.setAttribute("download", "reports.csv");
+      link.setAttribute("download", `branch-activity-${period}-${fromDate}-to-${toDate}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      showToast("Reports CSV downloaded", "success");
+      showToast("Branch activity CSV downloaded", "success");
     } catch (err) {
       showToast(toUserFacingError(err, "Failed to export reports"), "error");
+    }
+  }
+
+  function handlePrintReport() {
+    try {
+      const selectedBranch = branches.find((branch) => branch.id === branchFilter);
+      void printBranchActivityReport({
+        tenantName: me?.tenantName,
+        periodLabel: period === "daily" ? "Daily" : period === "weekly" ? "Weekly" : period === "monthly" ? "Monthly" : "Yearly",
+        fromDate,
+        toDate,
+        branchLabel: selectedBranch ? `${selectedBranch.name} (${selectedBranch.code})` : "All branches",
+        summary: [
+          { label: "Transactions", value: String(summary?.totalTransactions ?? 0) },
+          { label: "Accounts created", value: String(summary?.accountsCreated ?? 0) },
+          { label: "Deposits", value: formatMoney(summary?.totalDeposits ?? 0) },
+          { label: "Daily Susu", value: formatMoney(summary?.totalDailySusu ?? 0) },
+          { label: "Withdrawals", value: formatMoney(summary?.totalWithdrawals ?? 0) },
+          { label: "Net collections", value: formatMoney(netCollections) }
+        ],
+        branches: branchChart.map((row) => ({
+          name: row.name,
+          transactions: row.tx,
+          accountsCreated: row.accountsCreated,
+          deposits: formatMoney(row.deposits),
+          susu: formatMoney(row.susu),
+          withdrawals: formatMoney(row.withdrawals),
+          total: formatMoney(row.total)
+        })),
+        agents: (data?.agents ?? []).map((agent) => ({
+          name: selectAgentDisplayName(agent.fieldAgentId, agentNames),
+          collections: formatMoney(agent.totalCollections),
+          susu: agent.dailySusuCount,
+          deposits: agent.depositCount,
+          withdrawals: agent.withdrawalCount
+        }))
+      }).catch((err: unknown) => {
+        showToast(toUserFacingError(err, "Could not print this report"), "error");
+      });
+    } catch (err) {
+      showToast(toUserFacingError(err, "Could not print this report"), "error");
     }
   }
 
@@ -448,9 +496,14 @@ export function ReportsAnalyticsPage({ role, me }: Props) {
             {loading ? "Refreshing…" : "Refresh"}
           </button>
           {canExport ? (
-            <button type="button" className="button secondary" onClick={() => void handleExportCsv()}>
-              Export CSV
-            </button>
+            <>
+              <button type="button" className="button secondary" onClick={() => void handleExportCsv()}>
+                Download CSV
+              </button>
+              <button type="button" className="button secondary" onClick={handlePrintReport}>
+                Print
+              </button>
+            </>
           ) : null}
         </div>
       </header>
@@ -562,6 +615,13 @@ export function ReportsAnalyticsPage({ role, me }: Props) {
                 {loading && !data ? "…" : summary?.totalTransactions ?? 0}
               </p>
               <p className="analytics-kpi__meta">In selected dates</p>
+            </article>
+            <article className="analytics-kpi">
+              <p className="analytics-kpi__label">Accounts created</p>
+              <p className="analytics-kpi__value">
+                {loading && !data ? "…" : summary?.accountsCreated ?? 0}
+              </p>
+              <p className="analytics-kpi__meta">New accounts in selected dates</p>
             </article>
             <article className="analytics-kpi">
               <p className="analytics-kpi__label">Pending registrations</p>
@@ -726,7 +786,7 @@ export function ReportsAnalyticsPage({ role, me }: Props) {
             <div className="analytics-panel__head">
               <div>
                 <h2>Branch performance</h2>
-                <p className="muted">Deposits, Susu, and withdrawals by branch</p>
+                <p className="muted">Deposits, Susu, withdrawals, and accounts created by branch</p>
               </div>
             </div>
             {branchChart.length === 0 ? (
@@ -738,6 +798,7 @@ export function ReportsAnalyticsPage({ role, me }: Props) {
                     <tr>
                       <th>Branch</th>
                       <th>Transactions</th>
+                      <th>Accounts created</th>
                       <th>Deposits</th>
                       <th>Susu</th>
                       <th>Withdrawals</th>
@@ -754,6 +815,7 @@ export function ReportsAnalyticsPage({ role, me }: Props) {
                             <strong>{row.name}</strong>
                           </td>
                           <td>{row.tx}</td>
+                          <td>{row.accountsCreated}</td>
                           <td>{formatMoney(row.deposits)}</td>
                           <td>{formatMoney(row.susu)}</td>
                           <td>{formatMoney(row.withdrawals)}</td>

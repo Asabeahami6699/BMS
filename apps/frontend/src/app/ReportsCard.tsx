@@ -27,7 +27,8 @@ export function ReportsCard({ role }: Props) {
   const setBranchFilter = useCoordinatorStore((s) => s.setBranchFilter);
   const loading = useCoordinatorStore((s) => s.loading);
   const error = useCoordinatorStore((s) => s.error);
-  const canExport = role === "admin" || role === "accountant" || role === "auditor";
+  const canExport =
+    role === "admin" || role === "accountant" || role === "auditor" || role === "coordinator";
   const canFilterBranch = role === "admin" || role === "accountant" || role === "auditor";
 
   async function handleExportCsv() {

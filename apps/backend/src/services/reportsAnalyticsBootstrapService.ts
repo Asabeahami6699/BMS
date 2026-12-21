@@ -1,4 +1,5 @@
 import {
+  getAccountCreationSummary,
   getAgentPerformance,
   getBranchBreakdown,
   getBranchPerformanceSummary,
@@ -11,9 +12,11 @@ import { listCustomers } from "./customerService.js";
 import { getPerformanceBootstrap } from "./performanceBootstrapService.js";
 
 export type ReportsAnalyticsBootstrap = {
-  summary: Awaited<ReturnType<typeof getBranchPerformanceSummary>>;
+  summary: Awaited<ReturnType<typeof getBranchPerformanceSummary>> & { accountsCreated: number };
   agents: Awaited<ReturnType<typeof getAgentPerformance>>;
-  branchReports: Awaited<ReturnType<typeof getBranchBreakdown>>;
+  branchReports: Array<
+    Awaited<ReturnType<typeof getBranchBreakdown>>[number] & { accountsCreated: number }
+  >;
   branches: Awaited<ReturnType<typeof listBranches>>;
   agentNames: Record<string, string>;
   dailyTrend: Awaited<ReturnType<typeof getDailyTransactionTrend>>;
@@ -64,7 +67,8 @@ export async function getReportsAnalyticsBootstrap(
     dailyTrend,
     accountMix,
     customers,
-    pendingRequests
+    pendingRequests,
+    accountCreations
   ] = await Promise.all([
     getBranchPerformanceSummary(tenantId, scope),
     getAgentPerformance(tenantId, scope),
@@ -72,8 +76,9 @@ export async function getReportsAnalyticsBootstrap(
     listBranches(tenantId).catch(() => []),
     getDailyTransactionTrend(tenantId, scope, 14),
     getCustomerAccountMix(tenantId, scope),
-    listCustomers(tenantId),
-    listPendingBalanceDisclosures(tenantId)
+    listCustomers(tenantId, { light: true }),
+    listPendingBalanceDisclosures(tenantId),
+    getAccountCreationSummary(tenantId, scope)
   ]);
 
   const pendingRegistrations = customers.filter((c) => c.status === "pending_activation").length;
@@ -89,11 +94,34 @@ export async function getReportsAnalyticsBootstrap(
     (sum, r) => sum + (r.withdrawalAmount ?? 0),
     0
   );
+  const createdByBranch = new Map(
+    accountCreations.byBranch.map((row) => [row.branchId, row.accountsCreated])
+  );
+  const mergedBranchReports = branchReports.map((row) => ({
+    ...row,
+    accountsCreated: createdByBranch.get(row.branchId) ?? 0
+  }));
+  for (const row of accountCreations.byBranch) {
+    if (!mergedBranchReports.some((branch) => branch.branchId === row.branchId)) {
+      mergedBranchReports.push({
+        branchId: row.branchId,
+        totalAmount: 0,
+        transactionCount: 0,
+        depositAmount: 0,
+        withdrawalAmount: 0,
+        dailySusuAmount: 0,
+        accountsCreated: row.accountsCreated
+      });
+    }
+  }
 
   return {
-    summary,
+    summary: {
+      ...summary,
+      accountsCreated: accountCreations.total
+    },
     agents,
-    branchReports,
+    branchReports: mergedBranchReports,
     branches: branchRows.filter((b) => b.status !== "inactive"),
     agentNames: perf.agentNames,
     dailyTrend,

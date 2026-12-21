@@ -1,5 +1,6 @@
 import { isActiveDailySusu, type Transaction } from "@bms/shared";
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
+import { listCustomerCreations } from "./customerService.js";
 import {
   isSystemLedgerEntry,
   listOverviewLedgerTransactions,
@@ -479,4 +480,53 @@ export async function getCustomerAccountMix(
   }
 
   return mix;
+}
+
+export type AccountCreationSummary = {
+  total: number;
+  byBranch: Array<{ branchId: string; accountsCreated: number }>;
+};
+
+function inDateRange(iso: string, fromDate?: string, toDate?: string): boolean {
+  const day = iso.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    return false;
+  }
+  if (fromDate && day < fromDate.slice(0, 10)) {
+    return false;
+  }
+  if (toDate && day > toDate.slice(0, 10)) {
+    return false;
+  }
+  return true;
+}
+
+export async function getAccountCreationSummary(
+  tenantId: string,
+  context: RoleContext
+): Promise<AccountCreationSummary> {
+  const rows = await listCustomerCreations(tenantId);
+  const counts = new Map<string, number>();
+  let total = 0;
+
+  for (const row of rows) {
+    if (!inDateRange(row.createdAt, context.fromDate, context.toDate)) {
+      continue;
+    }
+    if (context.scopeType !== "head_office" && row.homeBranchId !== context.branchId) {
+      continue;
+    }
+    if (context.filterBranchId && row.homeBranchId !== context.filterBranchId) {
+      continue;
+    }
+    total += 1;
+    counts.set(row.homeBranchId, (counts.get(row.homeBranchId) ?? 0) + 1);
+  }
+
+  return {
+    total,
+    byBranch: Array.from(counts.entries())
+      .map(([branchId, accountsCreated]) => ({ branchId, accountsCreated }))
+      .sort((a, b) => b.accountsCreated - a.accountsCreated)
+  };
 }

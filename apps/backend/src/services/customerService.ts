@@ -2108,6 +2108,48 @@ const LIGHT_CUSTOMER_COLUMNS = [
   "created_at"
 ].join(",");
 
+export async function listCustomerCreations(
+  tenantId: string
+): Promise<Array<{ id: string; homeBranchId: string; createdAt: string }>> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return getTenantCustomers(tenantId).map((customer) => ({
+      id: customer.id,
+      homeBranchId: customer.homeBranchId,
+      createdAt: memoryCustomerCreatedAt.get(customer.id) ?? ""
+    }));
+  }
+
+  const rows: Array<{ id: string; homeBranchId: string; createdAt: string }> = [];
+  let offset = 0;
+  const pageSize = 1000;
+  for (;;) {
+    const { data, error } = await supabase
+      .from("customers")
+      .select("id, home_branch_id, created_at")
+      .eq("tenant_id", tenantId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      throw new Error(error.message);
+    }
+    const batch = data ?? [];
+    for (const row of batch) {
+      rows.push({
+        id: String(row.id),
+        homeBranchId: String(row.home_branch_id ?? ""),
+        createdAt: row.created_at ? String(row.created_at) : ""
+      });
+    }
+    if (batch.length < pageSize) {
+      break;
+    }
+    offset += pageSize;
+  }
+  return rows;
+}
+
 export async function listCustomers(
   tenantId: string,
   options?: {

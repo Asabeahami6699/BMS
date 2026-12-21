@@ -48,7 +48,7 @@ function snapshotKey(data: ReportsAnalyticsBootstrapResponse | null): string {
     return "";
   }
   const trend = data.dailyTrend.map((d) => `${d.date}:${d.net}`).join(",");
-  return `${data.summary.totalTransactions}|${trend}|${data.pending.registrations}|${data.withdrawals.pending}`;
+  return `${data.summary.totalTransactions}|${data.summary.accountsCreated ?? 0}|${trend}|${data.pending.registrations}|${data.withdrawals.pending}`;
 }
 
 function dateRangeArgs(state: Pick<ReportsAnalyticsState, "fromDate" | "toDate">) {

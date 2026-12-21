@@ -158,6 +158,16 @@ function buildSusuChildren(susuNav?: SusuNavVisibilityRow[]): NavChildDef[] {
       anyPermissions: ["transactions.read"]
     });
   }
+  const CUSTOMER_FORMS_PATH = "susu/customer-forms";
+  if (!byPath.has(CUSTOMER_FORMS_PATH)) {
+    byPath.set(CUSTOMER_FORMS_PATH, {
+      navPath: CUSTOMER_FORMS_PATH,
+      label: "Customer forms",
+      description: "Scan or photograph filled customer forms, then download or print them.",
+      roles: ["admin", "coordinator"],
+      anyPermissions: ["customers.read"]
+    });
+  }
   const FIELD_AUDIT_PATH = "susu/field-audit";
   if (!byPath.has(FIELD_AUDIT_PATH)) {
     byPath.set(FIELD_AUDIT_PATH, {
@@ -194,6 +204,10 @@ function buildSusuChildren(susuNav?: SusuNavVisibilityRow[]): NavChildDef[] {
     ...(byPath.has(SUSU_INCOME_PATH) &&
     !SUSU_NAV_VISIBILITY.some((r) => r.navPath === SUSU_INCOME_PATH)
       ? [SUSU_INCOME_PATH]
+      : []),
+    ...(byPath.has(CUSTOMER_FORMS_PATH) &&
+    !SUSU_NAV_VISIBILITY.some((r) => r.navPath === CUSTOMER_FORMS_PATH)
+      ? [CUSTOMER_FORMS_PATH]
       : [])
   ];
   const rows = [...new Set(order)]

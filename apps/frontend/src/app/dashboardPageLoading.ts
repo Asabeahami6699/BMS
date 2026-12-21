@@ -14,6 +14,7 @@ import { useCoordinatorStore } from "./stores/coordinatorStore";
 import { useCoordinatorsStore } from "./stores/coordinatorsStore";
 import { useCustomerLedgerStore } from "./stores/customerLedgerStore";
 import { useCustomersStore } from "./stores/customersStore";
+import { useCustomerFormScansStore } from "./stores/customerFormScansStore";
 import { useGroupSavingsStore } from "./stores/groupSavingsStore";
 import { useHrDeskStore } from "./stores/hrDeskStore";
 import { useInvestmentStore } from "./stores/investmentStore";
@@ -236,6 +237,10 @@ export function computeDashboardPageLoading(pathname: string): boolean {
 
   if (path === "susu/customers" || path === "susu/onboarding") {
     return useCustomersStore.getState().loading;
+  }
+
+  if (path === "susu/customer-forms") {
+    return any(useCustomersStore.getState().loading, useCustomerFormScansStore.getState().loading);
   }
 
   if (path === "teller-counter") {
@@ -538,6 +543,7 @@ const WATCHED_STORES: StoreLike[] = [
   useCoordinatorsStore,
   useRoutesStore,
   useCustomersStore,
+  useCustomerFormScansStore,
   useCustomerLedgerStore,
   useCommissionStore,
   useSusuCycleCommissionStore,

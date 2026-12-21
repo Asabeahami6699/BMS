@@ -37,6 +37,8 @@ import {
   useCustomerLedgerStore
 } from "../app/stores/customerLedgerStore";
 import { useCustomersStore } from "../app/stores/customersStore";
+import { CustomerFormScansPanel } from "../app/CustomerFormScansPanel";
+import { useCustomerFormScansLiveSync } from "../app/hooks/useCustomerFormScansLiveSync";
 import { useRoutesStore } from "../app/stores/routesStore";
 import { useSusuCycleCommissionStore } from "../app/stores/susuCycleCommissionStore";
 import { downloadCustomerLedgerCsv } from "../lib/customerLedgerCsv";
@@ -401,6 +403,9 @@ export function CustomerDetailsView({
     user?.role === "customer_service";
   const canMebaEmergency = officeCanEditDailySusu;
   const canManageCustomerSms = user?.role === "admin" || user?.role === "super_admin";
+  const canManageFormScans =
+    user?.role === "admin" || user?.role === "super_admin" || user?.role === "coordinator";
+  useCustomerFormScansLiveSync(canManageFormScans);
   const smsAlertsOn = customer.smsAlertsEnabled !== false;
 
   useEffect(() => {
@@ -1478,6 +1483,11 @@ export function CustomerDetailsView({
                 </div>
               ) : null}
             </Section>
+            {canManageFormScans ? (
+              <Section icon="▣" title="Filled form">
+                <CustomerFormScansPanel customer={customer} compact />
+              </Section>
+            ) : null}
           </div>
         </main>
 

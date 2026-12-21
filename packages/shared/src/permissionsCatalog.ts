@@ -738,6 +738,13 @@ export const SUSU_NAV_VISIBILITY: SusuNavVisibilityRow[] = [
     roles: ["admin", "field_agent", "coordinator"]
   },
   {
+    navPath: "susu/customer-forms",
+    label: "Customer forms",
+    description: "Scan or photograph filled customer forms, then download or print them.",
+    anyPermissions: ["customers.read"],
+    roles: ["admin", "coordinator"]
+  },
+  {
     navPath: "susu/account-statements",
     label: "Account statements",
     description: "Search customers to view account ledger, Susu passbook, print statement, or export CSV.",

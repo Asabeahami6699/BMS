@@ -695,6 +695,7 @@ export type SummaryReport = {
   totalDeposits: number;
   totalWithdrawals: number;
   totalDailySusu: number;
+  accountsCreated?: number;
 };
 
 export type AgentReport = {
@@ -715,6 +716,7 @@ export type BranchReport = {
   depositAmount: number;
   withdrawalAmount: number;
   dailySusuAmount: number;
+  accountsCreated?: number;
 };
 export type Branch = {
   id: string;
@@ -3978,15 +3980,97 @@ export async function voidBranchCapitalEntry(
   );
 }
 
-export async function exportReportsCsv(branchId?: string): Promise<string> {
-  const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
-  const response = await fetch(`${API_BASE_URL}/api/v1/reports/export.csv${query}`, {
+export async function exportReportsCsv(
+  branchId?: string,
+  dateRange?: { fromDate?: string; toDate?: string; period?: string }
+): Promise<string> {
+  const params = new URLSearchParams();
+  if (branchId?.trim()) {
+    params.set("branchId", branchId.trim());
+  }
+  if (dateRange?.fromDate?.trim()) {
+    params.set("fromDate", dateRange.fromDate.trim());
+  }
+  if (dateRange?.toDate?.trim()) {
+    params.set("toDate", dateRange.toDate.trim());
+  }
+  if (dateRange?.period?.trim()) {
+    params.set("period", dateRange.period.trim());
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  const response = await fetch(withBranchScope(`${API_BASE_URL}/api/v1/reports/export.csv${query}`), {
     headers: authHeaders()
   });
   if (!response.ok) {
     throw new Error("Failed to export reports CSV.");
   }
   return response.text();
+}
+
+export type CustomerFormScan = {
+  id: string;
+  customerId: string;
+  branchId?: string;
+  pageNumber: number;
+  mimeType: string;
+  byteSize: number;
+  width?: number;
+  height?: number;
+  capturedByUserId?: string;
+  createdAt: string;
+};
+
+export async function listCustomerFormScans(customerId?: string): Promise<CustomerFormScan[]> {
+  const params = new URLSearchParams();
+  if (customerId?.trim()) {
+    params.set("customerId", customerId.trim());
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  const payload = await fetchJson<{ scans: CustomerFormScan[] }>(
+    `${API_BASE_URL}/api/v1/customer-form-scans${query}`,
+    { headers: authHeaders() }
+  );
+  return payload.scans;
+}
+
+export async function saveCustomerFormScan(input: {
+  customerId: string;
+  imageDataUrl: string;
+}): Promise<CustomerFormScan> {
+  const payload = await fetchJson<{ scan: CustomerFormScan }>(
+    `${API_BASE_URL}/api/v1/customer-form-scans`,
+    {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify(input)
+    }
+  );
+  return payload.scan;
+}
+
+export async function deleteCustomerFormScan(scanId: string): Promise<void> {
+  await fetchJson<{ ok: boolean }>(
+    `${API_BASE_URL}/api/v1/customer-form-scans/${encodeURIComponent(scanId)}`,
+    {
+      method: "DELETE",
+      headers: authHeaders()
+    }
+  );
+}
+
+export async function fetchCustomerFormScanImage(scanId: string): Promise<Blob> {
+  const headers = authHeaders();
+  delete headers["Content-Type"];
+  const response = await fetch(
+    withBranchScope(
+      `${API_BASE_URL}/api/v1/customer-form-scans/${encodeURIComponent(scanId)}/image`
+    ),
+    { headers }
+  );
+  if (!response.ok) {
+    throw new Error("Failed to load form scan.");
+  }
+  return response.blob();
 }
 
 export async function listPlatformTenants(): Promise<TenantRecord[]> {

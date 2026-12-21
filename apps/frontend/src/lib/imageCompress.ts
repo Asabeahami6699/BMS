@@ -46,6 +46,31 @@ export function isDataUrlWithinLimit(dataUrl: string): boolean {
   return dataUrl.length <= Math.ceil(MAX_PHOTO_BYTES * 1.37);
 }
 
+const FORM_SCAN_MAX_BYTES = 220 * 1024;
+const FORM_SCAN_MAX_EDGE = 1600;
+
+/** Compress a filled-form photo so storage stays small while print remains readable. */
+export async function compressFormScanDataUrl(dataUrl: string): Promise<string> {
+  const img = await loadImage(dataUrl);
+  const scale = Math.min(1, FORM_SCAN_MAX_EDGE / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Could not process image");
+  }
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  let quality = 0.74;
+  let result = canvasToJpegDataUrl(canvas, quality);
+  const maxChars = Math.ceil(FORM_SCAN_MAX_BYTES * 1.37);
+  while (result.length > maxChars && quality > 0.42) {
+    quality -= 0.08;
+    result = canvasToJpegDataUrl(canvas, quality);
+  }
+  return result;
+}
+
 /**
  * Normalizes uploaded company logos into a clean square 512x512 PNG (preserving transparency)
  * so PWA install manifests, home-screen icons, favicons, and printed PDFs stay sharp.

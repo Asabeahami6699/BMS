@@ -19,6 +19,7 @@ import { accountNumberPolicyRouter } from "./routes/accountNumberPolicy.routes.j
 import { commissionPolicyRouter } from "./routes/commissionPolicy.routes.js";
 import { susuCycleCommissionRouter } from "./routes/susuCycleCommission.routes.js";
 import { customersRouter } from "./routes/customers.routes.js";
+import { customerFormScansRouter } from "./routes/customerFormScans.routes.js";
 import { healthRouter } from "./routes/health.routes.js";
 import { ledgerRouter } from "./routes/ledger.routes.js";
 import { payrollRouter } from "./routes/payroll.routes.js";
@@ -163,6 +164,7 @@ export function createApp() {
   app.use("/api/v1/tenant/account-number-policy", accountNumberPolicyRouter);
   app.use("/api/v1/admin/roles", adminMutationRateLimit, rolesRouter);
   app.use("/api/v1/customers", customersRouter);
+  app.use("/api/v1/customer-form-scans", customerFormScansRouter);
   app.use("/api/v1/transactions", moneyMutationRateLimit, transactionsRouter);
   app.use("/api/v1/ledger", ledgerRouter);
   app.use("/api/v1/reports", reportsRouter);

@@ -23,6 +23,7 @@ import { AccountStatementsPage } from "./AccountStatementsPage";
 import { CommissionPolicyCard } from "./CommissionPolicyCard";
 import { SusuCycleCommissionPage } from "./SusuCycleCommissionPage";
 import { CustomerOpsCard } from "./CustomerOpsCard";
+import { CustomerFormScansPage } from "./CustomerFormScansPage";
 import { DashboardShell } from "./DashboardShell";
 import { TopbarBranchMenu } from "./components/TopbarBranchMenu";
 import { SettingsApprovalWorkflowsPage } from "./settings/SettingsApprovalWorkflowsPage";
@@ -440,6 +441,7 @@ export function TenantApp() {
           }
         />
         <Route path="/susu/customers" element={<TenantSusuRoute route="susu/customers" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><CustomerOpsCard role={role} /></TenantSusuRoute>} />
+        <Route path="/susu/customer-forms" element={<TenantSusuRoute route="susu/customer-forms" modules={modules} role={role} permissions={permissions} susuNavVisibility={user?.susuNavVisibility}><CustomerFormScansPage role={role} /></TenantSusuRoute>} />
         <Route
           path="/susu/account-statements"
           element={
