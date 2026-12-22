@@ -12,6 +12,8 @@ import {
 import { sendTenantTestSms, type MessageLogItem, type TenantSmsSettings } from "../api";
 import { useToast } from "../../components/Toast";
 import { useSettingsWorkspaceStore } from "../stores/settingsWorkspaceStore";
+import { useSmsUsageStore } from "../stores/smsUsageStore";
+import { TenantSmsUsageSection } from "../SmsUsageSection";
 
 type Props = {
   subscribedAddons: TenantAddon[] | undefined;
@@ -168,6 +170,23 @@ export function SettingsNotificationsPage({ subscribedAddons, subscribedModules 
       retryAllUnsentMessages: s.retryAllUnsentMessages
     }))
   );
+  const {
+    usageData,
+    usageLoading,
+    usageError,
+    hydrateUsage,
+    startUsageLiveSync,
+    stopUsageLiveSync
+  } = useSmsUsageStore(
+    useShallow((s) => ({
+      usageData: s.data,
+      usageLoading: s.loading,
+      usageError: s.error,
+      hydrateUsage: s.hydrate,
+      startUsageLiveSync: s.startLiveSync,
+      stopUsageLiveSync: s.stopLiveSync
+    }))
+  );
 
   useEffect(() => {
     setNotificationsChannels({ hasSms, hasEmail });
@@ -175,8 +194,25 @@ export function SettingsNotificationsPage({ subscribedAddons, subscribedModules 
       hydrateSection("notifications");
       startLiveSync("notifications");
     }
-    return () => stopLiveSync();
-  }, [hasEmail, hasSms, hydrateSection, setNotificationsChannels, startLiveSync, stopLiveSync]);
+    if (hasSms) {
+      hydrateUsage();
+      startUsageLiveSync();
+    }
+    return () => {
+      stopLiveSync();
+      stopUsageLiveSync();
+    };
+  }, [
+    hasEmail,
+    hasSms,
+    hydrateSection,
+    hydrateUsage,
+    setNotificationsChannels,
+    startLiveSync,
+    startUsageLiveSync,
+    stopLiveSync,
+    stopUsageLiveSync
+  ]);
 
   useEffect(() => {
     if (error) {
@@ -581,6 +617,17 @@ export function SettingsNotificationsPage({ subscribedAddons, subscribedModules 
         </article>
         )}
       </div>
+
+      {hasSms ? (
+        <TenantSmsUsageSection
+          usage={usageData?.usage ?? null}
+          bundle={usageData?.bundle ?? null}
+          plans={usageData?.plans ?? []}
+          loading={usageLoading}
+          error={usageError}
+          storageReady={usageData?.storageReady !== false}
+        />
+      ) : null}
 
       {hasSms || hasEmail ? (
         <section className="card message-log message-log--modern">

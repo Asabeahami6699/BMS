@@ -36,6 +36,7 @@ export * from "./investments.js";
 export * from "./transactionPin.js";
 export * from "./ghanaCard.js";
 export * from "./sms.js";
+export * from "./arkeselSmsPricing.js";
 export * from "./email.js";
 export * from "./customerNotifications.js";
 export * from "./companyProfile.js";

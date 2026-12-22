@@ -35608,6 +35608,282 @@ button.cif-ledger__row:hover {
   }
 }
 
+.sms-usage-page {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.sms-usage-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 1.35rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary) 16%, transparent) 0%,
+      color-mix(in srgb, var(--accent-teal) 10%, transparent) 58%,
+      transparent 100%
+    ),
+    var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+[data-theme="light"] .sms-usage-hero {
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary) 9%, transparent) 0%,
+      color-mix(in srgb, var(--accent-teal) 8%, transparent) 58%,
+      transparent 100%
+    ),
+    var(--bg-surface);
+}
+
+.sms-usage-hero__eyebrow,
+.sms-usage-panel__eyebrow,
+.sms-credit__eyebrow {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary-hover);
+}
+
+[data-theme="light"] .sms-usage-hero__eyebrow,
+[data-theme="light"] .sms-usage-panel__eyebrow,
+[data-theme="light"] .sms-credit__eyebrow {
+  color: var(--primary);
+}
+
+.sms-usage-hero h2,
+.sms-usage-panel h3 {
+  margin: 0 0 0.3rem;
+}
+
+.sms-usage-hero .muted,
+.sms-usage-panel__head .muted {
+  margin: 0;
+  max-width: 42rem;
+  line-height: 1.5;
+}
+
+.sms-usage-panel {
+  display: grid;
+  gap: 1rem;
+}
+
+.sms-usage-panel__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.sms-usage-kpi .kpi-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.sms-usage-kpi__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0.45rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.sms-usage__error {
+  margin: 0;
+  color: var(--danger, #b42318);
+}
+
+.sms-credit {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem 1.05rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--primary) 6%, var(--bg-surface));
+}
+
+.sms-credit--low {
+  background: color-mix(in srgb, var(--warning) 10%, var(--bg-surface));
+}
+
+.sms-credit--empty strong,
+.sms-credit__top strong {
+  display: block;
+  margin-bottom: 0.2rem;
+}
+
+.sms-credit__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.sms-credit__top .muted,
+.sms-credit--empty .muted,
+.sms-credit__foot {
+  margin: 0;
+}
+
+.sms-credit__left {
+  text-align: right;
+}
+
+.sms-credit__left span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sms-credit__left strong {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sms-credit__track,
+.sms-company-row__bar {
+  height: 0.55rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 80%, transparent);
+  overflow: hidden;
+}
+
+.sms-credit__track span,
+.sms-company-row__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.sms-credit--low .sms-credit__track span {
+  background: var(--warning);
+}
+
+.sms-credit__foot {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.sms-usage__bundle-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(160px, 0.7fr) auto;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.sms-usage__rate-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sms-rate-board {
+  display: grid;
+  gap: 1.1rem;
+  margin-top: 0.85rem;
+}
+
+.sms-rate-group h4 {
+  margin: 0 0 0.55rem;
+}
+
+.sms-rate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.65rem;
+}
+
+.sms-rate-tile {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.75rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-surface);
+}
+
+.sms-rate-tile.is-selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--bg-surface));
+}
+
+.sms-rate-tile__price {
+  margin: 0;
+  font-weight: 700;
+}
+
+.sms-rate-tile span {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.sms-company-list {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.sms-company-row {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  background: var(--bg-surface);
+}
+
+.sms-company-row__who {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.sms-company-row__nums {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.sms-company-row__nums span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.sms-company-row__nums strong {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  .sms-usage__bundle-form,
+  .sms-company-row__nums,
+  .sms-credit__top,
+  .sms-usage-panel__head {
+    grid-template-columns: 1fr;
+    display: grid;
+  }
+
+  .sms-credit__left {
+    text-align: left;
+  }
+}
+
 
 
 

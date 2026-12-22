@@ -23,6 +23,8 @@ import { useLoansStore } from "./stores/loansStore";
 import { useLoanCustomersStore } from "./stores/loanCustomersStore";
 import { useAuditLogsStore } from "./stores/auditLogsStore";
 import { usePlatformAdminStore } from "./stores/platformAdminStore";
+import { usePlatformSmsUsageStore } from "./stores/platformSmsUsageStore";
+import { useSmsUsageStore } from "./stores/smsUsageStore";
 import { usePlatformBackupsStore } from "./stores/platformBackupsStore";
 import { usePlatformMigrationStore } from "./stores/platformMigrationStore";
 import { useRoleManagementStore } from "./stores/roleManagementStore";
@@ -184,7 +186,8 @@ function settingsWorkspaceLoading(path: string): boolean {
     return (
       s.section.notifications.loading ||
       s.messageLogLoading ||
-      s.savingNotifications
+      s.savingNotifications ||
+      useSmsUsageStore.getState().loading
     );
   }
   if (path === "settings/subscription") {
@@ -459,6 +462,11 @@ export function computeDashboardPageLoading(pathname: string): boolean {
     return usePlatformAdminStore.getState().loading;
   }
 
+  if (path === "addons/sms") {
+    const smsUsage = usePlatformSmsUsageStore.getState();
+    return smsUsage.loading || smsUsage.saving;
+  }
+
   if (path.startsWith("settings/loan-qualification")) {
     return useLoanQualificationStore.getState().loading;
   }
@@ -579,6 +587,8 @@ const WATCHED_STORES: StoreLike[] = [
   useRoleManagementStore,
   useAuditLogsStore,
   usePlatformAdminStore,
+  usePlatformSmsUsageStore,
+  useSmsUsageStore,
   usePlatformBackupsStore,
   usePlatformMigrationStore,
   useSettingsWorkspaceStore,

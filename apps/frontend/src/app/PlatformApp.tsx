@@ -5,6 +5,7 @@ import { DashboardShell } from "./DashboardShell";
 import { PlatformLiveChatPage } from "./PlatformLiveChatPage";
 import { CompaniesPage } from "./platform/CompaniesPage";
 import { PlatformAddonPage } from "./platform/PlatformAddonPage";
+import { PlatformSmsUsagePage } from "./platform/PlatformSmsUsagePage";
 import { PlatformBackupsPage } from "./platform/PlatformBackupsPage";
 import { PlatformMigrationPage } from "./platform/PlatformMigrationPage";
 import { PlatformProductPage } from "./platform/PlatformProductPage";
@@ -28,6 +29,9 @@ function ProductRoute() {
 
 function AddonRoute() {
   const { slug } = useParams();
+  if (slug === "sms") {
+    return <PlatformSmsUsagePage />;
+  }
   return <PlatformAddonPage slug={slug ?? ""} />;
 }
 

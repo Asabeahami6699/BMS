@@ -9,6 +9,7 @@ import {
   getTenantSmsSettings,
   upsertTenantSmsSettings
 } from "../services/tenantSmsSettingsService.js";
+import { getTenantSmsUsage } from "../services/smsUsageService.js";
 
 export const smsSettingsRouter = Router();
 
@@ -31,6 +32,21 @@ smsSettingsRouter.get("/status", requirePermission("workspace.notifications"), a
   }
   const platform = await getSmsPlatformStatus();
   res.json(platform);
+});
+
+smsSettingsRouter.get("/usage", requirePermission("workspace.notifications"), async (req, res) => {
+  const tenantId = req.userContext?.tenantId;
+  if (!tenantId || tenantId === "platform") {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  try {
+    res.json(await getTenantSmsUsage(tenantId));
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Failed to load SMS usage"
+    });
+  }
 });
 
 smsSettingsRouter.get("/", requirePermission("workspace.notifications"), async (req, res) => {

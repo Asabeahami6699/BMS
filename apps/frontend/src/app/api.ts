@@ -1626,6 +1626,82 @@ export async function getSmsPlatformStatus(): Promise<{ configured: boolean }> {
   });
 }
 
+export type ArkeselSmsPlanDto = {
+  id: string;
+  label: string;
+  amountGhs: number;
+  messages: number;
+  expires: boolean;
+};
+
+export type SmsUsageWindowDto = {
+  messages: number;
+  units: number;
+  costGhs: number | null;
+};
+
+export type SmsBundleSnapshotDto = {
+  plan: ArkeselSmsPlanDto;
+  purchasedAt: string;
+  expiresAt: string | null;
+  messagesPurchased: number;
+  amountGhs: number;
+  unitPriceGhs: number;
+  usedUnits: number;
+  remainingUnits: number;
+};
+
+export type TenantSmsUsageDto = {
+  tenantId: string;
+  tenantName: string;
+  subdomain: string | null;
+  thisMonth: SmsUsageWindowDto;
+  sinceBundle: SmsUsageWindowDto;
+  allTime: SmsUsageWindowDto;
+};
+
+export type TenantSmsUsageResponse = {
+  usage: TenantSmsUsageDto;
+  bundle: SmsBundleSnapshotDto | null;
+  plans: ArkeselSmsPlanDto[];
+  storageReady: boolean;
+};
+
+export type PlatformSmsUsageResponse = {
+  bundle: SmsBundleSnapshotDto | null;
+  totals: {
+    thisMonth: SmsUsageWindowDto;
+    sinceBundle: SmsUsageWindowDto;
+    allTime: SmsUsageWindowDto;
+  };
+  tenants: TenantSmsUsageDto[];
+  plans: ArkeselSmsPlanDto[];
+  storageReady: boolean;
+};
+
+export async function getTenantSmsUsage(): Promise<TenantSmsUsageResponse> {
+  return fetchJson<TenantSmsUsageResponse>(`${API_BASE_URL}/api/v1/tenant/sms-settings/usage`, {
+    headers: authHeaders()
+  });
+}
+
+export async function getPlatformSmsUsage(): Promise<PlatformSmsUsageResponse> {
+  return fetchJson<PlatformSmsUsageResponse>(`${API_BASE_URL}/api/v1/platform/sms-usage`, {
+    headers: authHeaders()
+  });
+}
+
+export async function savePlatformSmsBundle(payload: {
+  planId: string;
+  purchasedAt?: string;
+}): Promise<PlatformSmsUsageResponse> {
+  return fetchJson<PlatformSmsUsageResponse>(`${API_BASE_URL}/api/v1/platform/sms-usage/bundle`, {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(payload)
+  });
+}
+
 export async function getTenantSmsSettings(): Promise<TenantSmsSettings> {
   return fetchJson<TenantSmsSettings>(`${API_BASE_URL}/api/v1/tenant/sms-settings`, {
     headers: authHeaders()

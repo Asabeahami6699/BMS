@@ -64,6 +64,36 @@ function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {
 
 platformRouter.use(requireSuperAdmin);
 
+platformRouter.get("/sms-usage", requirePermission("platform.tenants.read"), async (_req, res) => {
+  try {
+    const { getPlatformSmsUsage } = await import("../services/smsUsageService.js");
+    res.json(await getPlatformSmsUsage());
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Failed to load SMS usage"
+    });
+  }
+});
+
+platformRouter.put("/sms-usage/bundle", requirePermission("platform.tenants.update"), async (req, res) => {
+  const planId = typeof req.body?.planId === "string" ? req.body.planId : "";
+  const purchasedAt = typeof req.body?.purchasedAt === "string" ? req.body.purchasedAt : undefined;
+  try {
+    const { savePlatformSmsBundle } = await import("../services/smsUsageService.js");
+    res.json(
+      await savePlatformSmsBundle({
+        planId,
+        purchasedAt,
+        updatedBy: req.userContext?.userId
+      })
+    );
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Failed to save SMS bundle"
+    });
+  }
+});
+
 platformRouter.get("/tenants", requirePermission("platform.tenants.read"), async (_req, res) => {
   try {
     res.json(await listPlatformTenants());
