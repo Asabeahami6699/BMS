@@ -196,5 +196,13 @@ export function createApp() {
   app.use("/api/v1/system-lock", systemLockRouter);
   app.use("/api/v1/home-susu", moneyMutationRateLimit, homeSusuRouter);
 
+  app.use((req, res) => {
+    if (req.path.startsWith("/api/")) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+    res.status(404).send("Not found");
+  });
+
   return app;
 }
