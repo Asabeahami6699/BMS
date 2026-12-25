@@ -1679,27 +1679,47 @@ export type PlatformSmsUsageResponse = {
   storageReady: boolean;
 };
 
+function smsUsageRequestError(error: unknown): Error {
+  const status = error && typeof error === "object" && "status" in error ? Number(error.status) : 0;
+  if (status === 404) {
+    return new Error("SMS usage is not available on the live API yet. Deploy the latest API, then refresh.");
+  }
+  return error instanceof Error ? error : new Error("Could not load SMS usage");
+}
+
 export async function getTenantSmsUsage(): Promise<TenantSmsUsageResponse> {
-  return fetchJson<TenantSmsUsageResponse>(`${API_BASE_URL}/api/v1/tenant/sms-settings/usage`, {
-    headers: authHeaders()
-  });
+  try {
+    return await fetchJson<TenantSmsUsageResponse>(`${API_BASE_URL}/api/v1/tenant/sms-settings/usage`, {
+      headers: authHeaders()
+    });
+  } catch (error) {
+    throw smsUsageRequestError(error);
+  }
 }
 
 export async function getPlatformSmsUsage(): Promise<PlatformSmsUsageResponse> {
-  return fetchJson<PlatformSmsUsageResponse>(`${API_BASE_URL}/api/v1/platform/sms-usage`, {
-    headers: authHeaders()
-  });
+  try {
+    return await fetchJson<PlatformSmsUsageResponse>(`${API_BASE_URL}/api/v1/platform/sms-usage`, {
+      headers: authHeaders()
+    });
+  } catch (error) {
+    throw smsUsageRequestError(error);
+  }
 }
 
 export async function savePlatformSmsBundle(payload: {
   planId: string;
   purchasedAt?: string;
 }): Promise<PlatformSmsUsageResponse> {
-  return fetchJson<PlatformSmsUsageResponse>(`${API_BASE_URL}/api/v1/platform/sms-usage/bundle`, {
-    method: "PUT",
-    headers: authHeaders(),
-    body: JSON.stringify(payload)
-  });
+  try {
+    return await fetchJson<PlatformSmsUsageResponse>(`${API_BASE_URL}/api/v1/platform/sms-usage/bundle`, {
+      method: "PUT",
+      headers: authHeaders(),
+      body: JSON.stringify(payload)
+    });
+  } catch (error) {
+    throw smsUsageRequestError(error);
+  }
 }
 
 export async function getTenantSmsSettings(): Promise<TenantSmsSettings> {

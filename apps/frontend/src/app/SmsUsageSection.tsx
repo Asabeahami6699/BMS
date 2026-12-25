@@ -155,7 +155,7 @@ export function TenantSmsUsageSection({
           <p className="sms-usage-panel__eyebrow">Arkesel</p>
           <h3>SMS usage</h3>
           <p className="muted">
-            Your company’s sent messages, counted in Arkesel units and priced from the shared bundle.
+            Counted from this company’s notification log, in Arkesel units, and priced from the shared bundle.
           </p>
         </div>
         {bundle ? (

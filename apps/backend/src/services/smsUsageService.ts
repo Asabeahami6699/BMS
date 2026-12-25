@@ -75,9 +75,26 @@ export type PlatformSmsUsageResponse = {
 type OutboxRow = {
   tenant_id: string;
   message_body: string | null;
+  status: string | null;
+  provider_message_id: string | null;
   created_at: string;
   sent_at: string | null;
 };
+
+/** Notification-log rows that Arkesel accepted. Later carrier failures still used credit. */
+export function smsLogRowCountsAsUsage(row: {
+  status?: string | null;
+  provider_message_id?: string | null;
+  sent_at?: string | null;
+}): boolean {
+  if (row.status === "sent") {
+    return true;
+  }
+  if (row.status !== "failed") {
+    return false;
+  }
+  return Boolean(row.provider_message_id?.trim() || row.sent_at);
+}
 
 type BundleRow = {
   plan_id: string;
@@ -142,21 +159,21 @@ async function loadBundleRow(): Promise<{ row: BundleRow | null; storageReady: b
   return { row: (data as BundleRow | null) ?? null, storageReady: true };
 }
 
-async function loadSentSms(): Promise<OutboxRow[]> {
+async function loadNotificationLogSms(): Promise<OutboxRow[]> {
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
     return [];
   }
-  return collectSupabasePages<OutboxRow>(async (from, to) => {
+  const rows = await collectSupabasePages<OutboxRow>(async (from, to) => {
     const result = await supabase
       .from("sms_outbox")
-      .select("tenant_id, message_body, created_at, sent_at")
-      .eq("status", "sent")
+      .select("tenant_id, message_body, status, provider_message_id, created_at, sent_at")
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to);
     return { data: (result.data as OutboxRow[] | null) ?? null, error: result.error };
   });
+  return rows.filter(smsLogRowCountsAsUsage);
 }
 
 function bundleSnapshot(row: BundleRow | null, usedUnits: number): SmsBundleSnapshot | null {
@@ -186,7 +203,7 @@ async function aggregateUsage(): Promise<{
   storageReady: boolean;
   plan: ArkeselSmsPlan | null;
 }> {
-  const [{ row, storageReady }, sent] = await Promise.all([loadBundleRow(), loadSentSms()]);
+  const [{ row, storageReady }, sent] = await Promise.all([loadBundleRow(), loadNotificationLogSms()]);
   const plan = row ? getArkeselSmsPlan(row.plan_id) : null;
   const monthStart = monthStartIso();
   const bundleStart = row?.purchased_at ?? null;

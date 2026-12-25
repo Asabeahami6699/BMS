@@ -69,8 +69,8 @@ export function PlatformSmsUsagePage() {
           <p className="sms-usage-hero__eyebrow">Shared Arkesel account</p>
           <h2>SMS usage</h2>
           <p className="muted">
-            Every company sends through the same Arkesel account. This page counts each company’s sent SMS and prices
-            them from the bundle that was bought.
+            Every company sends through the same Arkesel account. This page counts each company’s notification log
+            and prices those SMS from the bundle that was bought.
           </p>
         </div>
         <span className={`status-pill status-pill--${data?.bundle ? "active" : "pending"}`}>
