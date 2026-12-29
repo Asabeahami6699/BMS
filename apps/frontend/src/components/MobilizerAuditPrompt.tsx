@@ -15,6 +15,26 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function formatAuditDate(iso: string | null | undefined): string {
+  if (!iso) return "Never";
+  const parsed = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  });
+}
+
+function mobilizerInitials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
 function statusBadgeLabel(item: MobilizerAuditItem): string {
   if (item.status === "overdue") {
     if (item.lastAuditDate == null) return "Never audited";
@@ -23,7 +43,7 @@ function statusBadgeLabel(item: MobilizerAuditItem): string {
   if (item.status === "due_soon") {
     return `Due in ${item.daysUntilNextAudit ?? 0}d`;
   }
-  return `Audited ${item.lastAuditDate}`;
+  return `Audited ${formatAuditDate(item.lastAuditDate)}`;
 }
 
 export function MobilizerAuditPrompt({ enabled, branchId }: Props) {
@@ -289,116 +309,137 @@ export function MobilizerAuditPrompt({ enabled, branchId }: Props) {
 
       <Modal
         open={rosterOpen}
-        title={`Mobilizer field audit tracker · ${cadenceLabel}`}
-        subtitle={`${summary.overdueCount} overdue · ${summary.dueSoonCount} due soon · ${summary.upToDateCount} up to date`}
-        panelClassName="modal-panel--wide"
+        title="Mobilizer field audit tracker"
+        subtitle={`${cadenceLabel} · ${formatAuditDate(summary.asOfDate)}`}
+        panelClassName="modal-panel--audit-roster"
+        titleId="mobilizer-audit-roster-title"
         onClose={() => setRosterOpen(false)}
         footer={
-          <button type="button" className="button secondary" onClick={() => setRosterOpen(false)}>
-            Close
-          </button>
+          <>
+            <Link
+              to="/app/susu/field-audit"
+              className="button primary"
+              onClick={() => setRosterOpen(false)}
+            >
+              Open audit workspace
+            </Link>
+            <button type="button" className="button secondary" onClick={() => setRosterOpen(false)}>
+              Close
+            </button>
+          </>
         }
       >
         <div className="mobilizer-audit-roster">
-          <h4>All active mobilizers</h4>
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Mobilizer</th>
-                  <th>Branch</th>
-                  <th>Last audit</th>
-                  <th>Next due</th>
-                  <th>Status</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summary.mobilizers.map((item) => (
-                  <tr key={item.agentUserId}>
-                    <td>
-                      <strong>{item.agentName}</strong>
-                    </td>
-                    <td>{item.branchName ?? "—"}</td>
-                    <td>{item.lastAuditDate ?? "Never"}</td>
-                    <td>{item.nextDueDate}</td>
-                    <td>
-                      <span
-                        className={`mobilizer-audit-status mobilizer-audit-status--${item.status}`}
-                      >
-                        {statusBadgeLabel(item)}
-                      </span>
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                        <Link
-                          to={`/app/susu/field-audit?agent=${encodeURIComponent(item.agentUserId)}`}
-                          className="button primary button--sm"
-                          onClick={() => setRosterOpen(false)}
-                        >
-                          Audit workspace
-                        </Link>
-                        <button
-                          type="button"
-                          className="button secondary button--sm"
-                          disabled={saving}
-                          onClick={() => {
-                            setRosterOpen(false);
-                            openLogModal(item);
-                          }}
-                        >
-                          Quick log
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mobilizer-audit-roster__stats" aria-label="Audit coverage">
+            <article className="mobilizer-audit-roster__stat mobilizer-audit-roster__stat--overdue">
+              <span>Overdue</span>
+              <strong>{summary.overdueCount}</strong>
+            </article>
+            <article className="mobilizer-audit-roster__stat mobilizer-audit-roster__stat--due">
+              <span>Due soon</span>
+              <strong>{summary.dueSoonCount}</strong>
+            </article>
+            <article className="mobilizer-audit-roster__stat mobilizer-audit-roster__stat--ok">
+              <span>Up to date</span>
+              <strong>{summary.upToDateCount}</strong>
+            </article>
           </div>
 
-          {summary.recentAudits.length > 0 ? (
-            <>
-              <h4 style={{ marginTop: "1rem" }}>Recent field audits</h4>
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Mobilizer</th>
-                      <th>Coordinator</th>
-                      <th>Verified</th>
-                      <th>Finding</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.recentAudits.slice(0, 15).map((rec) => (
-                      <tr key={rec.id}>
-                        <td>{rec.auditDate}</td>
-                        <td>{rec.agentName}</td>
-                        <td>{rec.coordinatorName}</td>
-                        <td>
-                          {rec.customersVerified} cust · {rec.passbooksChecked} books
-                        </td>
-                        <td>
-                          {rec.discrepancyFound ? (
-                            <span className="mobilizer-audit-status mobilizer-audit-status--overdue">
-                              Discrepancy
-                            </span>
-                          ) : (
-                            <span className="mobilizer-audit-status mobilizer-audit-status--up_to_date">
-                              Clear
-                            </span>
-                          )}
-                          {rec.notes ? <div className="muted">{rec.notes}</div> : null}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          ) : null}
+          <section className="mobilizer-audit-roster__section">
+            <header className="mobilizer-audit-roster__section-head">
+              <h4>All active mobilizers</h4>
+              <span>{summary.totalMobilizers}</span>
+            </header>
+            <ul className="mobilizer-audit-roster__list">
+              {summary.mobilizers.map((item) => (
+                <li
+                  key={item.agentUserId}
+                  className={`mobilizer-audit-roster__row mobilizer-audit-roster__row--${item.status}`}
+                >
+                  <div className="mobilizer-audit-roster__identity">
+                    <span className="mobilizer-audit-roster__avatar" aria-hidden="true">
+                      {mobilizerInitials(item.agentName)}
+                    </span>
+                    <div>
+                      <strong>{item.agentName}</strong>
+                      <span className="muted">{item.branchName ?? "No branch"}</span>
+                    </div>
+                  </div>
+                  <dl className="mobilizer-audit-roster__dates">
+                    <div>
+                      <dt>Last audit</dt>
+                      <dd>{formatAuditDate(item.lastAuditDate)}</dd>
+                    </div>
+                    <div>
+                      <dt>Next due</dt>
+                      <dd>{formatAuditDate(item.nextDueDate)}</dd>
+                    </div>
+                  </dl>
+                  <span className={`mobilizer-audit-status mobilizer-audit-status--${item.status}`}>
+                    {statusBadgeLabel(item)}
+                  </span>
+                  <div className="mobilizer-audit-roster__actions">
+                    <Link
+                      to={`/app/susu/field-audit?agent=${encodeURIComponent(item.agentUserId)}`}
+                      className="button primary button--sm"
+                      onClick={() => setRosterOpen(false)}
+                    >
+                      Audit workspace
+                    </Link>
+                    <button
+                      type="button"
+                      className="button secondary button--sm"
+                      disabled={saving}
+                      onClick={() => {
+                        setRosterOpen(false);
+                        openLogModal(item);
+                      }}
+                    >
+                      Quick log
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="mobilizer-audit-roster__section">
+            <header className="mobilizer-audit-roster__section-head">
+              <h4>Recent field audits</h4>
+              <span>{summary.recentAudits.length}</span>
+            </header>
+            {summary.recentAudits.length > 0 ? (
+              <ul className="mobilizer-audit-roster__history">
+                {summary.recentAudits.slice(0, 15).map((rec) => (
+                  <li key={rec.id} className="mobilizer-audit-roster__history-row">
+                    <div>
+                      <strong>{rec.agentName}</strong>
+                      <span className="muted">
+                        {formatAuditDate(rec.auditDate)} · {rec.coordinatorName}
+                      </span>
+                      <span className="muted">
+                        {rec.customersVerified} customers · {rec.passbooksChecked} passbooks
+                      </span>
+                      {rec.notes ? <span className="muted">{rec.notes}</span> : null}
+                    </div>
+                    {rec.discrepancyFound ? (
+                      <span className="mobilizer-audit-status mobilizer-audit-status--overdue">
+                        Discrepancy
+                      </span>
+                    ) : (
+                      <span className="mobilizer-audit-status mobilizer-audit-status--up_to_date">
+                        Clear
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted mobilizer-audit-roster__empty">
+                No joint field audits have been logged yet.
+              </p>
+            )}
+          </section>
         </div>
       </Modal>
     </>
