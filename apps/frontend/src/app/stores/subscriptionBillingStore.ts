@@ -76,7 +76,13 @@ export const useSubscriptionBillingStore = create<SubscriptionBillingState>((set
         const uniquePlans = [
           ...new Map(
             plans
-              .filter((plan) => plan.isActive !== false && !String(plan.id).startsWith("plan-"))
+              .filter(
+                (plan) =>
+                  plan.isActive !== false &&
+                  !String(plan.id).startsWith("plan-") &&
+                  plan.adminOnly !== true &&
+                  plan.packageTier !== "complimentary"
+              )
               .map((plan) => [plan.id, plan] as const)
           ).values()
         ];
@@ -113,7 +119,13 @@ export const useSubscriptionBillingStore = create<SubscriptionBillingState>((set
         const uniquePlans = [
           ...new Map(
             plans
-              .filter((plan) => plan.isActive !== false && !String(plan.id).startsWith("plan-"))
+              .filter(
+                (plan) =>
+                  plan.isActive !== false &&
+                  !String(plan.id).startsWith("plan-") &&
+                  plan.adminOnly !== true &&
+                  plan.packageTier !== "complimentary"
+              )
               .map((plan) => [plan.id, plan] as const)
           ).values()
         ];

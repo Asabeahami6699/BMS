@@ -4298,7 +4298,15 @@ export type SubscriptionPlanDto = {
   interval: "month" | "year";
   priceGhs: number;
   setupFeeGhs: number;
-  packageTier: "free" | "entry" | "growing" | "multi_product" | "institution" | "enterprise" | "standard";
+  packageTier:
+    | "free"
+    | "complimentary"
+    | "entry"
+    | "growing"
+    | "multi_product"
+    | "institution"
+    | "enterprise"
+    | "standard";
   modules: TenantProductModule[];
   addons: TenantAddon[];
   featureBullets: string[];
@@ -4309,6 +4317,8 @@ export type SubscriptionPlanDto = {
   isCustom: boolean;
   isActive: boolean;
   sortOrder: number;
+  periodMonths?: number;
+  adminOnly?: boolean;
 };
 
 export type PlatformBillingSettingsDto = {

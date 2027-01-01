@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { tenantAddonSchema } from "./addons.js";
-import { tenantProductModuleSchema } from "./modules.js";
+import { TENANT_ADDONS, tenantAddonSchema } from "./addons.js";
+import { TENANT_PRODUCT_MODULES, tenantProductModuleSchema } from "./modules.js";
 
 export const subscriptionIntervalSchema = z.enum(["month", "year"]);
 export type SubscriptionInterval = z.infer<typeof subscriptionIntervalSchema>;
@@ -27,6 +27,7 @@ export type SubscriptionReminderKind = z.infer<typeof subscriptionReminderKindSc
 
 export const subscriptionPackageTierSchema = z.enum([
   "free",
+  "complimentary",
   "entry",
   "growing",
   "multi_product",
@@ -38,6 +39,7 @@ export type SubscriptionPackageTier = z.infer<typeof subscriptionPackageTierSche
 
 export const SUBSCRIPTION_PACKAGE_TIER_LABELS: Record<SubscriptionPackageTier, string> = {
   free: "Free plan",
+  complimentary: "Complimentary access",
   entry: "Entry package",
   growing: "Growing business",
   multi_product: "Multi-product package",
@@ -47,6 +49,15 @@ export const SUBSCRIPTION_PACKAGE_TIER_LABELS: Record<SubscriptionPackageTier, s
 };
 
 export const FREE_SUBSCRIPTION_PLAN_ID = "pkg-free";
+export const COMPLIMENTARY_SIX_MONTH_PLAN_ID = "pkg-complimentary-6m";
+export const COMPLIMENTARY_ONE_YEAR_PLAN_ID = "pkg-complimentary-1y";
+export const COMPLIMENTARY_SUBSCRIPTION_PLAN_IDS = [
+  COMPLIMENTARY_SIX_MONTH_PLAN_ID,
+  COMPLIMENTARY_ONE_YEAR_PLAN_ID
+] as const;
+
+export const FULL_SUBSCRIPTION_MODULES = [...TENANT_PRODUCT_MODULES];
+export const FULL_SUBSCRIPTION_ADDONS = [...TENANT_ADDONS];
 
 export const subscriptionPlanSchema = z.object({
   id: z.string().min(1),
@@ -67,14 +78,46 @@ export const subscriptionPlanSchema = z.object({
   maxActiveCustomers: z.number().int().positive().nullable().optional(),
   isCustom: z.boolean().default(false),
   isActive: z.boolean(),
-  sortOrder: z.number().int()
+  sortOrder: z.number().int(),
+  periodMonths: z.number().int().positive().optional(),
+  adminOnly: z.boolean().default(false)
 });
 export type SubscriptionPlan = z.infer<typeof subscriptionPlanSchema>;
 
-export function isFreeSubscriptionPlan(
-  plan: Pick<SubscriptionPlan, "priceGhs" | "setupFeeGhs" | "packageTier" | "id"> | null | undefined
+export function isComplimentarySubscriptionPlan(
+  plan:
+    | {
+        id: string;
+        packageTier?: string | null;
+        adminOnly?: boolean | null;
+      }
+    | null
+    | undefined
 ): boolean {
   if (!plan) {
+    return false;
+  }
+  return (
+    plan.packageTier === "complimentary" ||
+    plan.adminOnly === true ||
+    plan.id === COMPLIMENTARY_SIX_MONTH_PLAN_ID ||
+    plan.id === COMPLIMENTARY_ONE_YEAR_PLAN_ID
+  );
+}
+
+export function isFreeSubscriptionPlan(
+  plan:
+    | {
+        id: string;
+        priceGhs: number;
+        setupFeeGhs?: number | null;
+        packageTier?: string | null;
+        adminOnly?: boolean | null;
+      }
+    | null
+    | undefined
+): boolean {
+  if (!plan || isComplimentarySubscriptionPlan(plan)) {
     return false;
   }
   return (
@@ -82,6 +125,42 @@ export function isFreeSubscriptionPlan(
     plan.packageTier === "free" ||
     (plan.priceGhs <= 0 && (plan.setupFeeGhs ?? 0) <= 0)
   );
+}
+
+export function subscriptionPlanPeriodMonths(
+  plan: {
+    id: string;
+    interval: SubscriptionInterval | string;
+    periodMonths?: number | null;
+  }
+): number {
+  if (plan.periodMonths && plan.periodMonths > 0) {
+    return plan.periodMonths;
+  }
+  if (plan.id === COMPLIMENTARY_SIX_MONTH_PLAN_ID) {
+    return 6;
+  }
+  if (plan.id === COMPLIMENTARY_ONE_YEAR_PLAN_ID || plan.interval === "year") {
+    return 12;
+  }
+  return 1;
+}
+
+export function formatSubscriptionPlanPeriod(
+  plan: {
+    id: string;
+    interval: SubscriptionInterval | string;
+    periodMonths?: number | null;
+  }
+): string {
+  const months = subscriptionPlanPeriodMonths(plan);
+  if (months === 1) {
+    return "1 month";
+  }
+  if (months === 12) {
+    return "1 year";
+  }
+  return `${months} months`;
 }
 
 export const platformBillingSettingsSchema = z.object({
@@ -158,17 +237,29 @@ export function subscriptionClaimAmountGhs(
   return Math.round((plan.priceGhs + setup) * 100) / 100;
 }
 
-export function addSubscriptionInterval(startIsoDate: string, interval: SubscriptionInterval): string {
+export function addSubscriptionMonths(startIsoDate: string, months: number): string {
   const start = new Date(`${startIsoDate}T12:00:00.000Z`);
   if (Number.isNaN(start.getTime())) {
     throw new Error("Invalid period start date");
   }
-  if (interval === "month") {
-    start.setUTCMonth(start.getUTCMonth() + 1);
-  } else {
-    start.setUTCFullYear(start.getUTCFullYear() + 1);
-  }
+  const wholeMonths = Math.max(1, Math.round(months));
+  start.setUTCMonth(start.getUTCMonth() + wholeMonths);
   return start.toISOString().slice(0, 10);
+}
+
+export function addSubscriptionInterval(startIsoDate: string, interval: SubscriptionInterval): string {
+  return addSubscriptionMonths(startIsoDate, interval === "year" ? 12 : 1);
+}
+
+export function addSubscriptionPlanPeriod(
+  startIsoDate: string,
+  plan: {
+    id: string;
+    interval: SubscriptionInterval | string;
+    periodMonths?: number | null;
+  }
+): string {
+  return addSubscriptionMonths(startIsoDate, subscriptionPlanPeriodMonths(plan));
 }
 
 export function daysBetweenUtcDates(fromIsoDate: string, toIsoDate: string): number {

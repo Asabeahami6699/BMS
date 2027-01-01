@@ -36180,6 +36180,232 @@ button.cif-ledger__row:hover {
   }
 }
 
+.subscription-admin-page {
+  display: grid;
+  gap: 1.15rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.subscription-admin-page .kpi-grid,
+.subscription-admin-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
+  min-width: 0;
+}
+
+.subscription-admin-page .kpi-card,
+.subscription-admin-page .field,
+.subscription-admin-page .field input,
+.subscription-admin-page .field select,
+.subscription-admin-split > *,
+.subscription-admin-grant-grid > *,
+.subscription-admin-catalog > *,
+.subscription-admin-claim > *,
+.subscription-admin-company > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.subscription-admin-page .field input,
+.subscription-admin-page .field select {
+  width: 100%;
+}
+
+.subscription-admin-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 1.35rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary) 16%, transparent) 0%,
+      color-mix(in srgb, #8b5cf6 12%, transparent) 58%,
+      transparent 100%
+    ),
+    var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+[data-theme="light"] .subscription-admin-hero {
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary) 9%, transparent) 0%,
+      color-mix(in srgb, #8b5cf6 8%, transparent) 58%,
+      transparent 100%
+    ),
+    var(--bg-surface);
+}
+
+.subscription-admin-hero__eyebrow,
+.subscription-admin-panel__eyebrow {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary-hover);
+}
+
+[data-theme="light"] .subscription-admin-hero__eyebrow,
+[data-theme="light"] .subscription-admin-panel__eyebrow {
+  color: var(--primary);
+}
+
+.subscription-admin-hero h2,
+.subscription-admin-panel h3 {
+  margin: 0 0 0.3rem;
+}
+
+.subscription-admin-hero .muted,
+.subscription-admin-panel__head .muted {
+  margin: 0;
+  max-width: 44rem;
+  line-height: 1.5;
+}
+
+.subscription-admin-kpis .kpi-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.subscription-admin-panel {
+  display: grid;
+  gap: 1rem;
+  padding: 1.15rem 1.2rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.subscription-admin-panel--grant {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, #8b5cf6 8%, transparent),
+      transparent 42%
+    ),
+    var(--bg-surface);
+}
+
+.subscription-admin-panel__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.subscription-admin-split {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.subscription-admin-grant-grid,
+.subscription-admin-catalog {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.subscription-admin-grant-card,
+.subscription-admin-plan,
+.subscription-admin-claim,
+.subscription-admin-company {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.95rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-muted, #f3f4f6) 35%, var(--bg-surface));
+}
+
+.subscription-admin-grant-card__term {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+
+.subscription-admin-grant-card .button {
+  justify-self: start;
+  margin-top: 0.35rem;
+}
+
+.subscription-admin-claim-list,
+.subscription-admin-company-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.subscription-admin-claim {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.subscription-admin-company__identity {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.subscription-admin-company__avatar {
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary);
+}
+
+.subscription-admin-company__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.subscription-admin-company__products,
+.subscription-admin-plan small,
+.subscription-admin-claim .muted {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.subscription-admin-plan--grant {
+  border-color: color-mix(in srgb, #8b5cf6 40%, var(--border));
+  background: color-mix(in srgb, #8b5cf6 8%, var(--bg-surface));
+}
+
+.subscription-admin-plan .status-pill {
+  justify-self: start;
+}
+
+@media (max-width: 900px) {
+  .subscription-admin-split,
+  .subscription-admin-grant-grid,
+  .subscription-admin-catalog,
+  .subscription-admin-claim {
+    grid-template-columns: 1fr;
+  }
+}
+
 
 
 

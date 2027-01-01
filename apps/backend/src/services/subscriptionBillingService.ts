@@ -1,9 +1,14 @@
 import {
-  addSubscriptionInterval,
+  addSubscriptionPlanPeriod,
   assignTenantSubscriptionPlanSchema,
   daysBetweenUtcDates,
   rejectSubscriptionPaymentClaimSchema,
+  COMPLIMENTARY_ONE_YEAR_PLAN_ID,
+  COMPLIMENTARY_SIX_MONTH_PLAN_ID,
   FREE_SUBSCRIPTION_PLAN_ID,
+  FULL_SUBSCRIPTION_ADDONS,
+  FULL_SUBSCRIPTION_MODULES,
+  isComplimentarySubscriptionPlan,
   isFreeSubscriptionPlan,
   subscriptionClaimAmountGhs,
   submitSubscriptionPaymentClaimSchema,
@@ -43,6 +48,8 @@ type PlanRow = {
   is_custom?: boolean | null;
   is_active: boolean | null;
   sort_order: number | null;
+  period_months?: number | null;
+  admin_only?: boolean | null;
 };
 
 type ClaimRow = {
@@ -72,6 +79,62 @@ type SettingsRow = {
 
 const memoryPlans: SubscriptionPlan[] = [
   {
+    id: COMPLIMENTARY_SIX_MONTH_PLAN_ID,
+    name: "Complimentary 6 months",
+    description:
+      "Super-admin grant: six months of full AABanker access with every product and add-on. No package or setup fee during the grant.",
+    interval: "month",
+    priceGhs: 0,
+    setupFeeGhs: 0,
+    packageTier: "complimentary",
+    modules: [...FULL_SUBSCRIPTION_MODULES],
+    addons: [...FULL_SUBSCRIPTION_ADDONS],
+    featureBullets: [
+      "Full product suite for 6 months",
+      "All add-ons enabled",
+      "No branch, staff, agent, or customer capacity cap",
+      "Only platform super admin can grant this access",
+      "SMS usage is billed separately when messages are sent"
+    ],
+    maxBranches: null,
+    maxStaff: null,
+    maxFieldAgents: null,
+    maxActiveCustomers: null,
+    isCustom: false,
+    isActive: true,
+    sortOrder: 1,
+    periodMonths: 6,
+    adminOnly: true
+  },
+  {
+    id: COMPLIMENTARY_ONE_YEAR_PLAN_ID,
+    name: "Complimentary 1 year",
+    description:
+      "Super-admin grant: one year of full AABanker access with every product and add-on. No package or setup fee during the grant.",
+    interval: "year",
+    priceGhs: 0,
+    setupFeeGhs: 0,
+    packageTier: "complimentary",
+    modules: [...FULL_SUBSCRIPTION_MODULES],
+    addons: [...FULL_SUBSCRIPTION_ADDONS],
+    featureBullets: [
+      "Full product suite for 1 year",
+      "All add-ons enabled",
+      "No branch, staff, agent, or customer capacity cap",
+      "Only platform super admin can grant this access",
+      "SMS usage is billed separately when messages are sent"
+    ],
+    maxBranches: null,
+    maxStaff: null,
+    maxFieldAgents: null,
+    maxActiveCustomers: null,
+    isCustom: false,
+    isActive: true,
+    sortOrder: 2,
+    periodMonths: 12,
+    adminOnly: true
+  },
+  {
     id: FREE_SUBSCRIPTION_PLAN_ID,
     name: "BMS Free",
     description:
@@ -96,7 +159,9 @@ const memoryPlans: SubscriptionPlan[] = [
     maxActiveCustomers: 1000,
     isCustom: false,
     isActive: true,
-    sortOrder: 5
+    sortOrder: 5,
+    periodMonths: 1,
+    adminOnly: false
   },
   {
     id: "pkg-susu-starter",
@@ -123,7 +188,9 @@ const memoryPlans: SubscriptionPlan[] = [
     maxActiveCustomers: 500,
     isCustom: false,
     isActive: true,
-    sortOrder: 10
+    sortOrder: 10,
+    periodMonths: 1,
+    adminOnly: false
   },
   {
     id: "pkg-susu-professional",
@@ -150,7 +217,9 @@ const memoryPlans: SubscriptionPlan[] = [
     maxActiveCustomers: 1500,
     isCustom: false,
     isActive: true,
-    sortOrder: 20
+    sortOrder: 20,
+    periodMonths: 1,
+    adminOnly: false
   },
   {
     id: "pkg-financial-plus",
@@ -183,7 +252,9 @@ const memoryPlans: SubscriptionPlan[] = [
     maxActiveCustomers: 2500,
     isCustom: false,
     isActive: true,
-    sortOrder: 30
+    sortOrder: 30,
+    periodMonths: 1,
+    adminOnly: false
   },
   {
     id: "pkg-financial-institution",
@@ -218,7 +289,9 @@ const memoryPlans: SubscriptionPlan[] = [
     maxActiveCustomers: 3500,
     isCustom: false,
     isActive: true,
-    sortOrder: 40
+    sortOrder: 40,
+    periodMonths: 1,
+    adminOnly: false
   },
   {
     id: "pkg-enterprise",
@@ -253,13 +326,16 @@ const memoryPlans: SubscriptionPlan[] = [
     maxActiveCustomers: null,
     isCustom: true,
     isActive: true,
-    sortOrder: 50
+    sortOrder: 50,
+    periodMonths: 1,
+    adminOnly: false
   }
 ];
 
 function parsePackageTier(value: string | null | undefined): SubscriptionPackageTier {
   if (
     value === "free" ||
+    value === "complimentary" ||
     value === "entry" ||
     value === "growing" ||
     value === "multi_product" ||
@@ -300,7 +376,20 @@ function mapPlan(row: PlanRow): SubscriptionPlan {
     maxActiveCustomers: row.max_active_customers ?? null,
     isCustom: Boolean(row.is_custom),
     isActive: row.is_active !== false,
-    sortOrder: row.sort_order ?? 100
+    sortOrder: row.sort_order ?? 100,
+    periodMonths:
+      row.period_months && row.period_months > 0
+        ? row.period_months
+        : row.id === COMPLIMENTARY_SIX_MONTH_PLAN_ID
+          ? 6
+          : row.interval === "year" || row.id === COMPLIMENTARY_ONE_YEAR_PLAN_ID
+            ? 12
+            : 1,
+    adminOnly:
+      row.admin_only === true ||
+      row.id === COMPLIMENTARY_SIX_MONTH_PLAN_ID ||
+      row.id === COMPLIMENTARY_ONE_YEAR_PLAN_ID ||
+      row.package_tier === "complimentary"
   };
 }
 
@@ -385,7 +474,8 @@ export async function listSubscriptionPlans(activeOnly = true): Promise<Subscrip
   if (cleaned.length === 0) {
     return finalizePlans(memoryPlans, activeOnly);
   }
-  return cleaned;
+  const missingMemory = memoryPlans.filter((plan) => !cleaned.some((row) => row.id === plan.id));
+  return finalizePlans([...cleaned, ...missingMemory], activeOnly);
 }
 
 export async function getSubscriptionPlan(planId: string): Promise<SubscriptionPlan | null> {
@@ -661,7 +751,14 @@ export async function getTenantSubscriptionSnapshot(tenantId: string): Promise<T
     claims: await listPaymentClaimsForTenant(tenantId),
     subscribedModules: (record?.subscribedModules ?? store?.subscribedModules ?? []) as TenantProductModule[],
     subscribedAddons: (record?.subscribedAddons ?? store?.subscribedAddons ?? []) as TenantAddon[],
-    bannerMessage: computeBanner(base)
+    bannerMessage:
+      plan &&
+      isComplimentarySubscriptionPlan(plan) &&
+      row.subscriptionStatus === "active" &&
+      row.billingStatus === "active" &&
+      row.periodEnd
+        ? `Complimentary full access is active until ${row.periodEnd}.`
+        : computeBanner(base)
   };
 }
 
@@ -697,6 +794,11 @@ async function persistTenantBilling(
     if (patch.subscriptionStatus !== undefined) payload.subscription_status = patch.subscriptionStatus;
     if (Object.keys(payload).length > 0) {
       const { error } = await supabase.from("tenants").update(payload).eq("id", tenantId);
+      if (error && /foreign key|subscription_plans/i.test(error.message)) {
+        throw new Error(
+          "This plan is not installed in the database yet. Apply migration 131_complimentary_subscription_grants.sql."
+        );
+      }
       if (error && !/plan_id|period_start|billing_status/i.test(error.message)) {
         throw new Error(`Failed to update billing: ${error.message}`);
       }
@@ -722,7 +824,7 @@ export async function assignTenantSubscriptionPlan(
     throw new Error("Plan not found");
   }
   const periodStart = parsed.data.periodStart?.slice(0, 10) || todayUtcDate();
-  const periodEnd = addSubscriptionInterval(periodStart, plan.interval);
+  const periodEnd = addSubscriptionPlanPeriod(periodStart, plan);
   await saveTenantModules(tenantId, plan.modules);
   await saveTenantAddons(tenantId, plan.addons);
   await persistTenantBilling(tenantId, {
@@ -770,6 +872,9 @@ export async function submitSubscriptionPaymentClaim(
   const plan = await getSubscriptionPlan(parsed.data.planId);
   if (!plan || !plan.isActive) {
     throw new Error("Select a valid subscription plan");
+  }
+  if (isComplimentarySubscriptionPlan(plan)) {
+    throw new Error("Complimentary access can only be granted by platform super admin.");
   }
   if (isFreeSubscriptionPlan(plan)) {
     throw new Error("Free plan does not need MoMo payment. Use Start free month instead.");
@@ -856,7 +961,7 @@ async function activateFromPlan(
   } else if (options?.extendFromCurrentEnd && row?.periodEnd && row.periodEnd < today) {
     periodStart = today;
   }
-  const periodEnd = addSubscriptionInterval(periodStart, plan.interval);
+  const periodEnd = addSubscriptionPlanPeriod(periodStart, plan);
   await saveTenantModules(tenantId, plan.modules);
   await saveTenantAddons(tenantId, plan.addons);
   await persistTenantBilling(tenantId, {

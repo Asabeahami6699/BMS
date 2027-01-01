@@ -4,6 +4,8 @@ import {
   MODULE_LABELS,
   SUBSCRIPTION_PACKAGE_TIER_LABELS,
   TENANT_BILLING_STATUS_LABELS,
+  formatSubscriptionPlanPeriod,
+  isComplimentarySubscriptionPlan,
   isFreeSubscriptionPlan,
   subscriptionClaimAmountGhs,
   type TenantAddon,
@@ -117,6 +119,7 @@ export function SettingsSubscriptionPage({
     !snapshot?.periodStart ||
     !(snapshot?.claims ?? []).some((claim) => claim.status === "approved");
   const selectedIsFree = isFreeSubscriptionPlan(selectedPlan);
+  const currentIsComplimentary = isComplimentarySubscriptionPlan(snapshot?.plan);
   const payableAmount = selectedPlan
     ? subscriptionClaimAmountGhs(selectedPlan, { includeSetupFee })
     : null;
@@ -211,7 +214,11 @@ export function SettingsSubscriptionPage({
           <p className="kpi-value kpi-value--sm">{snapshot?.plan?.name ?? "No plan"}</p>
           <p className="muted">
             {snapshot?.plan
-              ? `${formatMoney(snapshot.plan.priceGhs)} / ${snapshot.plan.interval}`
+              ? currentIsComplimentary
+                ? `Complimentary · ${formatSubscriptionPlanPeriod(snapshot.plan)}`
+                : isFreeSubscriptionPlan(snapshot.plan)
+                  ? "Free for 1 month"
+                  : `${formatMoney(snapshot.plan.priceGhs)} / ${snapshot.plan.interval}`
               : "Choose a plan to renew"}
           </p>
         </article>
@@ -320,7 +327,13 @@ export function SettingsSubscriptionPage({
 
                 <div className="subscription-plan-picker" role="listbox" aria-label="Subscription package">
                   {plans
-                    .filter((plan) => plan.isActive !== false && !plan.id.startsWith("plan-"))
+                    .filter(
+                      (plan) =>
+                        plan.isActive !== false &&
+                        !plan.id.startsWith("plan-") &&
+                        plan.adminOnly !== true &&
+                        plan.packageTier !== "complimentary"
+                    )
                     .map((plan) => {
                       const selected = plan.id === planId;
                       const tierLabel =

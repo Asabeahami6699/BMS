@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requirePermission } from "../middleware/requirePermission.js";
+import { isComplimentarySubscriptionPlan } from "@bms/shared";
 import {
   activateFreeSubscriptionPlan,
   getTenantSubscriptionSnapshot,
@@ -11,7 +12,8 @@ export const subscriptionRouter = Router();
 
 subscriptionRouter.get("/plans", requirePermission("users.read"), async (_req, res) => {
   try {
-    res.json(await listSubscriptionPlans(true));
+    const plans = await listSubscriptionPlans(true);
+    res.json(plans.filter((plan) => !isComplimentarySubscriptionPlan(plan) && !plan.adminOnly));
   } catch (error) {
     res.status(500).json({ error: error instanceof Error ? error.message : "Failed to list plans" });
   }
