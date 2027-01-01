@@ -1,4 +1,4 @@
-import { formatAccountAmount } from "@bms/shared";
+import { formatAccountAmount, formatSusuPaymentBoxHint } from "@bms/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -1307,6 +1307,13 @@ export function CalloverBatchesPage({ role }: Props) {
                     <ul className="callover-batch-card__line-list">
                       {batch.lines.map((line, idx) => {
                         const customer = customerLabel(line.customerId);
+                        const customerRecord = customerById.get(line.customerId);
+                        const lineBoxHint =
+                          customerRecord &&
+                          customerRecord.dailyContributionAmount > 0 &&
+                          (!customerRecord.accountType || customerRecord.accountType === "susu")
+                            ? formatSusuPaymentBoxHint(line.amount, customerRecord.dailyContributionAmount)
+                            : null;
                         const lineKey = `${batch.id}:${line.id}`;
                         const isRemoving = removingLineKey === lineKey;
                         const removeBusy = busyId === `remove-line:${line.id}`;
@@ -1329,6 +1336,7 @@ export function CalloverBatchesPage({ role }: Props) {
                                   ) : null}
                                 </strong>
                                 {customer.sub ? <span className="muted">{customer.sub}</span> : null}
+                                {lineBoxHint ? <span className="susu-box-hint">{lineBoxHint}</span> : null}
                               </div>
                               <div className="callover-batch-card__line-side">
                                 <div className="callover-batch-card__line-side-top">

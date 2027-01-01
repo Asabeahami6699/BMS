@@ -1,4 +1,4 @@
-import { formatAccountAmount } from "@bms/shared";
+import { formatAccountAmount, formatSusuPaymentBoxHint } from "@bms/shared";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { Customer } from "../app/api";
 import { useAuth } from "../auth/AuthContext";
@@ -128,6 +128,16 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
     Number.isFinite(parsedEnteredAmount) && parsedEnteredAmount > 0 ? parsedEnteredAmount : suggested;
   const exceedsKycRoom =
     Boolean(kycRoom) && (kycRoom!.remaining <= 0 || effectiveEnteredAmount > kycRoom!.remaining);
+  const dailyPlan = customer?.dailyContributionAmount ?? 0;
+  const showBoxHint =
+    dailyPlan > 0 && (!customer?.accountType || customer.accountType === "susu");
+  const paymentBoxHint = showBoxHint
+    ? formatSusuPaymentBoxHint(effectiveEnteredAmount, dailyPlan)
+    : null;
+  const todayTotalHint =
+    showBoxHint && topUp && priorAmount > 0
+      ? formatSusuPaymentBoxHint(priorAmount + effectiveEnteredAmount, dailyPlan)
+      : null;
 
   return (
     <Modal
@@ -273,6 +283,16 @@ export function CollectionModal({ open, customer, topUp, priorAmount = 0, onClos
           />
           {!topUp && suggested > 0 ? (
             <p className="muted agent-amount-hint">Leave empty to use default GHS {formatAccountAmount(suggested)}</p>
+          ) : null}
+          {paymentBoxHint ? (
+            <p className="susu-box-hint" role="status">
+              {paymentBoxHint} Any leftover already on the card fills first.
+            </p>
+          ) : null}
+          {todayTotalHint ? (
+            <p className="susu-box-hint" role="status">
+              Today’s total after this top-up: {todayTotalHint}
+            </p>
           ) : null}
         </label>
         <label className="field">

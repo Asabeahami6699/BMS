@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatAccountAmount } from "./money.js";
 
 export const susuCommissionBasisSchema = z.enum(["first_day", "fixed", "percentage", "none"]);
 export type SusuCommissionBasis = z.infer<typeof susuCommissionBasisSchema>;
@@ -851,4 +852,49 @@ export function buildSusuCustomerPassbook(input: {
         }
       : {})
   };
+}
+
+export type SusuPaymentBoxFill = {
+  dailyAmount: number;
+  paymentAmount: number;
+  fullBoxes: number;
+  remainder: number;
+};
+
+/** How one payment maps onto daily passbook boxes. Does not change posting. */
+export function susuPaymentBoxFill(
+  paymentAmount: number,
+  dailyAmount: number
+): SusuPaymentBoxFill | null {
+  const daily = roundMoney(Math.max(0, dailyAmount));
+  const payment = roundMoney(Math.max(0, paymentAmount));
+  if (daily <= 0 || payment <= 0) {
+    return null;
+  }
+  const fullBoxes = Math.floor((payment + 0.0001) / daily);
+  const rawRemainder = roundMoney(payment - fullBoxes * daily);
+  return {
+    dailyAmount: daily,
+    paymentAmount: payment,
+    fullBoxes,
+    remainder: rawRemainder < 0.005 ? 0 : rawRemainder
+  };
+}
+
+/** Agent/coordinator copy for a payment that may be more or less than the daily plan. */
+export function formatSusuPaymentBoxHint(paymentAmount: number, dailyAmount: number): string | null {
+  const fill = susuPaymentBoxFill(paymentAmount, dailyAmount);
+  if (!fill) {
+    return null;
+  }
+  const daily = formatAccountAmount(fill.dailyAmount);
+  const paid = formatAccountAmount(fill.paymentAmount);
+  const boxWord = fill.fullBoxes === 1 ? "box" : "boxes";
+  if (fill.fullBoxes === 0) {
+    return `GHS ${paid} on a GHS ${daily}/day plan fills GHS ${formatAccountAmount(fill.remainder)}/${daily} of the next box.`;
+  }
+  if (fill.remainder <= 0) {
+    return `GHS ${paid} on a GHS ${daily}/day plan checks ${fill.fullBoxes} ${boxWord}.`;
+  }
+  return `GHS ${paid} on a GHS ${daily}/day plan checks ${fill.fullBoxes} ${boxWord} and leaves GHS ${formatAccountAmount(fill.remainder)}/${daily} on the next box.`;
 }

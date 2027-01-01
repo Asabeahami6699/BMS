@@ -1,4 +1,4 @@
-import { formatAccountAmount } from "@bms/shared";
+import { formatAccountAmount, formatSusuPaymentBoxHint } from "@bms/shared";
 import { useEffect, useMemo, useState } from "react";
 
 import type { Customer } from "../../app/api";
@@ -642,6 +642,13 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
               canRecordCollections() || pendingLocalIds.includes(customerId);
             const isConfirmingUncollect = confirmUncollectId === customerId;
             const isUncollecting = uncollectingId === customerId;
+            const collectedBoxHint =
+              customer &&
+              item.amount > 0 &&
+              customer.dailyContributionAmount > 0 &&
+              (!customer.accountType || customer.accountType === "susu")
+                ? formatSusuPaymentBoxHint(item.amount, customer.dailyContributionAmount)
+                : null;
 
             return (
               <article key={customerId} className="agent-list-item agent-customer-card agent-collected-card">
@@ -679,6 +686,9 @@ export function AgentCollectPage({ onQueueChange, onSync, syncing, pendingCount 
                       {timeLabel}
                     </span>
                   </div>
+                  {collectedBoxHint ? (
+                    <p className="susu-box-hint">{collectedBoxHint}</p>
+                  ) : null}
 
                   {isConfirmingUncollect ? (
                     <div className="agent-collected-card__confirm" role="alert">

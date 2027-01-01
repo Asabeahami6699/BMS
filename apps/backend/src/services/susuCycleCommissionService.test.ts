@@ -4,6 +4,8 @@ import {
   buildSusuCustomerPassbook,
   buildTransactionAlertMessage,
   defaultSusuCommissionPolicy,
+  formatSusuPaymentBoxHint,
+  susuPaymentBoxFill,
   type SusuCustomerCycle
 } from "@bms/shared";
 
@@ -620,5 +622,22 @@ describe("Susu FIFO withdrawal commission, red-line cancellation, and BBF", () =
     expect(noFeePlan.primaryAmount).toBe(35);
     expect(noFeePlan.primaryBalance).toBe(490);
     expect(noFeePlan.sendCommissionAlert).toBe(false);
+  });
+
+  it("describes partial and multi-day susu payments against the daily plan", () => {
+    expect(susuPaymentBoxFill(50, 20)).toEqual({
+      dailyAmount: 20,
+      paymentAmount: 50,
+      fullBoxes: 2,
+      remainder: 10
+    });
+    expect(formatSusuPaymentBoxHint(50, 20)).toBe(
+      "GHS 50.00 on a GHS 20.00/day plan checks 2 boxes and leaves GHS 10.00/20.00 on the next box."
+    );
+    expect(formatSusuPaymentBoxHint(20, 20)).toBe("GHS 20.00 on a GHS 20.00/day plan checks 1 box.");
+    expect(formatSusuPaymentBoxHint(10, 20)).toBe(
+      "GHS 10.00 on a GHS 20.00/day plan fills GHS 10.00/20.00 of the next box."
+    );
+    expect(formatSusuPaymentBoxHint(0, 20)).toBeNull();
   });
 });

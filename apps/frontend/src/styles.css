@@ -10249,6 +10249,14 @@ select:disabled {
   font-size: 0.78rem;
 }
 
+.susu-box-hint {
+  display: block;
+  margin: 0.3rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
 .agent-sync-bar {
   display: flex;
   align-items: center;
