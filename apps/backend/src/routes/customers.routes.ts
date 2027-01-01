@@ -1230,6 +1230,38 @@ customersRouter.post(
 );
 
 customersRouter.post(
+  "/:customerId/account-pin/reset",
+  requirePermission("customers.account_pin.reset"),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const customerId = String(req.params.customerId);
+      const customer = await getCustomerById(context.tenantId, customerId);
+      if (!customer) {
+        res.status(404).json({ error: "Customer not found" });
+        return;
+      }
+      const { resetCustomerAccountPinByStaff } = await import("../services/customerAccountPinService.js");
+      await resetCustomerAccountPinByStaff(context.tenantId, customerId);
+      setRequestAuditContext(req, {
+        entityType: "customer",
+        entityId: customerId,
+        action: `Reset customer account PIN for ${customer.fullName}`
+      });
+      res.json({ ok: true });
+    } catch (error) {
+      res.status(400).json({
+        error: error instanceof Error ? error.message : "Could not reset customer PIN"
+      });
+    }
+  }
+);
+
+customersRouter.post(
   "/:customerId/meba-emergency-withdrawal",
   requirePermission("transactions.create.withdrawal"),
   validateBody(mebaEmergencyWithdrawalSchema),

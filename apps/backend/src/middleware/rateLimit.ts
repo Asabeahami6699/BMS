@@ -68,6 +68,32 @@ export const aiRateLimit = rateLimit({
   message: { error: "Too many AI requests. Try again shortly." }
 });
 
+export const customerAccountOtpRateLimit = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 8,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => {
+    const ip = req.ip ?? "unknown-ip";
+    const phone = typeof req.body?.phone === "string" ? req.body.phone.replace(/\D/g, "").slice(-12) : "";
+    return `customer-otp:${ip}:${phone}`;
+  },
+  message: { error: "Too many sign-in codes. Please wait a few minutes and try again." }
+});
+
+export const customerAccountPinRateLimit = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => {
+    const ip = req.ip ?? "unknown-ip";
+    const auth = typeof req.headers.authorization === "string" ? req.headers.authorization.slice(-16) : "";
+    return `customer-pin:${ip}:${auth}`;
+  },
+  message: { error: "Too many PIN tries. Please wait a few minutes and try again." }
+});
+
 export const momoLookupRateLimit = rateLimit({
   windowMs: 60_000,
   limit: 30,

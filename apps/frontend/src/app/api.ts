@@ -1409,6 +1409,7 @@ export type CompanyProfile = {
   fontSizeStep?: number;
   savingsOpeningFeeGhs?: number;
   susuLoanBridgeEnabled?: boolean;
+  customerAccountEnabled?: boolean;
 };
 
 export async function getApprovalWorkflow(): Promise<import("@bms/shared").ApprovalWorkflow> {
@@ -1444,6 +1445,7 @@ export async function updateCompanyProfile(body: {
   fontSizeStep?: number;
   savingsOpeningFeeGhs?: number;
   susuLoanBridgeEnabled?: boolean;
+  customerAccountEnabled?: boolean;
 }): Promise<CompanyProfile> {
   return fetchJson<CompanyProfile>(`${API_BASE_URL}/api/v1/tenant/profile`, {
     method: "PUT",
@@ -3127,6 +3129,14 @@ export async function listCustomers(options?: { light?: boolean }): Promise<Cust
 export async function getCustomer(customerId: string): Promise<Customer> {
   return fetchJson<Customer>(`${API_BASE_URL}/api/v1/customers/${encodeURIComponent(customerId)}`, {
     headers: authHeaders()
+  });
+}
+
+export async function resetCustomerAccountPin(customerId: string): Promise<void> {
+  await fetchJson(`${API_BASE_URL}/api/v1/customers/${encodeURIComponent(customerId)}/account-pin/reset`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({})
   });
 }
 

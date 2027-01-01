@@ -56,6 +56,7 @@ export function SettingsCompanyProfilePage() {
   const [brandColor, setBrandColor] = useState(DEFAULT_BRAND);
   const [fontSizeStep, setFontSizeStep] = useState(0);
   const [susuLoanBridgeEnabled, setSusuLoanBridgeEnabled] = useState(false);
+  const [customerAccountEnabled, setCustomerAccountEnabled] = useState(false);
   const savedFontStep = useRef(0);
   const canConfigureBridge = tenantHasSusuAndLoans(user?.subscribedModules);
 
@@ -102,6 +103,7 @@ export function SettingsCompanyProfilePage() {
     setFontSizeStep(step);
     applyTenantFontStep(step);
     setSusuLoanBridgeEnabled(Boolean(profile.susuLoanBridgeEnabled));
+    setCustomerAccountEnabled(Boolean(profile.customerAccountEnabled));
   }
 
   function onLogoFile(file: File) {
@@ -145,7 +147,8 @@ export function SettingsCompanyProfilePage() {
         logoUrl: logoUrl ?? null,
         brandColor,
         fontSizeStep,
-        ...(canConfigureBridge ? { susuLoanBridgeEnabled } : {})
+        ...(canConfigureBridge ? { susuLoanBridgeEnabled } : {}),
+        customerAccountEnabled
       });
       applyProfile(saved);
       window.dispatchEvent(new CustomEvent(COMPANY_PROFILE_UPDATED_EVENT, { detail: saved }));
@@ -156,69 +159,132 @@ export function SettingsCompanyProfilePage() {
     }
   }
 
+  const fontLabel = FONT_SIZE_OPTIONS.find((option) => option.step === fontSizeStep)?.label ?? "Default";
+
   if (loading && lastFetchedAt == null) {
     return (
-      <article className="card">
-        <h2>Company Profile</h2>
-        <p className="muted">Loading…</p>
-      </article>
+      <section className="company-profile-page" aria-busy="true">
+        <header className="company-profile-hero">
+          <div>
+            <p className="company-profile-page__eyebrow">Settings</p>
+            <h2>Company profile</h2>
+            <p className="muted">Loading company details…</p>
+          </div>
+        </header>
+      </section>
     );
   }
 
   return (
-    <article className="card">
-      <h2>Company Profile</h2>
-      <p className="muted">Company name, logo, contact, address, tax, branding, and font size.</p>
+    <section className="company-profile-page">
+      <header className="company-profile-hero">
+        <div>
+          <p className="company-profile-page__eyebrow">Settings</p>
+          <h2>Company profile</h2>
+          <p className="muted">
+            Name, logo, and contact details shown on statements, receipts, and the company sign-in page.
+          </p>
+        </div>
+        <button type="button" className="button" disabled={saving} onClick={() => void handleSave()}>
+          {saving ? "Saving…" : "Save profile"}
+        </button>
+      </header>
 
-      <div className="company-profile-layout">
-        <div className="company-profile-form">
-          <label className="field">
-            <span>Company name</span>
-            <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
-          </label>
+      <div className="company-profile-kpis" aria-label="Company profile summary">
+        <article className="company-profile-kpi">
+          <span>Brand</span>
+          <strong>
+            <i style={{ background: brandColor }} aria-hidden />
+            {brandColor.toUpperCase()}
+          </strong>
+        </article>
+        <article className="company-profile-kpi">
+          <span>Font size</span>
+          <strong>{fontLabel}</strong>
+        </article>
+        <article className="company-profile-kpi">
+          <span>Customer account</span>
+          <strong>{customerAccountEnabled ? "On" : "Off"}</strong>
+        </article>
+        <article className="company-profile-kpi">
+          <span>Logo</span>
+          <strong>{logoUrl ? "Added" : "Missing"}</strong>
+        </article>
+      </div>
 
-          <label className="field">
-            <span>Phone</span>
-            <input
-              type="tel"
-              value={phone}
-              maxLength={30}
-              placeholder="0244123456"
-              onChange={(e) => setPhone(e.target.value)}
-            />
-          </label>
+      <div className="company-profile-grid">
+        <section className="company-profile-panel" aria-label="Company identity">
+          <div className="company-profile-panel__head">
+            <p className="company-profile-page__eyebrow">Identity</p>
+            <h3>Company details</h3>
+          </div>
+          <div className="company-profile-fields">
+            <label className="field">
+              <span>Company name</span>
+              <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label className="field">
+              <span>Phone</span>
+              <input
+                type="tel"
+                value={phone}
+                maxLength={30}
+                placeholder="0244123456"
+                onChange={(e) => setPhone(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Email</span>
+              <input
+                type="email"
+                value={email}
+                maxLength={120}
+                placeholder="office@company.com"
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Tax identification number</span>
+              <input value={taxId} maxLength={40} onChange={(e) => setTaxId(e.target.value)} />
+            </label>
+            <label className="field company-profile-fields__wide">
+              <span>Address</span>
+              <textarea
+                value={address}
+                maxLength={300}
+                rows={3}
+                onChange={(e) => setAddress(e.target.value)}
+              />
+            </label>
+          </div>
+        </section>
 
-          <label className="field">
-            <span>Email</span>
-            <input
-              type="email"
-              value={email}
-              maxLength={120}
-              placeholder="office@company.com"
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
+        <section className="company-profile-panel" aria-label="Branding">
+          <div className="company-profile-panel__head">
+            <p className="company-profile-page__eyebrow">Look</p>
+            <h3>Brand and sign-in</h3>
+          </div>
+          <article className="company-profile-preview" style={{ borderColor: brandColor }}>
+            <div className="company-profile-mark" style={{ background: brandColor }}>
+              {logoUrl ? <img src={logoUrl} alt="" /> : <span>{initials(name || "Company")}</span>}
+            </div>
+            <div>
+              <strong>{name.trim() || "Company name"}</strong>
+              <p className="muted">{phone.trim() || "Phone"}</p>
+              <p className="muted">{email.trim() || "Email"}</p>
+              <p className="muted">{address.trim() || "Address"}</p>
+              <p className="muted">{taxId.trim() ? `TIN ${taxId.trim()}` : "Tax identification number"}</p>
+            </div>
+          </article>
 
-          <label className="field">
-            <span>Address</span>
-            <textarea
-              value={address}
-              maxLength={300}
-              rows={3}
-              onChange={(e) => setAddress(e.target.value)}
-            />
-          </label>
-
-          <label className="field">
-            <span>Tax identification number</span>
-            <input value={taxId} maxLength={40} onChange={(e) => setTaxId(e.target.value)} />
-          </label>
-
-          <div className="field">
-            <span>Logo</span>
+          <div className="company-profile-logo-row">
+            <div>
+              <strong>Logo</strong>
+              <p className="muted">JPEG, PNG, or WebP. Shown on login and printed statements.</p>
+            </div>
             <div className="company-profile-logo-actions">
               <button type="button" className="button secondary" onClick={() => fileRef.current?.click()}>
-                Upload logo
+                {logoUrl ? "Replace" : "Upload"}
               </button>
               {logoUrl ? (
                 <button type="button" className="button secondary" onClick={() => setLogoUrl(undefined)}>
@@ -284,49 +350,53 @@ export function SettingsCompanyProfilePage() {
                 </option>
               ))}
             </select>
-            <p className="muted">Default keeps the current size. A larger step applies to everyone in this company.</p>
+            <p className="muted">Applies to everyone in this company. Default keeps the current size.</p>
           </label>
-
-          {canConfigureBridge ? (
-            <label className="field company-profile-bridge">
-              <span>Susu ↔ Loans bridge</span>
-              <span className="company-profile-bridge__row">
-                <input
-                  type="checkbox"
-                  checked={susuLoanBridgeEnabled}
-                  onChange={(e) => setSusuLoanBridgeEnabled(e.target.checked)}
-                />
-                <span>
-                  {susuLoanBridgeEnabled
-                    ? "Enabled — Susu can benchmark loan applications and fund repayments."
-                    : "Off — Susu and Loans stay separate under this company."}
-                </span>
-              </span>
-              <p className="muted">
-                Requires both Susu Management and Loans. Leave off unless you want blended qualification and
-                repay-from-Susu.
-              </p>
-            </label>
-          ) : null}
-
-          <div className="form-actions">
-            <button type="button" className="button" disabled={saving} onClick={() => void handleSave()}>
-              {saving ? "Saving…" : "Save company profile"}
-            </button>
-          </div>
-        </div>
-
-        <aside className="company-profile-preview" style={{ borderColor: brandColor }}>
-          <div className="company-profile-mark" style={{ background: brandColor }}>
-            {logoUrl ? <img src={logoUrl} alt="" /> : <span>{initials(name || "Company")}</span>}
-          </div>
-          <strong>{name.trim() || "Company name"}</strong>
-          <p className="muted">{phone.trim() || "Phone"}</p>
-          <p className="muted">{email.trim() || "Email"}</p>
-          <p className="muted">{address.trim() || "Address"}</p>
-          <p className="muted">{taxId.trim() ? `TIN ${taxId.trim()}` : "Tax identification number"}</p>
-        </aside>
+        </section>
       </div>
-    </article>
+
+      <section className="company-profile-panel" aria-label="Company features">
+        <div className="company-profile-panel__head">
+          <p className="company-profile-page__eyebrow">Features</p>
+          <h3>What this company can use</h3>
+        </div>
+        <div className="company-profile-toggles">
+          <button
+            type="button"
+            className={`company-profile-toggle${customerAccountEnabled ? " is-on" : ""}`}
+            aria-pressed={customerAccountEnabled}
+            onClick={() => setCustomerAccountEnabled((on) => !on)}
+          >
+            <span>
+              <strong>Customer account page</strong>
+              <small>
+                {customerAccountEnabled
+                  ? "Customers can sign in with their phone and view balance and statement."
+                  : "Customers cannot open the account page."}
+              </small>
+            </span>
+            <span className="company-profile-switch" aria-hidden />
+          </button>
+          {canConfigureBridge ? (
+            <button
+              type="button"
+              className={`company-profile-toggle${susuLoanBridgeEnabled ? " is-on" : ""}`}
+              aria-pressed={susuLoanBridgeEnabled}
+              onClick={() => setSusuLoanBridgeEnabled((on) => !on)}
+            >
+              <span>
+                <strong>Susu and loans bridge</strong>
+                <small>
+                  {susuLoanBridgeEnabled
+                    ? "Susu can benchmark loan applications and fund repayments."
+                    : "Susu and loans stay separate."}
+                </small>
+              </span>
+              <span className="company-profile-switch" aria-hidden />
+            </button>
+          ) : null}
+        </div>
+      </section>
+    </section>
   );
 }

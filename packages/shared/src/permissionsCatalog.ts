@@ -225,6 +225,13 @@ export const PERMISSION_CATALOG: PermissionCatalogEntry[] = [
     group: "customers"
   },
   {
+    id: "customers.account_pin.reset",
+    label: "Reset customer account PIN",
+    description: "Clear a locked or forgotten customer app PIN after an office identity check.",
+    group: "customers",
+    requires: ["customers.read"]
+  },
+  {
     id: "field_agent.withdrawals.request",
     label: "Submit withdrawal requests (field agent)",
     description: "Field app only: allow field agents to submit customer withdrawal requests for coordinator approval.",

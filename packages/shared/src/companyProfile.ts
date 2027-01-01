@@ -32,7 +32,9 @@ export const companyProfileSchema = z.object({
   fontSizeStep: fontSizeStepSchema.default(0),
   savingsOpeningFeeGhs: savingsOpeningFeeSchema.default(20),
   /** Opt-in Susu ↔ Loans bridge. Only meaningful when both modules are subscribed. */
-  susuLoanBridgeEnabled: z.boolean().default(false)
+  susuLoanBridgeEnabled: z.boolean().default(false),
+  /** When true, customers of this company can open /account with phone OTP. */
+  customerAccountEnabled: z.boolean().default(false)
 });
 
 export type CompanyProfile = z.infer<typeof companyProfileSchema>;
@@ -49,7 +51,8 @@ export const updateCompanyProfileSchema = z.object({
   brandColor: z.preprocess(emptyToNull, hexColor.nullable().optional()),
   fontSizeStep: fontSizeStepSchema.optional(),
   savingsOpeningFeeGhs: savingsOpeningFeeSchema.optional(),
-  susuLoanBridgeEnabled: z.boolean().optional()
+  susuLoanBridgeEnabled: z.boolean().optional(),
+  customerAccountEnabled: z.boolean().optional()
 });
 
 export type UpdateCompanyProfileInput = z.infer<typeof updateCompanyProfileSchema>;

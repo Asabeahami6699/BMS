@@ -238,6 +238,7 @@ export const permissionSchema = z.enum([
   "branches.delete",
   "customers.create",
   "customers.read",
+  "customers.account_pin.reset",
   "field_agent.withdrawals.request",
   "field_agent.balance.request",
   "transactions.create.daily_susu",

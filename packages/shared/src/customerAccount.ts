@@ -1,0 +1,317 @@
+import { z } from "zod";
+
+export const CUSTOMER_ACCOUNT_PIN_LENGTH = 6;
+export const CUSTOMER_ACCOUNT_BALANCE_UNLOCK_MS = 30_000;
+export const CUSTOMER_ACCOUNT_AMOUNTS_UNLOCK_MS = 5 * 60_000;
+export const CUSTOMER_ACCOUNT_PIN_MAX_ATTEMPTS = 3;
+export const CUSTOMER_ACCOUNT_SECURITY_MAX_ATTEMPTS = 3;
+export const CUSTOMER_ACCOUNT_OTP_MAX_ATTEMPTS = 3;
+
+export const CUSTOMER_ACCOUNT_SECURITY_QUESTIONS = [
+  { id: "birth_town", label: "What town were you born in?" },
+  { id: "mother_first", label: "What is your mother's first name?" },
+  { id: "personal_word", label: "What personal word do you want to use?" }
+] as const;
+
+export type CustomerAccountSecurityQuestionId =
+  (typeof CUSTOMER_ACCOUNT_SECURITY_QUESTIONS)[number]["id"];
+
+export function customerAccountSecurityQuestionLabel(id: string | undefined): string | undefined {
+  return CUSTOMER_ACCOUNT_SECURITY_QUESTIONS.find((question) => question.id === id)?.label;
+}
+
+export function normalizeCustomerAccountSecurityAnswer(answer: string): string {
+  return answer.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+const weakCustomerPins = new Set([
+  "000000",
+  "111111",
+  "222222",
+  "333333",
+  "444444",
+  "555555",
+  "666666",
+  "777777",
+  "888888",
+  "999999",
+  "123456",
+  "654321",
+  "012345",
+  "543210",
+  "121212",
+  "112233",
+  "123123"
+]);
+
+export function validateCustomerAccountPinFormat(pin: string): string | null {
+  if (!/^\d{6}$/.test(pin)) {
+    return "PIN must be exactly 6 digits";
+  }
+  if (weakCustomerPins.has(pin)) {
+    return "Choose a stronger PIN. Avoid sequences and repeated digits.";
+  }
+  return null;
+}
+
+export const customerAccountPhoneSchema = z
+  .string()
+  .trim()
+  .min(9, "Enter the phone number registered on the account")
+  .max(20);
+
+export const customerAccountOtpRequestSchema = z.object({
+  subdomain: z.string().trim().min(2).max(63),
+  phone: customerAccountPhoneSchema
+});
+
+export const customerAccountOtpVerifySchema = z.object({
+  subdomain: z.string().trim().min(2).max(63),
+  phone: customerAccountPhoneSchema,
+  code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code")
+});
+
+export const customerAccountLoginStartSchema = z.object({
+  subdomain: z.string().trim().min(2).max(63),
+  phone: customerAccountPhoneSchema
+});
+
+export const customerAccountSelectSchema = z.object({
+  choiceToken: z.string().trim().min(16),
+  customerId: z.string().trim().min(1)
+});
+
+export const customerAccountSwitchSchema = z.object({
+  customerId: z.string().trim().min(1)
+});
+
+const customerAccountPinValueSchema = z.string().trim().regex(/^\d{6}$/, "Enter your 6-digit PIN");
+
+export const customerAccountPinLoginSchema = z.object({
+  subdomain: z.string().trim().min(2).max(63),
+  phone: customerAccountPhoneSchema,
+  pin: customerAccountPinValueSchema,
+  customerId: z.string().trim().min(1).optional()
+});
+const customerAccountSecurityQuestionSchema = z.enum(["birth_town", "mother_first", "personal_word"]);
+const customerAccountSecurityAnswerSchema = z
+  .string()
+  .trim()
+  .min(2, "Enter your security answer")
+  .max(80, "Keep the security answer under 80 characters");
+
+export const customerAccountPinSetupSchema = z
+  .object({
+    pin: customerAccountPinValueSchema,
+    confirmPin: customerAccountPinValueSchema,
+    securityQuestion: customerAccountSecurityQuestionSchema,
+    securityAnswer: customerAccountSecurityAnswerSchema
+  })
+  .superRefine((data, ctx) => {
+    const formatError = validateCustomerAccountPinFormat(data.pin);
+    if (formatError) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: formatError, path: ["pin"] });
+    }
+    if (data.pin !== data.confirmPin) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "PIN confirmation does not match",
+        path: ["confirmPin"]
+      });
+    }
+  });
+
+export const customerAccountSecuritySetupSchema = z.object({
+  securityQuestion: customerAccountSecurityQuestionSchema,
+  securityAnswer: customerAccountSecurityAnswerSchema
+});
+
+export const customerAccountPinRecoverSchema = z
+  .object({
+    securityAnswer: customerAccountSecurityAnswerSchema,
+    pin: customerAccountPinValueSchema,
+    confirmPin: customerAccountPinValueSchema
+  })
+  .superRefine((data, ctx) => {
+    const formatError = validateCustomerAccountPinFormat(data.pin);
+    if (formatError) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: formatError, path: ["pin"] });
+    }
+    if (data.pin !== data.confirmPin) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "PIN confirmation does not match",
+        path: ["confirmPin"]
+      });
+    }
+  });
+
+export const customerAccountPinRecoverStartSchema = z.object({
+  subdomain: z.string().trim().min(2).max(63),
+  phone: customerAccountPhoneSchema,
+  customerId: z.string().trim().min(1)
+});
+
+export const customerAccountPinRecoverLoginSchema = z
+  .object({
+    subdomain: z.string().trim().min(2).max(63),
+    phone: customerAccountPhoneSchema,
+    customerId: z.string().trim().min(1),
+    securityAnswer: customerAccountSecurityAnswerSchema,
+    pin: customerAccountPinValueSchema,
+    confirmPin: customerAccountPinValueSchema
+  })
+  .superRefine((data, ctx) => {
+    const formatError = validateCustomerAccountPinFormat(data.pin);
+    if (formatError) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: formatError, path: ["pin"] });
+    }
+    if (data.pin !== data.confirmPin) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "PIN confirmation does not match",
+        path: ["confirmPin"]
+      });
+    }
+  });
+
+export const customerAccountPinUnlockSchema = z.object({
+  pin: customerAccountPinValueSchema,
+  scope: z.enum(["balance", "amounts"]).default("balance")
+});
+
+export const customerAccountPinChangeSchema = z
+  .object({
+    currentPin: customerAccountPinValueSchema,
+    pin: customerAccountPinValueSchema,
+    confirmPin: customerAccountPinValueSchema
+  })
+  .superRefine((data, ctx) => {
+    const formatError = validateCustomerAccountPinFormat(data.pin);
+    if (formatError) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: formatError, path: ["pin"] });
+    }
+    if (data.pin !== data.confirmPin) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "PIN confirmation does not match",
+        path: ["confirmPin"]
+      });
+    }
+    if (data.pin === data.currentPin) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Choose a different PIN. The old PIN cannot be used.",
+        path: ["pin"]
+      });
+    }
+  });
+
+export const customerAccountPinResetSchema = z
+  .object({
+    code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code"),
+    pin: customerAccountPinValueSchema,
+    confirmPin: customerAccountPinValueSchema
+  })
+  .superRefine((data, ctx) => {
+    const formatError = validateCustomerAccountPinFormat(data.pin);
+    if (formatError) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: formatError, path: ["pin"] });
+    }
+    if (data.pin !== data.confirmPin) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "PIN confirmation does not match",
+        path: ["confirmPin"]
+      });
+    }
+  });
+
+export type CustomerAccountOtpRequest = z.infer<typeof customerAccountOtpRequestSchema>;
+export type CustomerAccountOtpVerify = z.infer<typeof customerAccountOtpVerifySchema>;
+export type CustomerAccountLoginStart = z.infer<typeof customerAccountLoginStartSchema>;
+export type CustomerAccountPinLogin = z.infer<typeof customerAccountPinLoginSchema>;
+export type CustomerAccountSelect = z.infer<typeof customerAccountSelectSchema>;
+export type CustomerAccountSwitch = z.infer<typeof customerAccountSwitchSchema>;
+export type CustomerAccountPinSetup = z.infer<typeof customerAccountPinSetupSchema>;
+export type CustomerAccountSecuritySetup = z.infer<typeof customerAccountSecuritySetupSchema>;
+export type CustomerAccountPinUnlock = z.infer<typeof customerAccountPinUnlockSchema>;
+export type CustomerAccountPinChange = z.infer<typeof customerAccountPinChangeSchema>;
+export type CustomerAccountPinReset = z.infer<typeof customerAccountPinResetSchema>;
+export type CustomerAccountPinRecover = z.infer<typeof customerAccountPinRecoverSchema>;
+export type CustomerAccountPinRecoverStart = z.infer<typeof customerAccountPinRecoverStartSchema>;
+export type CustomerAccountPinRecoverLogin = z.infer<typeof customerAccountPinRecoverLoginSchema>;
+
+export type CustomerAccountLoginStartResult = {
+  method: "otp" | "pin";
+  accounts: CustomerAccountChoice[];
+  smsAvailable: boolean;
+};
+
+export type CustomerAccountChoice = {
+  id: string;
+  fullName: string;
+  accountNumber?: string;
+  accountType?: string;
+  pinLocked?: boolean;
+};
+
+export type CustomerAccountPublicStatus = {
+  enabled: boolean;
+  name: string;
+  subdomain: string;
+  logoUrl?: string;
+  brandColor?: string;
+};
+
+export type CustomerAccountHome = {
+  id: string;
+  fullName: string;
+  accountNumber?: string;
+  accountType?: string;
+  status: string;
+  phone: string;
+  pinSet: boolean;
+  pinLocked: boolean;
+  securityQuestionSet: boolean;
+  securityQuestion?: string;
+  securityLocked: boolean;
+  pinAttemptsRemaining?: number;
+  balanceVisible: boolean;
+  amountsVisible: boolean;
+  balanceUnlockExpiresAt?: string | null;
+  amountsUnlockExpiresAt?: string | null;
+  accountBalance: number | null;
+  withdrawableBalance: number | null;
+  lockedBalance?: number | null;
+  loanCollateralLocked?: number | null;
+  loanReserveAmount?: number | null;
+  dailyContributionAmount?: number | null;
+  linkedAccounts?: CustomerAccountChoice[];
+};
+
+/** Customer-facing activity text. Internal batch ids stay off the customer app. */
+export function customerAccountActivityLabel(
+  reason: string | undefined,
+  entryType: "credit" | "debit"
+): string {
+  const fallback = entryType === "credit" ? "Deposit" : "Withdrawal";
+  const raw = reason?.trim() ?? "";
+  if (!raw) {
+    return fallback;
+  }
+  if (/\bbatch\b/i.test(raw) || /batch\s*post/i.test(raw)) {
+    return fallback;
+  }
+  return raw;
+}
+
+export type CustomerAccountStatementLine = {
+  id: string;
+  createdAt: string;
+  entryType: "credit" | "debit";
+  amount: number | null;
+  balanceAfter: number | null;
+  reason?: string;
+  reversalStatus?: "posted" | "reversed";
+};

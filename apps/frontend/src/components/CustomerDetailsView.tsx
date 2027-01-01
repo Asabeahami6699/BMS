@@ -18,6 +18,7 @@ import {
   mebaContributionPeriodLabel,
   mebaWithdrawalUnlocked,
   resolveMebaWithdrawalHold,
+  hasAnyPermission,
   type CustomerAssignmentHistory
 } from "@bms/shared";
 import type { AccountType, Customer } from "../app/api";
@@ -25,6 +26,7 @@ import {
   listCustomerAssignmentHistory,
   postMebaEmergencyWithdrawal,
   scheduleCustomerNextCardDailySusu,
+  resetCustomerAccountPin,
   setCustomerSmsAlerts,
   transitionMebaDaakyeToAdult,
   upgradeCustomerKyc
@@ -184,6 +186,7 @@ export function CustomerDetailsView({
   const [smsDraftOn, setSmsDraftOn] = useState(true);
   const [smsReason, setSmsReason] = useState("");
   const [savingSms, setSavingSms] = useState(false);
+  const [resettingAccountPin, setResettingAccountPin] = useState(false);
 
   const liveCustomer = useCustomersStore((s) =>
     s.customers.find((c) => c.id === customerProp.id)
@@ -403,6 +406,7 @@ export function CustomerDetailsView({
     user?.role === "customer_service";
   const canMebaEmergency = officeCanEditDailySusu;
   const canManageCustomerSms = user?.role === "admin" || user?.role === "super_admin";
+  const canResetAccountPin = hasAnyPermission(user?.permissions, ["customers.account_pin.reset"]);
   const canManageFormScans =
     user?.role === "admin" || user?.role === "super_admin" || user?.role === "coordinator";
   useCustomerFormScansLiveSync(canManageFormScans);
@@ -1059,6 +1063,43 @@ export function CustomerDetailsView({
                 <InfoRow label="Address" value={address} fullWidth />
               </div>
             </Section>
+
+            {canResetAccountPin ? (
+              <Section
+                icon={
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <rect x="5" y="11" width="14" height="10" rx="2" />
+                    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+                  </svg>
+                }
+                title="Customer app PIN"
+              >
+                <p className="muted" style={{ margin: 0 }}>
+                  Reset this after checking the customer’s ID in the office. The customer then signs
+                  in with an SMS code and sets a new PIN.
+                </p>
+                <button
+                  type="button"
+                  className="button secondary"
+                  style={{ marginTop: "0.75rem" }}
+                  disabled={resettingAccountPin}
+                  onClick={() => {
+                    if (!window.confirm("Reset this customer’s app PIN? They will set a new PIN after SMS sign-in.")) {
+                      return;
+                    }
+                    setResettingAccountPin(true);
+                    void resetCustomerAccountPin(customer.id)
+                      .then(() => showToast("Customer app PIN reset", "success"))
+                      .catch((error) =>
+                        showToast(error instanceof Error ? error.message : "Could not reset PIN", "error")
+                      )
+                      .finally(() => setResettingAccountPin(false));
+                  }}
+                >
+                  {resettingAccountPin ? "Resetting…" : "Reset customer PIN"}
+                </button>
+              </Section>
+            ) : null}
 
             <Section
               icon={

@@ -34,6 +34,10 @@ function isPublicHomeSusuPath(path: string, method: string): boolean {
   return method === "GET" && /^\/api\/v1\/public\/home-susu\/[^/]+$/.test(path);
 }
 
+function isPublicCustomerAccountPath(path: string): boolean {
+  return path === "/api/v1/public/customer-account" || path.startsWith("/api/v1/public/customer-account/");
+}
+
 export async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
   const path = req.originalUrl.split("?")[0] ?? req.path;
   if (
@@ -41,7 +45,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     isPublicCompanyBranding(path, req.method) ||
     isPublicChatPath(path, req.method) ||
     isPublicAiPath(path, req.method) ||
-    isPublicHomeSusuPath(path, req.method)
+    isPublicHomeSusuPath(path, req.method) ||
+    isPublicCustomerAccountPath(path)
   ) {
     next();
     return;

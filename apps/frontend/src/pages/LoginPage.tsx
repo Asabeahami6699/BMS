@@ -302,7 +302,12 @@ export function LoginPage() {
         </div>
 
         {isCompanyHost ? (
-          <p className="login-card__powered">Powered by aabanker</p>
+          <>
+            <p className="login-back">
+              <Link to="/account">Customer account</Link>
+            </p>
+            <p className="login-card__powered">Powered by aabanker</p>
+          </>
         ) : null}
       </section>
     </main>

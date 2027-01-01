@@ -28,6 +28,7 @@ export const permissionsByRole: Record<Role, Permission[]> = {
     "branches.delete",
     "customers.create",
     "customers.read",
+    "customers.account_pin.reset",
     "transactions.create.daily_susu",
     "transactions.create.deposit",
     "transactions.create.withdrawal",
@@ -354,6 +355,9 @@ export function resolveRolePermissions(
   // that were snapshotted before these permissions existed.
   if (role === "admin" && !resolved.includes("income.read")) {
     resolved.push("income.read");
+  }
+  if (role === "admin" && !resolved.includes("customers.account_pin.reset")) {
+    resolved.push("customers.account_pin.reset");
   }
   if (role === "coordinator" && !resolved.includes("income.read.daily")) {
     resolved.push("income.read.daily");

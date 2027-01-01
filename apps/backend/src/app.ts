@@ -55,6 +55,8 @@ import { announcementsRouter } from "./routes/announcements.routes.js";
 import { systemLockRouter } from "./routes/systemLock.routes.js";
 import { homeSusuRouter } from "./routes/homeSusu.routes.js";
 import { homeSusuPublicRouter } from "./routes/homeSusuPublic.routes.js";
+import { customerAccountRouter } from "./routes/customerAccount.routes.js";
+import { customerAccountOtpRateLimit, customerAccountPinRateLimit } from "./middleware/rateLimit.js";
 
 function isAllowedCorsOrigin(origin: string | undefined): boolean {
   // Non-browser clients (health checks, mobile WebViews, server-to-server) have no Origin header.
@@ -153,6 +155,10 @@ export function createApp() {
 
   app.use("/health", healthRouter);
   app.use("/api/v1/public/home-susu", homeSusuPublicRouter);
+  app.use("/api/v1/public/customer-account/otp", customerAccountOtpRateLimit);
+  app.use("/api/v1/public/customer-account/login", customerAccountPinRateLimit);
+  app.use("/api/v1/public/customer-account/pin", customerAccountPinRateLimit);
+  app.use("/api/v1/public/customer-account", customerAccountRouter);
   app.use("/api/v1/auth", authRouter);
   app.use("/api/v1/account-lookup", accountLookupRouter);
   app.use("/api/v1/chat", chatRouter);

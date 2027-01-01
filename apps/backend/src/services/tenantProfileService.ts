@@ -14,7 +14,7 @@ const PROFILE_COLUMNS_BASE = "id, name, phone, email, address, tax_id, logo_url,
 const PROFILE_COLUMNS = `${PROFILE_COLUMNS_BASE}, font_size_step`;
 const PROFILE_COLUMNS_WITH_FEE = `${PROFILE_COLUMNS}, savings_opening_fee_ghs`;
 const PROFILE_COLUMNS_WITH_BRIDGE = `${PROFILE_COLUMNS_WITH_FEE}, susu_loan_bridge_enabled`;
-const PROFILE_COLUMNS_FULL = `${PROFILE_COLUMNS_WITH_BRIDGE}, owner_alert_phone`;
+const PROFILE_COLUMNS_FULL = `${PROFILE_COLUMNS_WITH_BRIDGE}, owner_alert_phone, customer_account_enabled`;
 
 const memoryProfiles = new Map<string, CompanyProfile>();
 const memoryProfileFetchedAt = new Map<string, number>();
@@ -50,6 +50,10 @@ function susuLoanBridgeFrom(value: unknown): boolean {
   return value === true || value === "true" || value === 1;
 }
 
+function customerAccountEnabledFrom(value: unknown): boolean {
+  return value === true || value === "true" || value === 1;
+}
+
 function mapRow(tenantId: string, row: Record<string, unknown>, fallbackName?: string): CompanyProfile {
   const email = optionalText(row.email);
   const brandColor = optionalText(row.brand_color);
@@ -66,7 +70,8 @@ function mapRow(tenantId: string, row: Record<string, unknown>, fallbackName?: s
     brandColor: brandColor && /^#[0-9A-Fa-f]{6}$/.test(brandColor) ? brandColor : undefined,
     fontSizeStep: fontSizeStepFrom(row.font_size_step),
     savingsOpeningFeeGhs: savingsOpeningFeeFrom(row.savings_opening_fee_ghs),
-    susuLoanBridgeEnabled: susuLoanBridgeFrom(row.susu_loan_bridge_enabled)
+    susuLoanBridgeEnabled: susuLoanBridgeFrom(row.susu_loan_bridge_enabled),
+    customerAccountEnabled: customerAccountEnabledFrom(row.customer_account_enabled)
   });
 }
 
@@ -127,6 +132,15 @@ export async function getCompanyProfile(
       const selected = await supabase.from("tenants").select(PROFILE_COLUMNS_FULL).eq("id", tenantId).maybeSingle();
       let data = selected.data as Record<string, unknown> | null;
       let error = selected.error;
+      if (error && /customer_account_enabled/i.test(error.message)) {
+        const retry = await supabase
+          .from("tenants")
+          .select(`${PROFILE_COLUMNS_WITH_BRIDGE}, owner_alert_phone`)
+          .eq("id", tenantId)
+          .maybeSingle();
+        data = retry.data as Record<string, unknown> | null;
+        error = retry.error;
+      }
       if (error && /owner_alert_phone/i.test(error.message)) {
         const retry = await supabase.from("tenants").select(PROFILE_COLUMNS_WITH_BRIDGE).eq("id", tenantId).maybeSingle();
         data = retry.data;
@@ -195,7 +209,8 @@ export async function updateCompanyProfile(
     brandColor: parsed.brandColor === null ? undefined : (parsed.brandColor ?? current.brandColor),
     fontSizeStep: parsed.fontSizeStep ?? current.fontSizeStep,
     savingsOpeningFeeGhs: parsed.savingsOpeningFeeGhs ?? current.savingsOpeningFeeGhs,
-    susuLoanBridgeEnabled: parsed.susuLoanBridgeEnabled ?? current.susuLoanBridgeEnabled
+    susuLoanBridgeEnabled: parsed.susuLoanBridgeEnabled ?? current.susuLoanBridgeEnabled,
+    customerAccountEnabled: parsed.customerAccountEnabled ?? current.customerAccountEnabled
   });
 
   const supabase = getSupabaseAdminClient();
@@ -210,7 +225,8 @@ export async function updateCompanyProfile(
       brand_color: next.brandColor ?? null,
       font_size_step: next.fontSizeStep,
       savings_opening_fee_ghs: next.savingsOpeningFeeGhs,
-      susu_loan_bridge_enabled: next.susuLoanBridgeEnabled
+      susu_loan_bridge_enabled: next.susuLoanBridgeEnabled,
+      customer_account_enabled: next.customerAccountEnabled
     };
     if (options?.allowOwnerAlertPhone) {
       profileUpdate.owner_alert_phone = next.ownerAlertPhone ?? null;
@@ -226,6 +242,18 @@ export async function updateCompanyProfile(
       const { owner_alert_phone: _ownerPhone, ...withoutOwnerPhone } = payload;
       void _ownerPhone;
       payload = withoutOwnerPhone;
+      const retry = await supabase.from("tenants").update(payload).eq("id", tenantId);
+      error = retry.error;
+    }
+    if (error && /customer_account_enabled/i.test(error.message)) {
+      if (next.customerAccountEnabled) {
+        throw new Error(
+          "Customer account storage is not ready. Apply migration 132_customer_account_portal.sql in Supabase, then save again."
+        );
+      }
+      const { customer_account_enabled: _customerAccount, ...withoutCustomerAccount } = payload;
+      void _customerAccount;
+      payload = withoutCustomerAccount;
       const retry = await supabase.from("tenants").update(payload).eq("id", tenantId);
       error = retry.error;
     }
