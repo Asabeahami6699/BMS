@@ -6861,6 +6861,36 @@ select:disabled {
   gap: 1rem;
 }
 
+.landing-customer-install {
+  display: grid;
+  grid-template-columns: 1.4fr auto;
+  gap: 1.25rem;
+  align-items: center;
+  margin-top: 1.25rem;
+  padding: 1.25rem 1.35rem;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.landing-customer-install h3,
+.landing-customer-install ol {
+  margin: 0;
+}
+
+.landing-customer-install ol {
+  margin-top: 0.7rem;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+@media (max-width: 720px) {
+  .landing-customer-install {
+    grid-template-columns: 1fr;
+  }
+}
+
 .landing-feature-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-soft);
@@ -38017,6 +38047,74 @@ button.cif-ledger__row:hover {
   text-align: center;
   color: var(--cust-muted);
   font-size: 0.75rem;
+}
+
+.cust-login__sheet .cust-login__text-btn {
+  display: block;
+  width: 100%;
+  margin-top: 0.85rem;
+  text-align: center;
+}
+
+.cust-install-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  place-items: end center;
+  padding: 1rem;
+  background: rgba(8, 16, 28, 0.52);
+}
+
+.cust-install {
+  width: min(430px, 100%);
+  display: grid;
+  gap: 0.7rem;
+  padding: 1.2rem 1.15rem 1.25rem;
+  border-radius: 1.2rem 1.2rem 0.9rem 0.9rem;
+  background: #fff;
+  color: #102033;
+}
+
+.cust-install__kicker {
+  margin: 0;
+  color: #102033;
+  font-weight: 800;
+}
+
+.cust-install h2,
+.cust-install p {
+  margin: 0;
+}
+
+.cust-install p {
+  line-height: 1.45;
+}
+
+.cust-install__hint {
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.8rem;
+  background: #f4f7fb;
+  font-weight: 700;
+}
+
+.cust-install__primary,
+.cust-install__later {
+  border: 0;
+  border-radius: 0.95rem;
+  padding: 0.85rem 1rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.cust-install__primary {
+  background: var(--cust-brand, #0f766e);
+  color: var(--cust-on-brand, #fff);
+}
+
+.cust-install__later {
+  background: #f4f7fb;
+  color: #102033;
 }
 
 @media (min-width: 431px) {

@@ -8,6 +8,7 @@ import { customerAccountTypeLabel, customerInitials, customerWhen } from "./cust
 import { CustomerCallOffice } from "./CustomerCallOffice";
 import { CustomerPullToRefresh } from "./CustomerPullToRefresh";
 import { useCustomerAccountStore } from "./stores/customerAccountStore";
+import { usePwaInstall } from "../pwa/usePwaInstall";
 
 type Props = {
   companyName: string;
@@ -17,6 +18,7 @@ type Props = {
   onRefresh: () => void;
   refreshing: boolean;
   onLogout: () => void;
+  onInstall: () => void;
   children: ReactNode;
 };
 
@@ -28,8 +30,10 @@ export function CustomerAccountShell({
   onRefresh,
   refreshing,
   onLogout,
+  onInstall,
   children
 }: Props) {
+  const { installed } = usePwaInstall();
   const [menuOpen, setMenuOpen] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [pinMode, setPinMode] = useState<"change" | "reset" | null>(null);
@@ -201,6 +205,18 @@ export function CustomerAccountShell({
               </div>
             </dl>
             <CustomerCallOffice label="Call office" className="cust-menu__action cust-menu__call" />
+            {!installed ? (
+              <button
+                type="button"
+                className="cust-menu__action"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onInstall();
+                }}
+              >
+                Install app
+              </button>
+            ) : null}
             {canSwitch ? (
               <button
                 type="button"

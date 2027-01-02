@@ -101,6 +101,7 @@ authRouter.get("/manifest.webmanifest", async (req, res) => {
   const subdomain = typeof req.query.subdomain === "string" ? req.query.subdomain : "";
   const tenantId = typeof req.query.tenantId === "string" ? req.query.tenantId : "";
   const rawOrigin = typeof req.query.origin === "string" ? req.query.origin.trim() : "";
+  const customerApp = req.query.start === "account";
   const safeOrigin = /^https?:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(rawOrigin)
     ? rawOrigin.replace(/\/+$/, "")
     : "";
@@ -115,11 +116,12 @@ authRouter.get("/manifest.webmanifest", async (req, res) => {
       : "aabanker";
     // Keep neutral dark title-bar color instead of painting the window top bar in the company brand color.
     const themeColor = "#0b0e14";
-    const startUrl = safeOrigin ? `${safeOrigin}/` : "/";
+    const startPath = customerApp ? "/account" : "/";
+    const startUrl = safeOrigin ? `${safeOrigin}${startPath}` : startPath;
     const scope = safeOrigin ? `${safeOrigin}/` : "/";
     const manifestId =
       tenant && safeOrigin
-        ? `${safeOrigin}/?app=${encodeURIComponent(tenant.subdomain || tenant.id)}`
+        ? `${safeOrigin}${startPath}?app=${encodeURIComponent(tenant.subdomain || tenant.id)}`
         : startUrl;
 
     const icons: Array<{ src: string; sizes: string; type: string; purpose?: string }> = [];
@@ -167,7 +169,7 @@ authRouter.get("/manifest.webmanifest", async (req, res) => {
       id: manifestId,
       name: appName,
       short_name: shortName,
-      description: `${appName} — Staff & Operations Portal`,
+      description: customerApp ? `${appName} — Customer account` : `${appName} — Staff & Operations Portal`,
       start_url: startUrl,
       scope,
       display: "standalone",
@@ -179,22 +181,39 @@ authRouter.get("/manifest.webmanifest", async (req, res) => {
       categories: ["finance", "business"],
       prefer_related_applications: false,
       icons,
-      shortcuts: [
-        {
-          name: "Dashboard",
-          short_name: "Dashboard",
-          description: `Open ${appName} dashboard`,
-          url: `${iconBase}/app/dashboard`,
-          icons: [{ src: shortcutIcon, sizes: "192x192", type: "image/png" }]
-        },
-        {
-          name: "Field agent",
-          short_name: "Agent",
-          description: `Open ${appName} field agent workspace`,
-          url: `${iconBase}/app/agent/home`,
-          icons: [{ src: shortcutIcon, sizes: "192x192", type: "image/png" }]
-        }
-      ]
+      shortcuts: customerApp
+        ? [
+            {
+              name: "Customer home",
+              short_name: "Home",
+              description: `Open ${appName} customer account`,
+              url: `${iconBase}/account/home`,
+              icons: [{ src: shortcutIcon, sizes: "192x192", type: "image/png" }]
+            },
+            {
+              name: "Statement",
+              short_name: "Statement",
+              description: `Open ${appName} customer statement`,
+              url: `${iconBase}/account/statement`,
+              icons: [{ src: shortcutIcon, sizes: "192x192", type: "image/png" }]
+            }
+          ]
+        : [
+            {
+              name: "Dashboard",
+              short_name: "Dashboard",
+              description: `Open ${appName} dashboard`,
+              url: `${iconBase}/app/dashboard`,
+              icons: [{ src: shortcutIcon, sizes: "192x192", type: "image/png" }]
+            },
+            {
+              name: "Field agent",
+              short_name: "Agent",
+              description: `Open ${appName} field agent workspace`,
+              url: `${iconBase}/app/agent/home`,
+              icons: [{ src: shortcutIcon, sizes: "192x192", type: "image/png" }]
+            }
+          ]
     });
   } catch {
     res.status(404).json({ error: "Manifest unavailable" });

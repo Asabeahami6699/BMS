@@ -91,11 +91,22 @@ describe("renderTenantPwaPng", () => {
     expect(manifestRes.body.short_name).toBe("Opioko Susu");
     expect(manifestRes.body.theme_color).toBe("#0b0e14");
     expect(manifestRes.body.id).toBe("https://opiokopwa.aabanker.com/?app=opiokopwa");
+    expect(manifestRes.body.start_url).toBe("https://opiokopwa.aabanker.com/");
     expect(manifestRes.body.icons).toHaveLength(7);
     expect(
       manifestRes.body.icons.every((i: { src: string }) =>
         i.src.startsWith("https://opiokopwa.aabanker.com/pwa/company-icon?")
       )
     ).toBe(true);
+
+    const customerManifest = await request(app)
+      .get(
+        "/api/v1/auth/manifest.webmanifest?subdomain=opiokopwa&origin=https%3A%2F%2Fopiokopwa.aabanker.com&sameOrigin=1&start=account"
+      )
+      .set("Origin", "https://opiokopwa.aabanker.com");
+    expect(customerManifest.status).toBe(200);
+    expect(customerManifest.body.start_url).toBe("https://opiokopwa.aabanker.com/account");
+    expect(customerManifest.body.id).toBe("https://opiokopwa.aabanker.com/account?app=opiokopwa");
+    expect(customerManifest.body.description).toContain("Customer account");
   });
 });

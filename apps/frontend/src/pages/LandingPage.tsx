@@ -19,7 +19,8 @@ const heroBadges = [
   "Till Float & Call-over",
   "Owner SMS Alerts",
   "SHA-256 Audit Trail",
-  "Loans & Investments"
+  "Loans & Investments",
+  "Customer App"
 ];
 
 const highlights = [
@@ -258,6 +259,12 @@ const features = [
     title: "Encrypted nightly backups",
     text: "Automated encrypted PostgreSQL backups and real-time background sync keep every branch resilient.",
     tag: "Reliability"
+  },
+  {
+    code: "CA",
+    title: "Customer app",
+    text: "Members sign in with phone and PIN, check Susu, Savings, and Meba Daakye, read statements and passbooks, request withdrawals, and install the app on their phone.",
+    tag: "New"
   }
 ];
 
@@ -321,6 +328,10 @@ const roles = [
   {
     title: "HR & every staff member",
     text: "HR manages staff and payroll; every employee uses Universal Operations and the role-filtered Site Manual daily."
+  },
+  {
+    title: "Customers",
+    text: "Sign in with phone and PIN, check Susu, Savings, and Meba Daakye, read statements and passbooks, request withdrawals, and install the customer app on the phone."
   }
 ];
 
@@ -391,6 +402,7 @@ export function LandingPage() {
 
         <nav className="landing-nav-links" aria-label="Primary">
           <a href="#platform" onClick={() => setMobileMenuOpen(false)}>Platform</a>
+          <a href="#customer-app" onClick={() => setMobileMenuOpen(false)}>Customer app</a>
           <a href="#teller" onClick={() => setMobileMenuOpen(false)}>Teller &amp; EOD</a>
           <a href="#security" onClick={() => setMobileMenuOpen(false)}>Security</a>
           <a href="#loans" onClick={() => setMobileMenuOpen(false)}>Loans</a>
@@ -456,6 +468,7 @@ export function LandingPage() {
         {mobileMenuOpen ? (
           <nav className="landing-mobile-drawer" aria-label="Mobile navigation">
             <a href="#platform" onClick={() => setMobileMenuOpen(false)}>Platform</a>
+            <a href="#customer-app" onClick={() => setMobileMenuOpen(false)}>Customer app</a>
             <a href="#teller" onClick={() => setMobileMenuOpen(false)}>Teller &amp; EOD</a>
             <a href="#security" onClick={() => setMobileMenuOpen(false)}>Security</a>
             <a href="#loans" onClick={() => setMobileMenuOpen(false)}>Loans</a>
@@ -507,8 +520,9 @@ export function LandingPage() {
           <p className="landing-lead landing-animate-in landing-animate-in--3">
             AABanker unifies daily Susu collections for Ghanaian cooperatives and MFIs, a single
             Teller Counter with Paystack partner-bank verification, disciplined Till Float and slip
-            call-over, loans and investments, Universal Operations for staff, and owner-grade
-            security—with instant SMS alerts and an immutable SHA-256 audit trail.
+            call-over, loans and investments, Universal Operations for staff, a customer app for
+            balances, statements, and withdrawals, and owner-grade security—with instant SMS alerts
+            and an immutable SHA-256 audit trail.
           </p>
           <ul
             className="landing-hero-badges landing-animate-in landing-animate-in--4"
@@ -526,8 +540,8 @@ export function LandingPage() {
             >
               {session?.accessToken && user ? "Open your dashboard" : "Sign in to your workspace"}
             </button>
-            <a href="#security" className="button secondary landing-cta-secondary">
-              Explore security &amp; EOD controls
+            <a href="#customer-app" className="button secondary landing-cta-secondary">
+              See the customer app
             </a>
           </div>
           <p className="landing-hero-note muted landing-animate-in landing-animate-in--6">
@@ -678,6 +692,64 @@ export function LandingPage() {
             ))}
           </div>
         </div>
+      </section>
+
+      <section className="landing-section" id="customer-app">
+        <div className="landing-split-header">
+          <RevealOnScroll className="landing-section-head">
+            <p className="landing-eyebrow">Customer app</p>
+            <h2>Members check balances, statements, and withdrawals from their phone</h2>
+            <p className="muted landing-section-sub">
+              Each company can turn on a customer account page. Customers open the company login,
+              tap Customer account, then sign in with their phone number and one PIN for Susu,
+              Savings, and Meba Daakye.
+            </p>
+          </RevealOnScroll>
+        </div>
+        <div className="landing-feature-grid">
+          {[
+            {
+              title: "Phone and PIN sign-in",
+              text: "First visit uses an SMS code. After that, the customer signs in with phone and PIN. Balances stay hidden until the PIN is entered."
+            },
+            {
+              title: "Accounts, statement, and passbook",
+              text: "Swipe Susu, Savings, and Meba Daakye cards, filter the statement by date, and open every passbook page."
+            },
+            {
+              title: "Withdrawals and alerts",
+              text: "Request cash pickup or MoMo, follow the request status, and read office alerts, including a call-office note if money is late."
+            },
+            {
+              title: "Install on the phone",
+              text: "From the company login, tap Customer account, then Install app. The installed app opens straight to the customer page on the next visit."
+            }
+          ].map((item, index) => (
+            <RevealOnScroll
+              key={item.title}
+              as="article"
+              className="landing-feature-card"
+              delay={index * 50}
+            >
+              <h3>{item.title}</h3>
+              <p>{item.text}</p>
+            </RevealOnScroll>
+          ))}
+        </div>
+        <RevealOnScroll className="landing-customer-install">
+          <div>
+            <h3>How customers install the app</h3>
+            <ol>
+              <li>Open the company page, for example company.aabanker.com.</li>
+              <li>On the staff sign-in screen, tap Customer account.</li>
+              <li>Tap Install app, or use the Install app item in the customer menu.</li>
+              <li>Open the home-screen icon next time to go straight to the customer account.</li>
+            </ol>
+          </div>
+          <a href="#contact" className="button landing-cta-primary">
+            Ask us to turn on the customer app
+          </a>
+        </RevealOnScroll>
       </section>
 
       {/* NEW Spotlight: Owner Security, Governance & Audit Controls */}
@@ -965,7 +1037,8 @@ export function LandingPage() {
           <h2>Built for every layer of your organization</h2>
           <p className="muted landing-section-sub">
             Granular role permissions and tailored documentation put the right workspace in front of
-            every team member—from field mobilizers to owners and auditors.
+            every team member—from field mobilizers to owners and auditors—and customers get their
+            own phone app for balances, statements, and withdrawals.
           </p>
         </RevealOnScroll>
         <div className="landing-roles-grid">
@@ -999,7 +1072,8 @@ export function LandingPage() {
           <p className="muted">
             aabanker — Banking Management System for cooperatives and MFIs. Unified Teller Counter,
             Paystack verification, Till Float &amp; Call-over, Owner Security SMS alerts, SHA-256
-            audit trails, Loans, Investments, and Universal Operations in one workspace.
+            audit trails, Loans, Investments, Universal Operations, and the customer app in one
+            workspace.
           </p>
         </RevealOnScroll>
       </section>
@@ -1051,7 +1125,7 @@ export function LandingPage() {
         </p>
         <p className="muted">
           Multi-tenant · Unified Teller Counter · Paystack Verification · Owner SMS Alerts ·
-          SHA-256 Audit Trail · Loans &amp; Investments · Live Sync
+          SHA-256 Audit Trail · Loans &amp; Investments · Customer App · Live Sync
         </p>
       </footer>
 

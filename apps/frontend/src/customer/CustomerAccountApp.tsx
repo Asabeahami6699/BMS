@@ -2,8 +2,11 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { parseTenantSubdomain } from "@bms/shared";
 import type { CustomerAccountChoice } from "@bms/shared";
+import { API_BASE_URL } from "../app/api";
 import { brandColorStyle } from "../app/brandColor";
+import { applyDocumentBranding } from "../lib/documentBranding";
 import { toUserFacingError } from "../lib/networkError";
+import { usePwaInstall } from "../pwa/usePwaInstall";
 import { CustomerAccountShell } from "./CustomerAccountShell";
 import {
   loginCustomerAccountWithPin,
@@ -22,6 +25,10 @@ import {
 import { CustomerPinRecoverForm } from "./CustomerPinRecoverForm";
 import { CustomerPinSetupForm } from "./CustomerPinSetupForm";
 import { CustomerAccountLoader } from "./CustomerAccountLoader";
+import {
+  CustomerInstallPrompt,
+  readCustomerInstallDismissed
+} from "./CustomerInstallPrompt";
 import { CustomerAccountHomePage } from "./pages/CustomerAccountHomePage";
 import { CustomerAccountNotificationsPage } from "./pages/CustomerAccountNotificationsPage";
 import { CustomerAccountPassbookPage } from "./pages/CustomerAccountPassbookPage";
@@ -70,6 +77,8 @@ export function CustomerAccountApp() {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [holdSplash, setHoldSplash] = useState(() => Boolean(readCustomerAccountToken()));
+  const [installOpen, setInstallOpen] = useState(false);
+  const { installed } = usePwaInstall();
   const signedIn = Boolean(readCustomerAccountToken() && home);
   const showingLoginForm = !readCustomerAccountToken() && !otpSent;
 
@@ -120,6 +129,30 @@ export function CustomerAccountApp() {
     writeCustomerAccountSubdomain(subdomain);
     void hydrate({ subdomain });
   }, [hydrate, subdomain]);
+
+  useEffect(() => {
+    const companyName = status?.name || subdomain;
+    if (!companyName) {
+      return;
+    }
+    applyDocumentBranding({
+      companyName,
+      pagePrefix: "Customer account",
+      logoUrl: status?.logoUrl,
+      brandColor: status?.brandColor,
+      subdomain,
+      tenantId: status?.tenantId,
+      apiBaseUrl: API_BASE_URL,
+      audience: "customer"
+    });
+  }, [status?.name, status?.logoUrl, status?.brandColor, status?.tenantId, subdomain]);
+
+  useEffect(() => {
+    if (installed || readCustomerInstallDismissed() || !showingLoginForm || !status?.enabled) {
+      return;
+    }
+    setInstallOpen(true);
+  }, [installed, showingLoginForm, status?.enabled]);
 
   useEffect(() => {
     if (!signedIn) {
@@ -562,25 +595,33 @@ export function CustomerAccountApp() {
       );
     }
     return (
-      <CustomerAccountShell
-        companyName={companyName}
-        logoUrl={status?.logoUrl}
-        brandStyle={brandStyle}
-        home={home}
-        onRefresh={() => void refresh()}
-        refreshing={refreshing}
-        onLogout={() => void handleLogout()}
-      >
-        <Routes>
-          <Route index element={<Navigate to="home" replace />} />
-          <Route path="home" element={<CustomerAccountHomePage />} />
-          <Route path="statement" element={<CustomerAccountStatementPage />} />
-          <Route path="passbook" element={<CustomerAccountPassbookPage />} />
-          <Route path="withdraw" element={<CustomerAccountWithdrawPage />} />
-          <Route path="notifications" element={<CustomerAccountNotificationsPage />} />
-          <Route path="*" element={<Navigate to="home" replace />} />
-        </Routes>
-      </CustomerAccountShell>
+      <>
+        <CustomerAccountShell
+          companyName={companyName}
+          logoUrl={status?.logoUrl}
+          brandStyle={brandStyle}
+          home={home}
+          onRefresh={() => void refresh()}
+          refreshing={refreshing}
+          onLogout={() => void handleLogout()}
+          onInstall={() => setInstallOpen(true)}
+        >
+          <Routes>
+            <Route index element={<Navigate to="home" replace />} />
+            <Route path="home" element={<CustomerAccountHomePage />} />
+            <Route path="statement" element={<CustomerAccountStatementPage />} />
+            <Route path="passbook" element={<CustomerAccountPassbookPage />} />
+            <Route path="withdraw" element={<CustomerAccountWithdrawPage />} />
+            <Route path="notifications" element={<CustomerAccountNotificationsPage />} />
+            <Route path="*" element={<Navigate to="home" replace />} />
+          </Routes>
+        </CustomerAccountShell>
+        <CustomerInstallPrompt
+          companyName={companyName}
+          open={installOpen}
+          onClose={() => setInstallOpen(false)}
+        />
+      </>
     );
   }
 
@@ -599,8 +640,18 @@ export function CustomerAccountApp() {
       <section className="cust-login__sheet">
         {error || formError ? <p className="cust-login__error">{formError || error}</p> : null}
         {loginCard}
+        {!installed ? (
+          <button type="button" className="cust-login__text-btn" onClick={() => setInstallOpen(true)}>
+            Install customer app
+          </button>
+        ) : null}
         <p className="cust-login__powered">Powered by aabanker</p>
       </section>
+      <CustomerInstallPrompt
+        companyName={companyName}
+        open={installOpen}
+        onClose={() => setInstallOpen(false)}
+      />
     </main>
   );
 }

@@ -7,7 +7,7 @@ export const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/images/landing/hero-banking.jpg`
 export const DEFAULT_TITLE =
   "AABanker | Susu, Cooperative & Microfinance Software in Ghana";
 export const DEFAULT_DESCRIPTION =
-  "AABanker is banking management software for Ghanaian cooperatives, Susu operators, rural banks and microfinance institutions. Run field collections, teller counters, agency banking, loans, vault close and SHA-256 audit trails in one system.";
+  "AABanker is banking management software for Ghanaian cooperatives, Susu operators, rural banks and microfinance institutions. Run field collections, teller counters, agency banking, loans, vault close, SHA-256 audit trails, and a customer app for balances, statements, and withdrawals in one system.";
 
 export type MarketingPageSlug =
   | "susu-management-software-ghana"
@@ -241,7 +241,7 @@ export const MARKETING_PAGES: MarketingSolutionPage[] = [
 export const FAQ_ITEMS: Array<{ q: string; a: string }> = [
   {
     q: "What is AABanker?",
-    a: "AABanker is a banking management system for Ghanaian cooperatives, Susu operators, rural banks, and microfinance institutions. It covers field collections, teller counters, agency banking, loans, investments, payroll, and end-of-day vault close."
+    a: "AABanker is a banking management system for Ghanaian cooperatives, Susu operators, rural banks, and microfinance institutions. It covers field collections, teller counters, agency banking, loans, investments, payroll, end-of-day vault close, and a customer app for balances, statements, and withdrawals."
   },
   {
     q: "Where is AABanker used?",
@@ -249,7 +249,7 @@ export const FAQ_ITEMS: Array<{ q: string; a: string }> = [
   },
   {
     q: "Who is AABanker for?",
-    a: "Field agents (mobilizers), tellers, coordinators, accountants, credit officers, owners, and auditors in multi-branch savings and credit institutions."
+    a: "Field agents (mobilizers), tellers, coordinators, accountants, credit officers, owners, auditors, and customers in multi-branch savings and credit institutions."
   },
   {
     q: "Does AABanker work for Susu collectors without internet?",
@@ -262,6 +262,10 @@ export const FAQ_ITEMS: Array<{ q: string; a: string }> = [
   {
     q: "Is customer data isolated per cooperative?",
     a: "Yes. AABanker is multi-tenant. Each cooperative (tenant) has its own members, branches, users, and books. Company subdomains such as yourco.aabanker.com open that tenant’s login."
+  },
+  {
+    q: "How do customers install the AABanker customer app?",
+    a: "Open the company page, tap Customer account on the sign-in screen, then tap Install app. Customers can also use Install app in the customer menu. After install, the home-screen icon opens straight to the customer account so they can sign in with phone and PIN."
   }
 ];
 

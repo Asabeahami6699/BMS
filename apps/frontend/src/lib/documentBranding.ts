@@ -9,6 +9,8 @@ const DEFAULT_APPLE_ICON = "/icons/icon-180.png";
 const DEFAULT_MANIFEST = "/manifest.webmanifest";
 const ACTIVE_BRAND_STORAGE_KEY = "bms.activeBrand.v1";
 
+export type DocumentBrandingAudience = "staff" | "customer";
+
 export type DocumentBrandingOptions = {
   companyName?: string;
   pagePrefix?: string;
@@ -17,7 +19,18 @@ export type DocumentBrandingOptions = {
   subdomain?: string | null;
   tenantId?: string | null;
   apiBaseUrl?: string;
+  audience?: DocumentBrandingAudience;
 };
+
+function currentAudience(explicit?: DocumentBrandingAudience): DocumentBrandingAudience {
+  if (explicit) {
+    return explicit;
+  }
+  if (typeof window !== "undefined" && window.location.pathname.startsWith("/account")) {
+    return "customer";
+  }
+  return "staff";
+}
 
 type CachedActiveBrand = {
   name: string;
@@ -324,6 +337,7 @@ async function applyFallbackBlobManifest(options: {
   logo?: string;
   brandColor?: string;
   signature: string;
+  audience?: DocumentBrandingAudience;
 }): Promise<void> {
   if (typeof window === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined") {
     return;
@@ -359,12 +373,16 @@ async function applyFallbackBlobManifest(options: {
     );
   }
 
+  const customerApp = options.audience === "customer";
+  const startPath = customerApp ? "/account" : "/";
   const manifest = {
-    id: `${origin}/`,
+    id: `${origin}${startPath}`,
     name: options.company,
     short_name: deriveShortName(options.company),
-    description: `${options.company} — Staff & Operations Portal`,
-    start_url: `${origin}/`,
+    description: customerApp
+      ? `${options.company} — Customer account`
+      : `${options.company} — Staff & Operations Portal`,
+    start_url: `${origin}${startPath}`,
     scope: `${origin}/`,
     display: "standalone",
     display_override: ["standalone", "minimal-ui"],
@@ -409,7 +427,8 @@ export function bootstrapDocumentBrandingFromCache(apiBaseUrl?: string): void {
         logoUrl: cachedHost.logoUrl,
         brandColor: cachedHost.brandColor,
         subdomain: hostSub,
-        apiBaseUrl
+        apiBaseUrl,
+        audience: currentAudience()
       });
     }
     return;
@@ -423,7 +442,8 @@ export function bootstrapDocumentBrandingFromCache(apiBaseUrl?: string): void {
       brandColor: active.brandColor,
       subdomain: active.subdomain,
       tenantId: active.tenantId,
-      apiBaseUrl
+      apiBaseUrl,
+      audience: currentAudience()
     });
   }
 }
@@ -440,6 +460,7 @@ export function applyDocumentBranding(options: DocumentBrandingOptions): void {
   const company = options.companyName?.trim();
   const logo = options.logoUrl?.trim();
   const brandColor = options.brandColor?.trim();
+  const audience = currentAudience(options.audience);
   const sub = options.subdomain?.trim().toLowerCase() || undefined;
   const tenantId =
     options.tenantId?.trim() && options.tenantId.trim() !== "platform"
@@ -451,7 +472,10 @@ export function applyDocumentBranding(options: DocumentBrandingOptions): void {
     document.title = options.pagePrefix ? `${options.pagePrefix} · ${company}` : company;
     setMetaContent("application-name", company);
     setMetaContent("apple-mobile-web-app-title", deriveShortName(company));
-    setMetaContent("description", `${company} — Staff & Operations Portal`);
+    setMetaContent(
+      "description",
+      audience === "customer" ? `${company} — Customer account` : `${company} — Staff & Operations Portal`
+    );
 
     writeActiveBrandCache({
       name: company,
@@ -461,7 +485,7 @@ export function applyDocumentBranding(options: DocumentBrandingOptions): void {
       brandColor
     });
 
-    const signature = `${sub ?? ""}|${tenantId ?? ""}|${company}|${brandColor ?? ""}|${logo ?? ""}`;
+    const signature = `${sub ?? ""}|${tenantId ?? ""}|${company}|${brandColor ?? ""}|${logo ?? ""}|${audience}`;
     const v = shortHash(signature);
     const idQuery = sub
       ? `subdomain=${encodeURIComponent(sub)}`
@@ -493,8 +517,9 @@ export function applyDocumentBranding(options: DocumentBrandingOptions): void {
         activeManifestSignature = signature;
         revokeBlobManifestSoon();
         const originParam = encodeURIComponent(window.location.origin);
+        const startFlag = audience === "customer" ? "&start=account" : "";
         setManifestLink(
-          `${pwaBase}/manifest.webmanifest?${idQuery}&origin=${originParam}${sameOriginFlag}&v=${v}`
+          `${pwaBase}/manifest.webmanifest?${idQuery}&origin=${originParam}${sameOriginFlag}&v=${v}${startFlag}`
         );
       }
       return;
@@ -506,7 +531,7 @@ export function applyDocumentBranding(options: DocumentBrandingOptions): void {
       setBrandAppleIcon(logo);
     }
     if (signature !== activeManifestSignature) {
-      void applyFallbackBlobManifest({ company, logo, brandColor, signature });
+      void applyFallbackBlobManifest({ company, logo, brandColor, signature, audience });
     }
     return;
   }
