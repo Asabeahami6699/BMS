@@ -338,6 +338,7 @@ export type BalanceDisclosure = {
   fieldAgentName?: string;
   /** Field-agent Susu request — coordinator → teller; not Customer Service. */
   isFieldAgentRequest?: boolean;
+  requestSource?: "field_agent" | "customer_app";
   requestType: CustomerRequestType;
   status:
     | "pending"
@@ -346,7 +347,8 @@ export type BalanceDisclosure = {
     | "completed"
     | "approved"
     | "rejected"
-    | "expired";
+    | "expired"
+    | "cancelled";
   balanceAmount?: number;
   withdrawalAmount?: number;
   fulfillmentMode?: WithdrawalFulfillmentMode;
@@ -357,6 +359,7 @@ export type BalanceDisclosure = {
   rejectedReason?: string;
   momoNumber?: string;
   momoAccountName?: string;
+  momoNetwork?: "MTN" | "VOD" | "ATL";
   payoutReference?: string;
   transactionProofImage?: string;
   generatedReceiptImage?: string;
@@ -1410,6 +1413,7 @@ export type CompanyProfile = {
   savingsOpeningFeeGhs?: number;
   susuLoanBridgeEnabled?: boolean;
   customerAccountEnabled?: boolean;
+  customerWithdrawalEnabled?: boolean;
 };
 
 export async function getApprovalWorkflow(): Promise<import("@bms/shared").ApprovalWorkflow> {
@@ -1446,6 +1450,7 @@ export async function updateCompanyProfile(body: {
   savingsOpeningFeeGhs?: number;
   susuLoanBridgeEnabled?: boolean;
   customerAccountEnabled?: boolean;
+  customerWithdrawalEnabled?: boolean;
 }): Promise<CompanyProfile> {
   return fetchJson<CompanyProfile>(`${API_BASE_URL}/api/v1/tenant/profile`, {
     method: "PUT",
@@ -1916,6 +1921,34 @@ export async function sendTenantTestSms(body: {
     transport?: "v1" | "v2";
     messageId?: string;
   }>(`${API_BASE_URL}/api/v1/tenant/sms-settings/test`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(body)
+  });
+}
+
+export async function getTenantSmsBroadcast(): Promise<import("@bms/shared").SmsBroadcastDesk> {
+  return fetchJson(`${API_BASE_URL}/api/v1/tenant/sms-settings/broadcast`, {
+    headers: authHeaders()
+  });
+}
+
+export async function saveTenantSmsBroadcastTemplate(body: {
+  topic: import("@bms/shared").SmsBroadcastTopic;
+  body: string;
+}): Promise<import("@bms/shared").SmsBroadcastTemplate> {
+  return fetchJson(`${API_BASE_URL}/api/v1/tenant/sms-settings/broadcast/template`, {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(body)
+  });
+}
+
+export async function sendTenantSmsBroadcast(body: {
+  topic: import("@bms/shared").SmsBroadcastTopic;
+  body: string;
+}): Promise<import("@bms/shared").SmsBroadcastSendResult> {
+  return fetchJson(`${API_BASE_URL}/api/v1/tenant/sms-settings/broadcast/send`, {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify(body)
@@ -3128,6 +3161,14 @@ export async function listCustomers(options?: { light?: boolean }): Promise<Cust
 /** Full customer including profile / ID photos (not returned by light list endpoints). */
 export async function getCustomer(customerId: string): Promise<Customer> {
   return fetchJson<Customer>(`${API_BASE_URL}/api/v1/customers/${encodeURIComponent(customerId)}`, {
+    headers: authHeaders()
+  });
+}
+
+export async function getCustomerAccountPinStatus(
+  customerId: string
+): Promise<import("@bms/shared").CustomerAccountStaffPinStatus> {
+  return fetchJson(`${API_BASE_URL}/api/v1/customers/${encodeURIComponent(customerId)}/account-pin`, {
     headers: authHeaders()
   });
 }

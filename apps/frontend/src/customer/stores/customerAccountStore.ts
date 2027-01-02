@@ -1,9 +1,13 @@
 import { create } from "zustand";
 import type {
   CustomerAccountHome,
+  CustomerAccountMomoLookupResult,
+  CustomerAccountMomoNetwork,
+  CustomerAccountNotification,
   CustomerAccountPublicStatus,
   CustomerAccountSecurityQuestionId,
   CustomerAccountStatementLine,
+  CustomerAccountWithdrawal,
   SusuCustomerCycleSummary
 } from "@bms/shared";
 import { toUserFacingError } from "../../lib/networkError";
@@ -18,9 +22,15 @@ import {
   getCustomerAccountPassbook,
   getCustomerAccountStatement,
   getCustomerAccountStatus,
+  listCustomerAccountNotifications,
+  listCustomerAccountWithdrawals,
   lockCustomerAccountBalance,
+  lookupCustomerAccountMomo,
+  markCustomerAccountNotificationsRead,
   readCustomerAccountToken,
   recoverCustomerAccountPin,
+  cancelCustomerAccountWithdrawal,
+  requestCustomerAccountWithdrawal,
   setupCustomerAccountPin,
   setupCustomerAccountSecurityQuestion,
   startCustomerAccountPinRecovery,
@@ -43,6 +53,8 @@ type CustomerAccountState = {
   home: CustomerAccountHome | null;
   statement: CustomerAccountStatementLine[];
   passbook: PassbookPayload | null;
+  withdrawals: CustomerAccountWithdrawal[];
+  notifications: CustomerAccountNotification[];
   loading: boolean;
   refreshing: boolean;
   error: string | null;
@@ -68,6 +80,20 @@ type CustomerAccountState = {
   startPinRecovery: () => Promise<{ question: string; pinLocked: boolean; securityLocked: boolean }>;
   recoverPin: (securityAnswer: string, pin: string, confirmPin: string) => Promise<void>;
   switchAccount: (customerId: string) => Promise<void>;
+  lookupMomo: (
+    phone: string,
+    network: CustomerAccountMomoNetwork
+  ) => Promise<CustomerAccountMomoLookupResult>;
+  submitWithdrawal: (input: {
+    pin: string;
+    amount: number;
+    fulfillmentMode: "next_day_cash" | "momo";
+    momoNumber?: string;
+    momoNetwork?: CustomerAccountMomoNetwork;
+    momoAccountName?: string;
+  }) => Promise<CustomerAccountWithdrawal>;
+  cancelWithdrawal: (id: string, pin: string) => Promise<CustomerAccountWithdrawal>;
+  markNotificationsRead: (id?: string) => Promise<void>;
   clear: () => void;
 };
 
@@ -79,13 +105,20 @@ async function loadAll(): Promise<{
   home: CustomerAccountHome;
   statement: CustomerAccountStatementLine[];
   passbook: PassbookPayload;
+  withdrawals: CustomerAccountWithdrawal[] | null;
+  notifications: CustomerAccountNotification[];
 }> {
-  const [home, statement, passbook] = await Promise.all([
+  const [home, statement, passbook, notifications] = await Promise.all([
     getCustomerAccountHome(),
     getCustomerAccountStatement(),
-    getCustomerAccountPassbook()
+    getCustomerAccountPassbook(),
+    listCustomerAccountNotifications().catch(() => [])
   ]);
-  return { home, statement, passbook };
+  let withdrawals: CustomerAccountWithdrawal[] | null = [];
+  if (home.withdrawalEnabled) {
+    withdrawals = await listCustomerAccountWithdrawals().catch(() => null);
+  }
+  return { home, statement, passbook, withdrawals, notifications };
 }
 
 export const useCustomerAccountStore = create<CustomerAccountState>((set, get) => ({
@@ -94,6 +127,8 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
   home: null,
   statement: [],
   passbook: null,
+  withdrawals: [],
+  notifications: [],
   loading: false,
   refreshing: false,
   error: null,
@@ -125,7 +160,7 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
       return;
     }
     if (inFlight) {
-      return inFlight;
+      await inFlight;
     }
     set({ loading: !get().home, refreshing: Boolean(get().home), error: null });
     inFlight = loadAll()
@@ -134,6 +169,8 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
           home: payload.home,
           statement: payload.statement,
           passbook: payload.passbook,
+          withdrawals: payload.withdrawals ?? get().withdrawals,
+          notifications: payload.notifications,
           loading: false,
           refreshing: false,
           lastFetchedAt: Date.now(),
@@ -164,8 +201,8 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
 
   startLiveSync: () => {
     liveSync.start({
-      getTenantId: () => get().home?.id ?? "customer-account",
-      tables: ["ledger_entries", "customers"],
+      getTenantId: () => get().status?.tenantId ?? get().subdomain ?? "customer-account",
+      tables: ["ledger_entries", "customers", "customer_balance_disclosures", "customer_account_notifications"],
       onRefresh: () => {
         void get().refreshSilent();
       }
@@ -238,6 +275,8 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
       home,
       statement: [],
       passbook: null,
+      withdrawals: [],
+      notifications: [],
       lastFetchedAt: null
     });
     if (inFlight) {
@@ -246,11 +285,49 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
     await get().refresh();
   },
 
+  lookupMomo: async (phone, network) => lookupCustomerAccountMomo(phone, network),
+
+  submitWithdrawal: async (input) => {
+    const created = await requestCustomerAccountWithdrawal(input);
+    set({
+      withdrawals: [created, ...get().withdrawals.filter((row) => row.id !== created.id)],
+      lastFetchedAt: null
+    });
+    await get().refresh();
+    return created;
+  },
+
+  cancelWithdrawal: async (id, pin) => {
+    const cancelled = await cancelCustomerAccountWithdrawal(id, pin);
+    set({
+      withdrawals: get().withdrawals.map((row) => (row.id === cancelled.id ? cancelled : row)),
+      lastFetchedAt: null
+    });
+    await get().refresh();
+    return cancelled;
+  },
+
+  markNotificationsRead: async (id) => {
+    const notifications = await markCustomerAccountNotificationsRead(id);
+    const home = get().home;
+    set({
+      notifications,
+      home: home
+        ? {
+            ...home,
+            unreadNotificationCount: notifications.filter((item) => !item.readAt).length
+          }
+        : home
+    });
+  },
+
   clear: () => {
     set({
       home: null,
       statement: [],
       passbook: null,
+      withdrawals: [],
+      notifications: [],
       lastFetchedAt: null,
       error: null
     });

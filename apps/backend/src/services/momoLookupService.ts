@@ -357,10 +357,7 @@ export async function resolveGhanaMomoAccountName(input: {
       network,
       networkLabel,
       accountName: null,
-      message:
-        payload.message && payload.message.trim().length > 0
-          ? `${payload.message.trim()}. Check the network or enter the account name manually.`
-          : "Could not auto-verify this MoMo number. Check the network or enter the name manually."
+      message: "Number and provider do not match. Check the MoMo number and choose MTN, Telecel, or AirtelTigo."
     };
   } catch (error) {
     const isAbort = error instanceof Error && error.name === "AbortError";
@@ -372,8 +369,8 @@ export async function resolveGhanaMomoAccountName(input: {
       networkLabel,
       accountName: null,
       message: isAbort
-        ? "MoMo lookup timed out. You can try again or enter the account name manually."
-        : "MoMo lookup is temporarily unavailable. Enter the account name manually."
+        ? "MoMo lookup timed out. Check the number and provider, then try again."
+        : "MoMo lookup is temporarily unavailable. Check the number and provider, then try again."
     };
   } finally {
     clearTimeout(timeout);

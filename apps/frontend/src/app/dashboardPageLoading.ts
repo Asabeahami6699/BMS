@@ -25,6 +25,7 @@ import { useAuditLogsStore } from "./stores/auditLogsStore";
 import { usePlatformAdminStore } from "./stores/platformAdminStore";
 import { usePlatformSmsUsageStore } from "./stores/platformSmsUsageStore";
 import { useSmsUsageStore } from "./stores/smsUsageStore";
+import { useSmsBroadcastStore } from "./stores/smsBroadcastStore";
 import { usePlatformBackupsStore } from "./stores/platformBackupsStore";
 import { usePlatformMigrationStore } from "./stores/platformMigrationStore";
 import { useRoleManagementStore } from "./stores/roleManagementStore";
@@ -187,7 +188,8 @@ function settingsWorkspaceLoading(path: string): boolean {
       s.section.notifications.loading ||
       s.messageLogLoading ||
       s.savingNotifications ||
-      useSmsUsageStore.getState().loading
+      useSmsUsageStore.getState().loading ||
+      useSmsBroadcastStore.getState().loading
     );
   }
   if (path === "settings/subscription") {
@@ -589,6 +591,7 @@ const WATCHED_STORES: StoreLike[] = [
   usePlatformAdminStore,
   usePlatformSmsUsageStore,
   useSmsUsageStore,
+  useSmsBroadcastStore,
   usePlatformBackupsStore,
   usePlatformMigrationStore,
   useSettingsWorkspaceStore,

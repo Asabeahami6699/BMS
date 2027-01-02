@@ -102,6 +102,8 @@ export function ledgerDisplayReason(notes?: string | null): string | undefined {
     .replace(/\s*susu_comm_tx:[0-9a-f-]+/gi, "")
     .replace(/\s*·\s*susu_comm_refund:[0-9a-f-]+/gi, "")
     .replace(/\s*susu_comm_refund:[0-9a-f-]+/gi, "")
+    .replace(/\s*·\s*disclosure:[0-9a-f-]+/gi, "")
+    .replace(/\s*disclosure:[0-9a-f-]+/gi, "")
     .replace(/\s+/g, " ")
     .trim();
   return cleaned || undefined;

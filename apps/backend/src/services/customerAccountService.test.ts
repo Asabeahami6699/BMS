@@ -2,7 +2,10 @@ import request from "supertest";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { upsertTenantInStore } from "./authStore.js";
-import { setCustomerAccountEnabledForTests } from "./customerAccountService.js";
+import {
+  setCustomerAccountEnabledForTests,
+  setCustomerWithdrawalEnabledForTests
+} from "./customerAccountService.js";
 import { resolveTestBranchId } from "../testHelpers.js";
 
 const app = createApp();
@@ -119,7 +122,7 @@ describe("customer account portal", () => {
     expect(staffLedger.status).toBe(401);
   });
 
-  it("keeps a separate PIN on each account and hides batch ids from the customer statement", async () => {
+  it("uses one PIN for every account on the phone and hides batch ids from the customer statement", async () => {
     const sharedPhone = `0245${String(Date.now()).slice(-6)}`;
     const first = await request(app)
       .post("/api/v1/customers")
@@ -205,22 +208,11 @@ describe("customer account portal", () => {
       .send({ customerId: second.body.id });
     expect(switched.status, switched.body.error).toBe(200);
     expect(switched.body.id).toBe(second.body.id);
-    expect(switched.body.pinSet).toBe(false);
+    expect(switched.body.pinSet).toBe(true);
     expect(switched.body.balanceVisible).toBe(false);
     expect(switched.body.linkedAccounts.length).toBeGreaterThan(1);
 
-    const reused = await request(app)
-      .post("/api/v1/public/customer-account/pin/setup")
-      .set("Authorization", `Bearer ${token}`)
-      .send({
-        pin: "258014",
-        confirmPin: "258014",
-        securityQuestion: "mother_first",
-        securityAnswer: "Ama"
-      });
-    expect(reused.status).toBe(400);
-
-    const setupSecond = await request(app)
+    const setupAgain = await request(app)
       .post("/api/v1/public/customer-account/pin/setup")
       .set("Authorization", `Bearer ${token}`)
       .send({
@@ -229,9 +221,15 @@ describe("customer account portal", () => {
         securityQuestion: "mother_first",
         securityAnswer: "Ama"
       });
-    expect(setupSecond.status, setupSecond.body.error).toBe(200);
-    expect(setupSecond.body.pinSet).toBe(true);
-    expect(setupSecond.body.id).toBe(second.body.id);
+    expect(setupAgain.status).toBe(400);
+
+    const unlockSecond = await request(app)
+      .post("/api/v1/public/customer-account/pin/unlock")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ pin: "258014", scope: "balance" });
+    expect(unlockSecond.status, unlockSecond.body.error).toBe(200);
+    expect(unlockSecond.body.pinSet).toBe(true);
+    expect(unlockSecond.body.id).toBe(second.body.id);
 
     const started = await request(app).post("/api/v1/public/customer-account/login/start").send({
       subdomain: "tenant-demo",
@@ -244,11 +242,23 @@ describe("customer account portal", () => {
     const pinLogin = await request(app).post("/api/v1/public/customer-account/login/pin").send({
       subdomain: "tenant-demo",
       phone: sharedPhone,
-      customerId: first.body.id,
       pin: "258014"
     });
     expect(pinLogin.status, pinLogin.body.error).toBe(200);
     expect(pinLogin.body.customer.id).toBe(first.body.id);
+
+    const staffPinSecond = await request(app)
+      .get(`/api/v1/customers/${second.body.id}/account-pin`)
+      .set(adminHeaders(branchId));
+    expect(staffPinSecond.status, staffPinSecond.body.error).toBe(200);
+    expect(staffPinSecond.body.pinSet).toBe(true);
+
+    const staffPinOpen = await request(app)
+      .get(`/api/v1/customers/${first.body.id}/account-pin`)
+      .set(adminHeaders(branchId));
+    expect(staffPinOpen.status, staffPinOpen.body.error).toBe(200);
+    expect(staffPinOpen.body.pinSet).toBe(true);
+    expect(staffPinOpen.body.pinLocked).toBe(false);
 
     for (let i = 0; i < 3; i += 1) {
       const wrong = await request(app).post("/api/v1/public/customer-account/login/pin").send({
@@ -267,6 +277,25 @@ describe("customer account portal", () => {
     });
     expect(locked.status).toBe(400);
     expect(String(locked.body.error)).toMatch(/locked/i);
+
+    const staffPinLocked = await request(app)
+      .get(`/api/v1/customers/${first.body.id}/account-pin`)
+      .set(adminHeaders(branchId));
+    expect(staffPinLocked.status, staffPinLocked.body.error).toBe(200);
+    expect(staffPinLocked.body.pinSet).toBe(true);
+    expect(staffPinLocked.body.pinLocked).toBe(true);
+    expect(staffPinLocked.body.failedAttempts).toBe(3);
+
+    const coordinatorPinDenied = await request(app)
+      .get(`/api/v1/customers/${first.body.id}/account-pin`)
+      .set({
+        "x-user-id": "test-coordinator",
+        "x-tenant-id": "tenant-demo",
+        "x-role": "coordinator",
+        "x-scope-type": "branch",
+        "x-branch-id": branchId
+      });
+    expect(coordinatorPinDenied.status).toBe(403);
 
     const reusedOldPin = await request(app).post("/api/v1/public/customer-account/login/recover").send({
       subdomain: "tenant-demo",
@@ -311,5 +340,181 @@ describe("customer account portal", () => {
       .post(`/api/v1/customers/${first.body.id}/account-pin/reset`)
       .set(adminHeaders(branchId));
     expect(staffReset.status, staffReset.body.error).toBe(200);
+
+    const staffPinCleared = await request(app)
+      .get(`/api/v1/customers/${first.body.id}/account-pin`)
+      .set(adminHeaders(branchId));
+    expect(staffPinCleared.status, staffPinCleared.body.error).toBe(200);
+    expect(staffPinCleared.body.pinSet).toBe(false);
+    expect(staffPinCleared.body.pinLocked).toBe(false);
+
+    const staffPinSecondCleared = await request(app)
+      .get(`/api/v1/customers/${second.body.id}/account-pin`)
+      .set(adminHeaders(branchId));
+    expect(staffPinSecondCleared.status, staffPinSecondCleared.body.error).toBe(200);
+    expect(staffPinSecondCleared.body.pinSet).toBe(false);
+  });
+
+  it("lets a customer request a withdrawal with PIN only, MoMo provider lookup, and notifications", async () => {
+    setCustomerWithdrawalEnabledForTests("tenant-demo", true);
+    const withdrawPhone = `0246${String(Date.now()).slice(-6)}`;
+    const created = await request(app)
+      .post("/api/v1/customers")
+      .set(adminHeaders(branchId))
+      .send({
+        fullName: "Withdraw Customer",
+        phone: withdrawPhone,
+        homeBranchId: branchId,
+        assignedFieldAgentId: "test-field_agent",
+        dailyContributionAmount: 20
+      });
+    expect(created.status, created.body.error).toBe(201);
+
+    const deposit = await request(app)
+      .post("/api/v1/transactions")
+      .set(adminHeaders(branchId))
+      .set("Idempotency-Key", `portal-withdraw-${Date.now()}`)
+      .send({
+        customerId: created.body.id,
+        type: "daily_susu",
+        amount: 200,
+        transactionBranchId: branchId
+      });
+    expect(deposit.status, deposit.body.error).toBe(201);
+
+    const requested = await request(app).post("/api/v1/public/customer-account/otp/request").send({
+      subdomain: "tenant-demo",
+      phone: withdrawPhone
+    });
+    expect(requested.status, requested.body.error).toBe(200);
+
+    const verified = await request(app).post("/api/v1/public/customer-account/otp/verify").send({
+      subdomain: "tenant-demo",
+      phone: withdrawPhone,
+      code: requested.body.devCode
+    });
+    expect(verified.status, verified.body.error).toBe(200);
+
+    const setup = await request(app)
+      .post("/api/v1/public/customer-account/pin/setup")
+      .set("Authorization", `Bearer ${verified.body.token}`)
+      .send({
+        pin: "258014",
+        confirmPin: "258014",
+        securityQuestion: "birth_town",
+        securityAnswer: "Accra"
+      });
+    expect(setup.status, setup.body.error).toBe(200);
+    expect(setup.body.withdrawalEnabled).toBe(true);
+
+    const lookup = await request(app)
+      .post("/api/v1/public/customer-account/momo-lookup")
+      .set("Authorization", `Bearer ${verified.body.token}`)
+      .send({ phone: "0244123456", network: "MTN" });
+    expect(lookup.status, lookup.body.error).toBe(200);
+    expect(lookup.body.network).toBe("MTN");
+    expect(lookup.body.phone).toBe("0244123456");
+
+    const missingPin = await request(app)
+      .post("/api/v1/public/customer-account/withdrawals")
+      .set("Authorization", `Bearer ${verified.body.token}`)
+      .send({
+        amount: 50,
+        fulfillmentMode: "momo",
+        momoNumber: "0244123456",
+        momoNetwork: "MTN"
+      });
+    expect(missingPin.status).toBe(400);
+
+    const submitted = await request(app)
+      .post("/api/v1/public/customer-account/withdrawals")
+      .set("Authorization", `Bearer ${verified.body.token}`)
+      .send({
+        pin: "258014",
+        amount: 50,
+        fulfillmentMode: "momo",
+        momoNumber: "0244123456",
+        momoNetwork: "MTN"
+      });
+    expect(submitted.status, submitted.body.error).toBe(200);
+    expect(submitted.body.status).toBe("pending");
+    expect(submitted.body.momoNetwork).toBe("MTN");
+    expect(submitted.body.amount).toBe(50);
+
+    const duplicate = await request(app)
+      .post("/api/v1/public/customer-account/withdrawals")
+      .set("Authorization", `Bearer ${verified.body.token}`)
+      .send({
+        pin: "258014",
+        amount: 20,
+        fulfillmentMode: "next_day_cash"
+      });
+    expect(duplicate.status).toBe(400);
+
+    const listed = await request(app)
+      .get("/api/v1/public/customer-account/withdrawals")
+      .set("Authorization", `Bearer ${verified.body.token}`);
+    expect(listed.status, listed.body.error).toBe(200);
+    expect(listed.body).toHaveLength(1);
+
+    const cancelled = await request(app)
+      .post(`/api/v1/public/customer-account/withdrawals/${submitted.body.id}/cancel`)
+      .set("Authorization", `Bearer ${verified.body.token}`)
+      .send({ pin: "258014" });
+    expect(cancelled.status, cancelled.body.error).toBe(200);
+    expect(cancelled.body.status).toBe("cancelled");
+
+    const resubmitted = await request(app)
+      .post("/api/v1/public/customer-account/withdrawals")
+      .set("Authorization", `Bearer ${verified.body.token}`)
+      .send({
+        pin: "258014",
+        amount: 50,
+        fulfillmentMode: "momo",
+        momoNumber: "0244123456",
+        momoNetwork: "MTN"
+      });
+    expect(resubmitted.status, resubmitted.body.error).toBe(200);
+
+    const notifications = await request(app)
+      .get("/api/v1/public/customer-account/notifications")
+      .set("Authorization", `Bearer ${verified.body.token}`);
+    expect(notifications.status, notifications.body.error).toBe(200);
+    expect(notifications.body[0]?.title).toMatch(/Withdrawal submitted/i);
+
+    const pending = await request(app)
+      .get("/api/v1/customers/balance-disclosures/pending")
+      .set(adminHeaders(branchId));
+    expect(pending.status, pending.body.error).toBe(200);
+    const match = (pending.body as Array<{ id: string; requestSource?: string; fieldAgentId?: string }>).find(
+      (row) => row.id === resubmitted.body.id
+    );
+    expect(match?.fieldAgentId).toBe("customer-app");
+    expect(match?.requestSource).toBe("customer_app");
+
+    const approved = await request(app)
+      .patch(`/api/v1/customers/balance-disclosures/${resubmitted.body.id}/approve`)
+      .set(adminHeaders(branchId))
+      .send({});
+    expect(approved.status, approved.body.error).toBe(200);
+
+    const afterApprove = await request(app)
+      .get("/api/v1/public/customer-account/notifications")
+      .set("Authorization", `Bearer ${verified.body.token}`);
+    expect(afterApprove.status, afterApprove.body.error).toBe(200);
+    expect(
+      (afterApprove.body as Array<{ title: string }>).some((item) => /approved/i.test(item.title))
+    ).toBe(true);
+
+    setCustomerWithdrawalEnabledForTests("tenant-demo", false);
+    const blocked = await request(app)
+      .post("/api/v1/public/customer-account/withdrawals")
+      .set("Authorization", `Bearer ${verified.body.token}`)
+      .send({
+        pin: "258014",
+        amount: 10,
+        fulfillmentMode: "next_day_cash"
+      });
+    expect(blocked.status).toBe(400);
   });
 });

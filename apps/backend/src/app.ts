@@ -10,7 +10,9 @@ import { requireTenantModuleForRequest } from "./middleware/requireTenantModule.
 import {
   adminMutationRateLimit,
   globalRateLimit,
-  moneyMutationRateLimit
+  moneyMutationRateLimit,
+  customerAccountMomoLookupRateLimit,
+  customerAccountWithdrawalRateLimit
 } from "./middleware/rateLimit.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { accountLookupRouter } from "./routes/accountLookup.routes.js";
@@ -158,6 +160,8 @@ export function createApp() {
   app.use("/api/v1/public/customer-account/otp", customerAccountOtpRateLimit);
   app.use("/api/v1/public/customer-account/login", customerAccountPinRateLimit);
   app.use("/api/v1/public/customer-account/pin", customerAccountPinRateLimit);
+  app.use("/api/v1/public/customer-account/withdrawals", customerAccountWithdrawalRateLimit);
+  app.use("/api/v1/public/customer-account/momo-lookup", customerAccountMomoLookupRateLimit);
   app.use("/api/v1/public/customer-account", customerAccountRouter);
   app.use("/api/v1/auth", authRouter);
   app.use("/api/v1/account-lookup", accountLookupRouter);

@@ -2,9 +2,13 @@ import type {
   CustomerAccountChoice,
   CustomerAccountHome,
   CustomerAccountLoginStartResult,
+  CustomerAccountMomoLookupResult,
+  CustomerAccountMomoNetwork,
+  CustomerAccountNotification,
   CustomerAccountPublicStatus,
   CustomerAccountSecurityQuestionId,
   CustomerAccountStatementLine,
+  CustomerAccountWithdrawal,
   SusuCustomerCycleSummary
 } from "@bms/shared";
 import { API_BASE_URL } from "../app/api";
@@ -253,5 +257,56 @@ export async function recoverCustomerAccountPin(
   return customerFetch("/api/v1/public/customer-account/pin/recover", {
     method: "POST",
     body: JSON.stringify({ securityAnswer, pin, confirmPin })
+  });
+}
+
+export async function listCustomerAccountWithdrawals(): Promise<CustomerAccountWithdrawal[]> {
+  return customerFetch("/api/v1/public/customer-account/withdrawals");
+}
+
+export async function requestCustomerAccountWithdrawal(input: {
+  pin: string;
+  amount: number;
+  fulfillmentMode: "next_day_cash" | "momo";
+  momoNumber?: string;
+  momoNetwork?: CustomerAccountMomoNetwork;
+  momoAccountName?: string;
+}): Promise<CustomerAccountWithdrawal> {
+  return customerFetch("/api/v1/public/customer-account/withdrawals", {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
+export async function cancelCustomerAccountWithdrawal(
+  id: string,
+  pin: string
+): Promise<CustomerAccountWithdrawal> {
+  return customerFetch(`/api/v1/public/customer-account/withdrawals/${encodeURIComponent(id)}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ pin })
+  });
+}
+
+export async function lookupCustomerAccountMomo(
+  phone: string,
+  network: CustomerAccountMomoNetwork
+): Promise<CustomerAccountMomoLookupResult> {
+  return customerFetch("/api/v1/public/customer-account/momo-lookup", {
+    method: "POST",
+    body: JSON.stringify({ phone, network })
+  });
+}
+
+export async function listCustomerAccountNotifications(): Promise<CustomerAccountNotification[]> {
+  return customerFetch("/api/v1/public/customer-account/notifications");
+}
+
+export async function markCustomerAccountNotificationsRead(
+  id?: string
+): Promise<CustomerAccountNotification[]> {
+  return customerFetch("/api/v1/public/customer-account/notifications/read", {
+    method: "POST",
+    body: JSON.stringify(id ? { id } : {})
   });
 }

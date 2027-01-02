@@ -242,6 +242,90 @@ export type CustomerAccountPinRecover = z.infer<typeof customerAccountPinRecover
 export type CustomerAccountPinRecoverStart = z.infer<typeof customerAccountPinRecoverStartSchema>;
 export type CustomerAccountPinRecoverLogin = z.infer<typeof customerAccountPinRecoverLoginSchema>;
 
+export const CUSTOMER_APP_REQUESTER_ID = "customer-app";
+
+export const customerAccountMomoNetworkSchema = z.enum(["MTN", "VOD", "ATL"]);
+
+export const customerAccountMomoLookupSchema = z.object({
+  phone: z.string().trim().min(9, "Enter the MoMo number"),
+  network: customerAccountMomoNetworkSchema
+});
+
+export const customerAccountWithdrawalCancelSchema = z.object({
+  pin: customerAccountPinValueSchema
+});
+
+export const CUSTOMER_APP_CANCEL_REASON = "Cancelled by the customer";
+
+export const customerAccountWithdrawalRequestSchema = z
+  .object({
+    pin: customerAccountPinValueSchema,
+    amount: z.number().positive("Enter an amount greater than zero"),
+    fulfillmentMode: z.enum(["next_day_cash", "momo"]),
+    momoNumber: z.string().trim().min(9).optional(),
+    momoNetwork: customerAccountMomoNetworkSchema.optional(),
+    momoAccountName: z.string().trim().min(2).max(120).optional(),
+    reason: z.string().trim().min(3).max(200).optional()
+  })
+  .superRefine((data, ctx) => {
+    if (data.fulfillmentMode !== "momo") {
+      return;
+    }
+    if (!data.momoNumber) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Enter the MoMo number",
+        path: ["momoNumber"]
+      });
+    }
+    if (!data.momoNetwork) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Select MTN, Telecel, or AirtelTigo",
+        path: ["momoNetwork"]
+      });
+    }
+  });
+
+export type CustomerAccountMomoLookup = z.infer<typeof customerAccountMomoLookupSchema>;
+export type CustomerAccountWithdrawalRequest = z.infer<typeof customerAccountWithdrawalRequestSchema>;
+export type CustomerAccountWithdrawalCancel = z.infer<typeof customerAccountWithdrawalCancelSchema>;
+export type CustomerAccountMomoNetwork = z.infer<typeof customerAccountMomoNetworkSchema>;
+
+export type CustomerAccountWithdrawal = {
+  id: string;
+  amount: number;
+  fulfillmentMode: "next_day_cash" | "momo";
+  status: string;
+  requestedAt: string;
+  approvedAt?: string;
+  paidAt?: string;
+  rejectedReason?: string;
+  momoNumber?: string;
+  momoAccountName?: string;
+  momoNetwork?: CustomerAccountMomoNetwork;
+};
+
+export type CustomerAccountNotification = {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  withdrawalId?: string;
+  readAt?: string | null;
+  createdAt: string;
+};
+
+export type CustomerAccountMomoLookupResult = {
+  configured: boolean;
+  verified: boolean;
+  phone: string;
+  network: CustomerAccountMomoNetwork;
+  networkLabel: string;
+  accountName: string | null;
+  message?: string;
+};
+
 export type CustomerAccountLoginStartResult = {
   method: "otp" | "pin";
   accounts: CustomerAccountChoice[];
@@ -256,12 +340,23 @@ export type CustomerAccountChoice = {
   pinLocked?: boolean;
 };
 
+export type CustomerAccountStaffPinStatus = {
+  pinSet: boolean;
+  pinLocked: boolean;
+  securityLocked: boolean;
+  failedAttempts: number;
+};
+
 export type CustomerAccountPublicStatus = {
   enabled: boolean;
+  withdrawalEnabled?: boolean;
   name: string;
   subdomain: string;
   logoUrl?: string;
   brandColor?: string;
+  tenantId?: string;
+  officePhone?: string;
+  officeAddress?: string;
 };
 
 export type CustomerAccountHome = {
@@ -288,6 +383,13 @@ export type CustomerAccountHome = {
   loanReserveAmount?: number | null;
   dailyContributionAmount?: number | null;
   linkedAccounts?: CustomerAccountChoice[];
+  withdrawalEnabled?: boolean;
+  pendingWithdrawal?: CustomerAccountWithdrawal | null;
+  unreadNotificationCount?: number;
+  branchName?: string;
+  branchCode?: string;
+  officeAddress?: string;
+  lastSignedInAt?: string | null;
 };
 
 /** Customer-facing activity text. Internal batch ids stay off the customer app. */
@@ -303,7 +405,14 @@ export function customerAccountActivityLabel(
   if (/\bbatch\b/i.test(raw) || /batch\s*post/i.test(raw)) {
     return fallback;
   }
-  return raw;
+  const cleaned = raw
+    .replace(/\s*·\s*disclosure:[0-9a-f-]+/gi, "")
+    .replace(/\s*disclosure:[0-9a-f-]+/gi, "")
+    .trim();
+  if (/customer app withdrawal/i.test(cleaned)) {
+    return "Customer app withdrawal";
+  }
+  return cleaned || fallback;
 }
 
 export type CustomerAccountStatementLine = {

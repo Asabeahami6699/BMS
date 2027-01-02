@@ -1,12 +1,15 @@
 import {
   approveCustomerRequestSchema,
   balanceDisclosureSchema,
+  CUSTOMER_APP_CANCEL_REASON,
+  CUSTOMER_APP_REQUESTER_ID,
   formatAccountAmount,
   hasTenantModule,
   rejectBalanceDisclosureSchema,
   requestCustomerApprovalSchema,
   roleMayApprove,
   type BalanceDisclosure,
+  type CustomerAccountWithdrawal,
   type CustomerRequestType
 } from "@bms/shared";
 import { randomUUID } from "node:crypto";
@@ -124,10 +127,68 @@ type DisclosureRow = {
   paid_at: string | null;
   agent_delivered_by: string | null;
   agent_delivered_at: string | null;
+  request_source?: string | null;
+  momo_network?: string | null;
 };
 
-const DISCLOSURE_COLUMNS =
+const DISCLOSURE_COLUMNS_CORE =
   "id, tenant_id, customer_id, field_agent_id, request_type, status, balance_amount, withdrawal_amount, fulfillment_mode, requested_at, approved_at, expires_at, approved_by, request_reason, rejected_reason, momo_number, momo_account_name, payout_reference, transaction_proof_image, generated_receipt_image, paid_at, agent_delivered_by, agent_delivered_at";
+const DISCLOSURE_COLUMNS_FULL = `${DISCLOSURE_COLUMNS_CORE}, request_source, momo_network`;
+let disclosureSelectColumns = DISCLOSURE_COLUMNS_FULL;
+
+export function isCustomerAppDisclosure(row: {
+  field_agent_id?: string | null;
+  request_source?: string | null;
+}): boolean {
+  return row.field_agent_id === CUSTOMER_APP_REQUESTER_ID || row.request_source === "customer_app";
+}
+
+function rememberDisclosureColumns(message: string): boolean {
+  if (/request_source|momo_network/i.test(message) && disclosureSelectColumns !== DISCLOSURE_COLUMNS_CORE) {
+    disclosureSelectColumns = DISCLOSURE_COLUMNS_CORE;
+    return true;
+  }
+  return false;
+}
+
+function asDisclosureRows(data: unknown): DisclosureRow[] {
+  if (!Array.isArray(data)) {
+    return [];
+  }
+  return data.map((row) => asDisclosureRow(row as Record<string, unknown>));
+}
+
+async function selectDisclosureRows(
+  run: (columns: string) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+): Promise<{ data: unknown; error: { message: string } | null }> {
+  let result = await run(disclosureSelectColumns);
+  if (result.error && rememberDisclosureColumns(result.error.message)) {
+    result = await run(disclosureSelectColumns);
+  }
+  return result;
+}
+
+async function notifyCustomerAppDisclosure(
+  row: DisclosureRow,
+  input: { kind: string; title: string; body: string }
+): Promise<void> {
+  if (!isCustomerAppDisclosure(row)) {
+    return;
+  }
+  try {
+    const { notifyCustomerAccount } = await import("./customerAccountWithdrawalService.js");
+    await notifyCustomerAccount({
+      tenantId: row.tenant_id,
+      customerId: row.customer_id,
+      kind: input.kind,
+      title: input.title,
+      body: input.body,
+      withdrawalId: row.id
+    });
+  } catch {
+    // Non-blocking
+  }
+}
 
 const memoryDisclosures = new Map<string, DisclosureRow[]>();
 
@@ -196,8 +257,10 @@ function mapRow(
     customerAccountNumber?: string;
     fieldAgentName?: string;
     isFieldAgentRequest?: boolean;
+    requestSource?: "field_agent" | "customer_app";
   }
 ): BalanceDisclosure {
+  const customerApp = isCustomerAppDisclosure(row);
   const parsed = balanceDisclosureSchema.parse({
     id: row.id,
     tenantId: row.tenant_id,
@@ -206,9 +269,10 @@ function mapRow(
     customerName: extras?.customerName,
     customerPhone: extras?.customerPhone,
     customerAccountNumber: extras?.customerAccountNumber,
-    fieldAgentName: extras?.fieldAgentName,
+    fieldAgentName: customerApp ? "Customer app" : extras?.fieldAgentName,
     isFieldAgentRequest:
       extras?.isFieldAgentRequest ?? isFieldAgentRequester(row.field_agent_id),
+    requestSource: extras?.requestSource ?? (customerApp ? "customer_app" : "field_agent"),
     requestType: row.request_type ?? "balance",
     status: row.status,
     balanceAmount: row.balance_amount != null ? Number(row.balance_amount) : undefined,
@@ -222,6 +286,10 @@ function mapRow(
     rejectedReason: row.rejected_reason ?? undefined,
     momoNumber: row.momo_number ?? undefined,
     momoAccountName: row.momo_account_name ?? undefined,
+    momoNetwork:
+      row.momo_network === "MTN" || row.momo_network === "VOD" || row.momo_network === "ATL"
+        ? row.momo_network
+        : undefined,
     payoutReference: row.payout_reference ?? undefined,
     transactionProofImage: row.transaction_proof_image ?? undefined,
     generatedReceiptImage: row.generated_receipt_image ?? undefined,
@@ -331,16 +399,18 @@ async function fetchRowsForAgent(tenantId: string, fieldAgentId: string): Promis
   await expireStaleBalanceRows(tenantId);
   const supabase = getSupabaseAdminClient();
   if (supabase) {
-    const { data, error } = await supabase
-      .from("customer_balance_disclosures")
-      .select(DISCLOSURE_COLUMNS)
-      .eq("tenant_id", tenantId)
-      .eq("field_agent_id", fieldAgentId)
-      .order("requested_at", { ascending: false });
+    const { data, error } = await selectDisclosureRows((columns) =>
+      supabase
+        .from("customer_balance_disclosures")
+        .select(columns)
+        .eq("tenant_id", tenantId)
+        .eq("field_agent_id", fieldAgentId)
+        .order("requested_at", { ascending: false })
+    );
     if (error) {
       throw disclosureDbError("Failed to load customer requests", error.message);
     }
-    return (data ?? []).map((r) => asDisclosureRow(r as Record<string, unknown>));
+    return asDisclosureRows(data);
   }
 
   return getMemoryList(tenantId).filter((r) => r.field_agent_id === fieldAgentId);
@@ -349,19 +419,18 @@ async function fetchRowsForAgent(tenantId: string, fieldAgentId: string): Promis
 async function fetchPendingForTenant(tenantId: string): Promise<DisclosureRow[]> {
   const supabase = getSupabaseAdminClient();
   if (supabase) {
-    const { data, error } = await supabase
-      .from("customer_balance_disclosures")
-      .select(DISCLOSURE_COLUMNS)
-      .eq("tenant_id", tenantId)
-      .eq("status", "pending")
-      .order("requested_at", { ascending: true });
+    const { data, error } = await selectDisclosureRows((columns) =>
+      supabase
+        .from("customer_balance_disclosures")
+        .select(columns)
+        .eq("tenant_id", tenantId)
+        .eq("status", "pending")
+        .order("requested_at", { ascending: true })
+    );
     if (error) {
       throw disclosureDbError("Failed to load pending requests", error.message);
     }
-    return (data ?? []).map((r) => ({
-      ...r,
-      request_type: (r.request_type ?? "balance") as CustomerRequestType
-    })) as DisclosureRow[];
+    return asDisclosureRows(data);
   }
 
   return getMemoryList(tenantId).filter((r) => r.status === "pending");
@@ -370,12 +439,14 @@ async function fetchPendingForTenant(tenantId: string): Promise<DisclosureRow[]>
 async function getRowById(tenantId: string, id: string): Promise<DisclosureRow | undefined> {
   const supabase = getSupabaseAdminClient();
   if (supabase) {
-    const { data, error } = await supabase
-      .from("customer_balance_disclosures")
-      .select(DISCLOSURE_COLUMNS)
-      .eq("tenant_id", tenantId)
-      .eq("id", id)
-      .maybeSingle();
+    const { data, error } = await selectDisclosureRows((columns) =>
+      supabase
+        .from("customer_balance_disclosures")
+        .select(columns)
+        .eq("tenant_id", tenantId)
+        .eq("id", id)
+        .maybeSingle()
+    );
     if (error) {
       throw disclosureDbError("Failed to load customer request", error.message);
     }
@@ -676,20 +747,19 @@ async function fetchWithdrawalsForTenant(tenantId: string, limit = 300): Promise
   await expireStaleBalanceRows(tenantId);
   const supabase = getSupabaseAdminClient();
   if (supabase) {
-    const { data, error } = await supabase
-      .from("customer_balance_disclosures")
-      .select(DISCLOSURE_COLUMNS)
-      .eq("tenant_id", tenantId)
-      .eq("request_type", "withdrawal")
-      .order("requested_at", { ascending: false })
-      .limit(limit);
+    const { data, error } = await selectDisclosureRows((columns) =>
+      supabase
+        .from("customer_balance_disclosures")
+        .select(columns)
+        .eq("tenant_id", tenantId)
+        .eq("request_type", "withdrawal")
+        .order("requested_at", { ascending: false })
+        .limit(limit)
+    );
     if (error) {
       throw disclosureDbError("Failed to load withdrawal requests", error.message);
     }
-    return (data ?? []).map((r) => ({
-      ...r,
-      request_type: "withdrawal" as const
-    })) as DisclosureRow[];
+    return asDisclosureRows(data);
   }
 
   return getMemoryList(tenantId)
@@ -717,10 +787,11 @@ function enrichWithdrawalsLight(
       customerName: customer?.fullName,
       customerPhone: customer?.phone,
       customerAccountNumber: customer?.accountNumber,
-      fieldAgentName:
-        agentNameById.get(row.field_agent_id) ??
-        customer?.assignedFieldAgentName ??
-        customer?.createdByFieldAgentName,
+      fieldAgentName: isCustomerAppDisclosure(row)
+        ? "Customer app"
+        : agentNameById.get(row.field_agent_id) ??
+          customer?.assignedFieldAgentName ??
+          customer?.createdByFieldAgentName,
       isFieldAgentRequest: fieldAgentIds.has(row.field_agent_id)
     });
   });
@@ -832,17 +903,19 @@ export async function approveBalanceDisclosure(
 
     const isMomo = row.fulfillment_mode === "momo";
     const fieldAgentRequest = await isFieldAgentRequesterAsync(tenantId, row.field_agent_id);
+    const customerAppRequest = isCustomerAppDisclosure(row);
     const tenantModules = await loadTenantModules(tenantId);
     const hasBankingModule = hasTenantModule(tenantModules, "banking");
     const hasCsApproval = context.permissions?.includes("agency.withdrawals.approve");
-    // Field-agent requests, MoMo withdrawals, and Susu-only tenants (no Banking module)
+    // Field-agent requests, customer-app requests, MoMo withdrawals, and Susu-only tenants
     // always authorize directly to teller Pay now — never routed through Agency CS bank products.
-    const postsDirectly = fieldAgentRequest || isMomo || !hasBankingModule || !hasCsApproval;
+    const postsDirectly =
+      fieldAgentRequest || customerAppRequest || isMomo || !hasBankingModule || !hasCsApproval;
 
-    if (!isMomo && fieldAgentRequest) {
+    if (!isMomo && (fieldAgentRequest || customerAppRequest)) {
       if (context.role !== "admin" && context.role !== "coordinator") {
         throw new Error(
-          "Field agent cash withdrawals are approved by a coordinator (after calling the customer), then paid by the teller. Customer Service is not in this path."
+          "Cash withdrawals from the field or customer app are approved by a coordinator (after calling the customer), then paid by the teller. Customer Service is not in this path."
         );
       }
     }
@@ -878,18 +951,28 @@ export async function approveBalanceDisclosure(
         ? `${row.momo_account_name ?? "Recipient"} (${row.momo_number ?? "—"})`
         : "";
 
-      await createAgentNotification({
-        tenantId,
-        userId: row.field_agent_id,
-        customerId: row.customer_id,
-        kind: "withdrawal_request_approved",
-        title: isMomo
-          ? "MoMo withdrawal approved — awaiting teller Pay now"
-          : "Withdrawal approved — awaiting office cash",
-        body: isMomo
-          ? `${customer.fullName}: GHS ${formatAccountAmount(amount)} approved for MoMo (${momoSummary}). Teller Pay now will complete payout.`
-          : `${customer.fullName}: GHS ${formatAccountAmount(amount)} approved. Collect from the office after teller Pay now, then deliver next visit.`
-      });
+      if (customerAppRequest) {
+        await notifyCustomerAppDisclosure(row, {
+          kind: "withdrawal_approved",
+          title: isMomo ? "MoMo withdrawal approved" : "Cash withdrawal approved",
+          body: isMomo
+            ? `GHS ${formatAccountAmount(amount)} is approved. The office will send it to ${momoSummary}.`
+            : `GHS ${formatAccountAmount(amount)} is approved. Collect cash at the branch after the teller pays.`
+        });
+      } else {
+        await createAgentNotification({
+          tenantId,
+          userId: row.field_agent_id,
+          customerId: row.customer_id,
+          kind: "withdrawal_request_approved",
+          title: isMomo
+            ? "MoMo withdrawal approved — awaiting teller Pay now"
+            : "Withdrawal approved — awaiting office cash",
+          body: isMomo
+            ? `${customer.fullName}: GHS ${formatAccountAmount(amount)} approved for MoMo (${momoSummary}). Teller Pay now will complete payout.`
+            : `${customer.fullName}: GHS ${formatAccountAmount(amount)} approved. Collect from the office after teller Pay now, then deliver next visit.`
+        });
+      }
 
       try {
         await notifyTenantStaff({
@@ -898,11 +981,17 @@ export async function approveBalanceDisclosure(
           kind: "withdrawal_ready_for_teller",
           customerId: row.customer_id,
           title: isMomo
-            ? "Field MoMo withdrawal ready — Pay now"
-            : "Field withdrawal ready — Pay now",
+            ? customerAppRequest
+              ? "Customer MoMo withdrawal ready — Pay now"
+              : "Field MoMo withdrawal ready — Pay now"
+            : customerAppRequest
+              ? "Customer cash withdrawal ready — Pay now"
+              : "Field withdrawal ready — Pay now",
           body: isMomo
             ? `${customer.fullName}: GHS ${formatAccountAmount(amount)} → MoMo ${momoSummary} — pay from Branch counter till.`
-            : `${customer.fullName}: GHS ${formatAccountAmount(amount)} — pay from Branch counter till, then agent delivers next visit.`
+            : customerAppRequest
+              ? `${customer.fullName}: GHS ${formatAccountAmount(amount)} — pay from Branch counter till. Customer collects at the branch.`
+              : `${customer.fullName}: GHS ${formatAccountAmount(amount)} — pay from Branch counter till, then agent delivers next visit.`
         });
       } catch {
         // Non-blocking
@@ -1029,16 +1118,26 @@ export async function rejectBalanceDisclosure(
   const updated: DisclosureRow = { ...row, ...patch, status: "rejected" };
   const isWithdrawal = row.request_type === "withdrawal";
 
-  await createAgentNotification({
-    tenantId,
-    userId: row.field_agent_id,
-    customerId: row.customer_id,
-    kind: isWithdrawal ? "withdrawal_request_rejected" : "balance_disclosure_rejected",
-    title: isWithdrawal ? "Withdrawal declined" : "Balance request declined",
-    body: customer
-      ? `${customer.fullName}${parsed.reason ? ` — ${parsed.reason}` : ""}`
-      : "Your coordinator declined this request."
-  });
+  if (isCustomerAppDisclosure(row)) {
+    await notifyCustomerAppDisclosure(row, {
+      kind: "withdrawal_declined",
+      title: "Withdrawal declined",
+      body: parsed.reason
+        ? `Your withdrawal was declined. ${parsed.reason}`
+        : "Your withdrawal was declined. Visit the office if you need help."
+    });
+  } else {
+    await createAgentNotification({
+      tenantId,
+      userId: row.field_agent_id,
+      customerId: row.customer_id,
+      kind: isWithdrawal ? "withdrawal_request_rejected" : "balance_disclosure_rejected",
+      title: isWithdrawal ? "Withdrawal declined" : "Balance request declined",
+      body: customer
+        ? `${customer.fullName}${parsed.reason ? ` — ${parsed.reason}` : ""}`
+        : "Your coordinator declined this request."
+    });
+  }
 
   return mapRow(updated, { customerName: customer?.fullName });
 }
@@ -1077,17 +1176,21 @@ export async function markAgentWithdrawalDelivered(
 
   const supabase = getSupabaseAdminClient();
   if (supabase) {
-    const { data: updatedRows, error } = await supabase
-      .from("customer_balance_disclosures")
-      .update(patch)
-      .eq("tenant_id", tenantId)
-      .eq("id", disclosureId)
-      .eq("field_agent_id", fieldAgentId)
-      .select(DISCLOSURE_COLUMNS);
+    const { data: updatedRows, error } = await selectDisclosureRows((columns) =>
+      supabase
+        .from("customer_balance_disclosures")
+        .update(patch)
+        .eq("tenant_id", tenantId)
+        .eq("id", disclosureId)
+        .eq("field_agent_id", fieldAgentId)
+        .select(columns)
+    );
     if (error) {
       throw disclosureDbError("Failed to confirm delivery", error.message);
     }
-    const saved = updatedRows?.[0] as Record<string, unknown> | undefined;
+    const saved = Array.isArray(updatedRows)
+      ? (updatedRows[0] as Record<string, unknown> | undefined)
+      : undefined;
     if (!saved?.agent_delivered_at) {
       throw new Error(
         "Delivery was not saved. Apply Supabase migration 092_agent_withdrawal_delivered.sql and retry."
@@ -1154,4 +1257,199 @@ export async function markAgentWithdrawalsDeliveredBulk(
     results.push(await markAgentWithdrawalDelivered(tenantId, fieldAgentId, row.id));
   }
   return results;
+}
+
+export async function listCustomerAccountWithdrawalRows(
+  tenantId: string,
+  customerId: string
+): Promise<DisclosureRow[]> {
+  await expireStaleBalanceRows(tenantId);
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const { data, error } = await selectDisclosureRows((columns) =>
+      supabase
+        .from("customer_balance_disclosures")
+        .select(columns)
+        .eq("tenant_id", tenantId)
+        .eq("customer_id", customerId)
+        .eq("request_type", "withdrawal")
+        .order("requested_at", { ascending: false })
+        .limit(40)
+    );
+    if (error) {
+      throw disclosureDbError("Failed to load withdrawals", error.message);
+    }
+    return asDisclosureRows(data);
+  }
+  return getMemoryList(tenantId)
+    .filter((r) => r.customer_id === customerId && r.request_type === "withdrawal")
+    .sort((a, b) => new Date(b.requested_at).getTime() - new Date(a.requested_at).getTime());
+}
+
+export function isOpenCustomerWithdrawal(row: DisclosureRow): boolean {
+  if (row.request_type !== "withdrawal") {
+    return false;
+  }
+  if (row.status === "pending") {
+    return true;
+  }
+  return isActiveWithdrawalApproval(row);
+}
+
+export function mapCustomerAccountWithdrawal(row: DisclosureRow): CustomerAccountWithdrawal {
+  return {
+    id: row.id,
+    amount: Number(row.withdrawal_amount ?? 0),
+    fulfillmentMode: (row.fulfillment_mode === "momo" ? "momo" : "next_day_cash") as
+      | "next_day_cash"
+      | "momo",
+    status:
+      row.status === "rejected" && row.rejected_reason === CUSTOMER_APP_CANCEL_REASON
+        ? "cancelled"
+        : row.status,
+    requestedAt: row.requested_at,
+    approvedAt: row.approved_at ?? undefined,
+    paidAt: row.paid_at ?? undefined,
+    rejectedReason: row.rejected_reason ?? undefined,
+    momoNumber: row.momo_number ?? undefined,
+    momoAccountName: row.momo_account_name ?? undefined,
+    momoNetwork:
+      row.momo_network === "MTN" || row.momo_network === "VOD" || row.momo_network === "ATL"
+        ? row.momo_network
+        : undefined
+  };
+}
+
+export async function insertCustomerAccountWithdrawalRow(input: {
+  id: string;
+  tenantId: string;
+  customerId: string;
+  amount: number;
+  fulfillmentMode: "next_day_cash" | "momo";
+  requestedAt: string;
+  reason: string;
+  momoNumber: string | null;
+  momoAccountName: string | null;
+  momoNetwork: string | null;
+}): Promise<void> {
+  const row: DisclosureRow = {
+    id: input.id,
+    tenant_id: input.tenantId,
+    customer_id: input.customerId,
+    field_agent_id: CUSTOMER_APP_REQUESTER_ID,
+    request_type: "withdrawal",
+    status: "pending",
+    balance_amount: null,
+    withdrawal_amount: input.amount,
+    fulfillment_mode: input.fulfillmentMode,
+    requested_at: input.requestedAt,
+    approved_at: null,
+    expires_at: null,
+    approved_by: null,
+    request_reason: input.reason,
+    rejected_reason: null,
+    momo_number: input.momoNumber,
+    momo_account_name: input.momoAccountName,
+    payout_reference: null,
+    transaction_proof_image: null,
+    generated_receipt_image: null,
+    paid_at: null,
+    agent_delivered_by: null,
+    agent_delivered_at: null,
+    request_source: "customer_app",
+    momo_network: input.momoNetwork
+  };
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const payload: Record<string, unknown> = {
+      id: row.id,
+      tenant_id: row.tenant_id,
+      customer_id: row.customer_id,
+      field_agent_id: row.field_agent_id,
+      request_type: row.request_type,
+      status: row.status,
+      withdrawal_amount: row.withdrawal_amount,
+      fulfillment_mode: row.fulfillment_mode,
+      requested_at: row.requested_at,
+      request_reason: row.request_reason,
+      momo_number: row.momo_number,
+      momo_account_name: row.momo_account_name,
+      request_source: row.request_source ?? "customer_app",
+      momo_network: row.momo_network ?? null
+    };
+    const { error } = await supabase.from("customer_balance_disclosures").insert(payload);
+    if (error && /request_source|momo_network/i.test(error.message)) {
+      throw new Error(
+        "Customer withdrawal storage is not ready. Apply migration 137_customer_account_withdrawals.sql in Supabase."
+      );
+    }
+    if (error) {
+      throw disclosureDbError("Failed to submit withdrawal", error.message);
+    }
+    return;
+  }
+  setMemoryList(row.tenant_id, [row, ...getMemoryList(row.tenant_id)]);
+}
+
+export async function cancelCustomerAccountWithdrawalRow(
+  tenantId: string,
+  customerId: string,
+  disclosureId: string
+): Promise<DisclosureRow> {
+  const row = await getRowById(tenantId, disclosureId);
+  if (!row || row.customer_id !== customerId || row.request_type !== "withdrawal") {
+    throw new Error("Withdrawal request not found");
+  }
+  if (!isCustomerAppDisclosure(row)) {
+    throw new Error("Only customer-app withdrawals can be cancelled here");
+  }
+  if (row.status !== "pending") {
+    throw new Error("This request can no longer be cancelled. Call the office if you need help.");
+  }
+
+  const cancelledPatch = {
+    status: "cancelled",
+    rejected_reason: CUSTOMER_APP_CANCEL_REASON
+  };
+  const fallbackPatch = {
+    status: "rejected",
+    rejected_reason: CUSTOMER_APP_CANCEL_REASON
+  };
+
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    const first = await supabase
+      .from("customer_balance_disclosures")
+      .update(cancelledPatch)
+      .eq("tenant_id", tenantId)
+      .eq("id", disclosureId)
+      .eq("status", "pending")
+      .select("id");
+    if (first.error && /status|check/i.test(first.error.message)) {
+      const fallback = await supabase
+        .from("customer_balance_disclosures")
+        .update(fallbackPatch)
+        .eq("tenant_id", tenantId)
+        .eq("id", disclosureId)
+        .eq("status", "pending")
+        .select("id");
+      if (fallback.error) {
+        throw disclosureDbError("Failed to cancel withdrawal", fallback.error.message);
+      }
+      if (!fallback.data?.length) {
+        throw new Error("This request can no longer be cancelled. Call the office if you need help.");
+      }
+      return { ...row, ...fallbackPatch };
+    }
+    if (first.error) {
+      throw disclosureDbError("Failed to cancel withdrawal", first.error.message);
+    }
+    if (!first.data?.length) {
+      throw new Error("This request can no longer be cancelled. Call the office if you need help.");
+    }
+    return { ...row, ...cancelledPatch };
+  }
+
+  Object.assign(row, cancelledPatch);
+  return row;
 }

@@ -731,15 +731,30 @@ export async function reconcileCustomerApprovedWithdrawalDebits(
     return;
   }
 
-  const { data: rows, error } = await supabase
+  const disclosureSelect =
+    "id, status, withdrawal_amount, fulfillment_mode, payout_reference, field_agent_id, request_source, approved_by, teller_paid_by, linked_transaction_id";
+  const disclosureSelectCore =
+    "id, status, withdrawal_amount, fulfillment_mode, payout_reference, field_agent_id, approved_by, teller_paid_by, linked_transaction_id";
+  let { data, error } = await supabase
     .from("customer_balance_disclosures")
-    .select(
-      "id, status, withdrawal_amount, fulfillment_mode, payout_reference, field_agent_id, approved_by, teller_paid_by, linked_transaction_id"
-    )
+    .select(disclosureSelect)
     .eq("tenant_id", tenantId)
     .eq("customer_id", customerId)
     .eq("request_type", "withdrawal")
     .in("status", ["approved", "completed"]);
+
+  if (error && /request_source/i.test(error.message)) {
+    const fallback = await supabase
+      .from("customer_balance_disclosures")
+      .select(disclosureSelectCore)
+      .eq("tenant_id", tenantId)
+      .eq("customer_id", customerId)
+      .eq("request_type", "withdrawal")
+      .in("status", ["approved", "completed"]);
+    data = fallback.data as typeof data;
+    error = fallback.error;
+  }
+  const rows = data;
 
   if (error || !rows?.length) {
     return;
@@ -766,10 +781,16 @@ export async function reconcileCustomerApprovedWithdrawalDebits(
 
     const mode = row.fulfillment_mode as string | null;
     const ref = row.payout_reference as string | null;
+    const customerApp =
+      String(row.field_agent_id ?? "") === "customer-app" || String(row.request_source ?? "") === "customer_app";
     const notes =
       status === "completed"
-        ? `Teller cash payout · field agent · req ${String(row.id).slice(0, 8)}`
-        : `Field agent withdrawal approved (${mode ?? "cash"}) · req ${String(row.id).slice(0, 8)}${ref?.trim() ? ` · Ref ${ref.trim()}` : ""}`;
+        ? customerApp
+          ? `Customer app withdrawal · req ${String(row.id).slice(0, 8)}`
+          : `Teller cash payout · field agent · req ${String(row.id).slice(0, 8)}`
+        : customerApp
+          ? `Customer app withdrawal approved (${mode ?? "cash"}) · req ${String(row.id).slice(0, 8)}${ref?.trim() ? ` · Ref ${ref.trim()}` : ""}`
+          : `Field agent withdrawal approved (${mode ?? "cash"}) · req ${String(row.id).slice(0, 8)}${ref?.trim() ? ` · Ref ${ref.trim()}` : ""}`;
     try {
       const transactionId = await postWithdrawalForApprovedDisclosure({
         tenantId,

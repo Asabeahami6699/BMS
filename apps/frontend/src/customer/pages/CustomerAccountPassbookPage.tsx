@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { CustomerAccountPassbookCarousel } from "../CustomerAccountPassbookCarousel";
 import { CustomerPinPad } from "../CustomerPinPad";
 import { CustomerPinRecoverForm } from "../CustomerPinRecoverForm";
 import { customerAccountTypeLabel, customerMoney } from "../customerAccountFormat";
+import { downloadCustomerPortalPassbook } from "../customerAccountPassbookPdf";
 import { useCustomerAccountStore } from "../stores/customerAccountStore";
 import { toUserFacingError } from "../../lib/networkError";
 
@@ -17,7 +19,9 @@ export function CustomerAccountPassbookPage() {
   const [resetOpen, setResetOpen] = useState(false);
   const [recoverQuestion, setRecoverQuestion] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const status = useCustomerAccountStore((s) => s.status);
 
   async function beginRecovery() {
     setBusy(true);
@@ -33,11 +37,6 @@ export function CustomerAccountPassbookPage() {
       setBusy(false);
     }
   }
-  const activeCard =
-    susu?.cards.find((card) => card.cycleNumber === susu.activeCardNumber) ??
-    susu?.cards.find((card) => card.status === "open") ??
-    susu?.cards[susu.cards.length - 1];
-
   return (
     <div className="cust-page">
       <section className="cust-page-head">
@@ -51,7 +50,31 @@ export function CustomerAccountPassbookPage() {
         <button type="button" className="cust-balance-banner cust-balance-banner--page" onClick={() => setPinOpen(true)}>
           Show passbook amounts
         </button>
-      ) : null}
+      ) : (
+        <button
+          type="button"
+          className="cust-download"
+          disabled={downloading || !home}
+          onClick={() => {
+            if (!home) {
+              return;
+            }
+            setDownloading(true);
+            setError(null);
+            void downloadCustomerPortalPassbook({
+              home,
+              susu,
+              statement: passbook?.statement ?? [],
+              companyName: status?.name
+            })
+              .catch((err) => setError(toUserFacingError(err, "Could not download passbook")))
+              .finally(() => setDownloading(false));
+          }}
+        >
+          {downloading ? "Preparing PDF…" : "Download passbook"}
+        </button>
+      )}
+      {error && !pinOpen && !resetOpen ? <p className="cust-login__error">{error}</p> : null}
 
       {pinOpen ? (
         <div className="cust-pin-sheet">
@@ -139,32 +162,8 @@ export function CustomerAccountPassbookPage() {
         </div>
       ) : null}
 
-      {susu && activeCard ? (
-        <section className="cust-panel">
-          <div className="cust-panel__head">
-            <h2>Card {activeCard.cycleNumber}</h2>
-            <span>
-              {activeCard.checkedBoxes}/{susu.cycleDays} boxes
-            </span>
-          </div>
-          <p className="cust-passbook-meta">
-            Daily {customerMoney(susu.dailyContributionAmount, amountsHidden)}
-            {!amountsHidden && activeCard.partialBoxNumber
-              ? ` · Box ${activeCard.partialBoxNumber} has ${customerMoney(activeCard.partialBoxAmount)}`
-              : ""}
-          </p>
-          <div className="cust-boxes" aria-label="Susu boxes">
-            {activeCard.boxes.map((box) => (
-              <span
-                key={box.boxNumber}
-                className={`cust-box cust-box--${box.status}`}
-                title={`Box ${box.boxNumber}`}
-              >
-                {box.boxNumber}
-              </span>
-            ))}
-          </div>
-        </section>
+      {susu ? (
+        <CustomerAccountPassbookCarousel susu={susu} amountsHidden={amountsHidden} />
       ) : (
         <section className="cust-panel">
           <div className="cust-panel__head">
@@ -180,7 +179,7 @@ export function CustomerAccountPassbookPage() {
                     {line.entryType === "credit" ? "↓" : "↑"}
                   </span>
                   <div>
-                    <strong>{line.entryType === "credit" ? "Money in" : "Money out"}</strong>
+                    <strong>{line.entryType === "credit" ? "Deposit" : "Withdrawal"}</strong>
                     <small>{new Date(line.createdAt).toLocaleDateString()}</small>
                   </div>
                   <b className={line.entryType === "credit" ? "is-in" : "is-out"}>

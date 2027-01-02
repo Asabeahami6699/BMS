@@ -636,7 +636,8 @@ export const balanceDisclosureStatusSchema = z.enum([
   "completed",
   "approved",
   "rejected",
-  "expired"
+  "expired",
+  "cancelled"
 ]);
 
 export const customerRequestTypeSchema = z.enum(["balance", "withdrawal"]);
@@ -663,6 +664,8 @@ export const balanceDisclosureSchema = z.object({
    * Those cash requests are coordinator → teller Pay now — not Customer Service.
    */
   isFieldAgentRequest: z.boolean().optional(),
+  /** Customer signed in on /account and requested this withdrawal. */
+  requestSource: z.enum(["field_agent", "customer_app"]).optional(),
   requestType: customerRequestTypeSchema.default("balance"),
   status: balanceDisclosureStatusSchema,
   balanceAmount: z.number().optional(),
@@ -675,6 +678,7 @@ export const balanceDisclosureSchema = z.object({
   rejectedReason: z.string().optional(),
   momoNumber: z.string().optional(),
   momoAccountName: z.string().optional(),
+  momoNetwork: z.enum(["MTN", "VOD", "ATL"]).optional(),
   payoutReference: z.string().optional(),
   transactionProofImage: z.string().optional(),
   generatedReceiptImage: z.string().optional(),

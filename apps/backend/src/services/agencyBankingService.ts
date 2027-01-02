@@ -21,7 +21,10 @@ import { assertBranchAccess } from "../middleware/branchScope.js";
 import { applyTransactionToFloat, adjustDepositAmountOnFloat, reverseTransactionFromFloat } from "./branchFloatService.js";
 import { getCustomerById, getCustomerWithdrawableBalance, listCustomers } from "./customerService.js";
 import { addLedgerEntry, hasLedgerDebitForTransaction } from "./ledgerService.js";
-import { getMemoryBalanceDisclosureRow } from "./balanceDisclosureService.js";
+import {
+  getMemoryBalanceDisclosureRow,
+  isCustomerAppDisclosure
+} from "./balanceDisclosureService.js";
 import { createAgentNotification, notifyTenantStaff } from "./notificationService.js";
 import type { TransactionRequestContext } from "./transactionService.js";
 import {
@@ -578,6 +581,7 @@ async function postAgencyWithdrawalLedgerDebit(
     homeBranchId: string;
     bankProductId?: string | null;
     notesSuffix: string;
+    customerApp?: boolean;
     /** Partner-bank walk-in: record till movement only — do not debit aabanker customer ledger. */
     skipCustomerLedgerDebit?: boolean;
   }
@@ -620,7 +624,9 @@ async function postAgencyWithdrawalLedgerDebit(
     disclosureId: params.disclosureId,
     recordedByUserId: context.userId,
     fieldAgentId: params.fieldAgentId,
-    notes: `Teller cash payout · field agent · ${params.notesSuffix}`
+    notes: params.customerApp
+      ? `Customer app withdrawal · ${params.notesSuffix}`
+      : `Teller cash payout · field agent · ${params.notesSuffix}`
   });
 }
 
@@ -1163,6 +1169,7 @@ export async function tellerPayWithdrawal(
   }
 
   const isMomo = row.fulfillment_mode === "momo";
+  const customerAppRequest = isCustomerAppDisclosure(row);
   const momoAccountName =
     typeof row.momo_account_name === "string" && row.momo_account_name.trim()
       ? row.momo_account_name.trim()
@@ -1179,6 +1186,9 @@ export async function tellerPayWithdrawal(
   if (!customer) {
     throw new Error("Customer not found");
   }
+  const payoutFieldAgentId = customerAppRequest
+    ? customer.assignedFieldAgentId ?? customer.createdByFieldAgentId ?? context.userId
+    : row.field_agent_id;
 
   assertBranchAccess(context, customer.homeBranchId);
 
@@ -1196,11 +1206,12 @@ export async function tellerPayWithdrawal(
       transactionId = await postAgencyWithdrawalLedgerDebit(context, {
         disclosureId,
         customerId: row.customer_id,
-        fieldAgentId: row.field_agent_id,
+        fieldAgentId: payoutFieldAgentId,
         amount,
         homeBranchId: customer.homeBranchId,
         bankProductId: row.bank_product_id ?? null,
         notesSuffix: "partner walk-in payout",
+        customerApp: customerAppRequest,
         skipCustomerLedgerDebit: true
       });
     }
@@ -1220,11 +1231,16 @@ export async function tellerPayWithdrawal(
         transactionId = await postAgencyWithdrawalLedgerDebit(context, {
           disclosureId,
           customerId: row.customer_id,
-          fieldAgentId: row.field_agent_id,
+          fieldAgentId: payoutFieldAgentId,
           amount,
           homeBranchId: customer.homeBranchId,
           bankProductId: row.bank_product_id ?? null,
-          notesSuffix: isMomo ? `teller MoMo payout (${momoSummary})` : "teller payout",
+          notesSuffix: isMomo
+            ? `MoMo payout (${momoSummary})`
+            : customerAppRequest
+              ? "cash collected at branch"
+              : "teller payout",
+          customerApp: customerAppRequest,
           skipCustomerLedgerDebit: false
         });
       }
@@ -1255,11 +1271,15 @@ export async function tellerPayWithdrawal(
     transactionBranchId: customer.homeBranchId,
     homeBranchId: customer.homeBranchId,
     recordedByUserId: context.userId,
-    fieldAgentId: row.field_agent_id,
+    fieldAgentId: payoutFieldAgentId,
     createdAt: new Date().toISOString(),
-    notes: isMomo
-      ? `Teller MoMo payout · ${momoSummary} · req ${disclosureId.slice(0, 8)}`
-      : `Teller cash payout · field agent · req ${disclosureId.slice(0, 8)}`,
+    notes: customerAppRequest
+      ? isMomo
+        ? `Customer app withdrawal · MoMo payout · ${momoSummary} · req ${disclosureId.slice(0, 8)}`
+        : `Customer app withdrawal · cash collected at branch · req ${disclosureId.slice(0, 8)}`
+      : isMomo
+        ? `Teller MoMo payout · ${momoSummary} · req ${disclosureId.slice(0, 8)}`
+        : `Teller cash payout · field agent · req ${disclosureId.slice(0, 8)}`,
     executionStatus: "completed"
   });
 
@@ -1275,7 +1295,7 @@ export async function tellerPayWithdrawal(
         teller_paid_at: now,
         paid_at: now,
         linked_transaction_id: transactionId,
-        ...(isMomo
+        ...(isMomo || customerAppRequest
           ? {
               agent_delivered_by: context.userId,
               agent_delivered_at: now
@@ -1290,7 +1310,7 @@ export async function tellerPayWithdrawal(
       teller_paid_at: now,
       paid_at: now,
       linked_transaction_id: transactionId,
-      ...(isMomo
+      ...(isMomo || customerAppRequest
         ? {
             agent_delivered_by: context.userId,
             agent_delivered_at: now
@@ -1300,16 +1320,30 @@ export async function tellerPayWithdrawal(
   }
 
   try {
-    await createAgentNotification({
-      tenantId: context.tenantId,
-      userId: row.field_agent_id,
-      customerId: row.customer_id,
-      kind: isMomo ? "withdrawal_momo_sent" : "withdrawal_request_approved",
-      title: isMomo ? "MoMo withdrawal paid" : "Office cash ready to deliver",
-      body: isMomo
-        ? `${customer.fullName}: GHS ${formatAccountAmount(amount)} paid at teller for MoMo (${momoSummary}).`
-        : `${customer.fullName}: GHS ${formatAccountAmount(amount)} paid at till. Collect and deliver on your next visit.`
-    });
+    if (customerAppRequest) {
+      const { notifyCustomerAccount } = await import("./customerAccountWithdrawalService.js");
+      await notifyCustomerAccount({
+        tenantId: context.tenantId,
+        customerId: row.customer_id,
+        kind: isMomo ? "withdrawal_paid" : "withdrawal_ready",
+        title: isMomo ? "MoMo sent" : "Cash ready at the branch",
+        body: isMomo
+          ? `GHS ${formatAccountAmount(amount)} was sent to ${momoSummary}. If you do not receive the money within 10 minutes, call the office.`
+          : `GHS ${formatAccountAmount(amount)} is ready. Collect it at the branch.`,
+        withdrawalId: disclosureId
+      });
+    } else {
+      await createAgentNotification({
+        tenantId: context.tenantId,
+        userId: row.field_agent_id,
+        customerId: row.customer_id,
+        kind: isMomo ? "withdrawal_momo_sent" : "withdrawal_request_approved",
+        title: isMomo ? "MoMo withdrawal paid" : "Office cash ready to deliver",
+        body: isMomo
+          ? `${customer.fullName}: GHS ${formatAccountAmount(amount)} paid at teller for MoMo (${momoSummary}).`
+          : `${customer.fullName}: GHS ${formatAccountAmount(amount)} paid at till. Collect and deliver on your next visit.`
+      });
+    }
   } catch {
     // Non-blocking
   }

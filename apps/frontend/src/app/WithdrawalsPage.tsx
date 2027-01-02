@@ -46,6 +46,9 @@ function statusLabel(row: BalanceDisclosure): string {
   if (row.status === "completed") {
     return "Paid out — await delivery";
   }
+  if (row.status === "cancelled") {
+    return "Cancelled";
+  }
   return row.status.replace(/_/g, " ");
 }
 
@@ -63,7 +66,7 @@ function statusPillClass(row: BalanceDisclosure): string {
   if (row.agentDeliveredAt || row.status === "approved") {
     return "active";
   }
-  if (row.status === "rejected") {
+  if (row.status === "rejected" || row.status === "cancelled") {
     return "inactive";
   }
   return "pending";
@@ -349,6 +352,7 @@ export function WithdrawalsPage({ role, variant = "susu" }: Props) {
             <option value="pending">Pending</option>
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
+            <option value="cancelled">Cancelled</option>
           </select>
         </label>
         {isAgency ? (
@@ -423,7 +427,10 @@ export function WithdrawalsPage({ role, variant = "susu" }: Props) {
             {
               key: "agent",
               label: "Agent",
-              render: (row) => row.fieldAgentName ?? <span className="muted">—</span>
+              render: (row) =>
+                row.requestSource === "customer_app" || row.fieldAgentId === "customer-app"
+                  ? "Customer app"
+                  : (row.fieldAgentName ?? <span className="muted">—</span>)
             },
             {
               key: "amount",

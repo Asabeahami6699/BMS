@@ -13,6 +13,7 @@ import {
 import { getSupabaseAdminClient } from "../config/supabaseClient.js";
 import { env, hasArkeselSmsConfig } from "../config/env.js";
 import { sendArkeselSms } from "./arkeselSmsProvider.js";
+import { listBranches } from "./branchService.js";
 import { getCustomerById, getCustomerWithdrawableBalance, listCustomers } from "./customerService.js";
 import { computeCustomerBalance, getCustomerLedger } from "./ledgerService.js";
 import { getCustomerSusuCycleSummary } from "./susuCycleCommissionService.js";
@@ -50,6 +51,7 @@ type MemorySession = {
   phone: string;
   tokenHash: string;
   expiresAt: number;
+  createdAt: number;
   revokedAt?: number;
   balanceUnlockedUntil?: number;
   amountsUnlockedUntil?: number;
@@ -107,8 +109,25 @@ function shouldSendOtpSms(): boolean {
   return hasArkeselSmsConfig() && !isTestRuntime();
 }
 
+const memoryWithdrawalEnabled = new Map<string, boolean>();
+
 export function setCustomerAccountEnabledForTests(tenantId: string, enabled: boolean): void {
   memoryEnabled.set(tenantId, enabled);
+}
+
+export function setCustomerWithdrawalEnabledForTests(tenantId: string, enabled: boolean): void {
+  memoryWithdrawalEnabled.set(tenantId, enabled);
+}
+
+export async function isCustomerWithdrawalEnabled(tenantId: string): Promise<boolean> {
+  if (!(await isCustomerAccountEnabled(tenantId))) {
+    return false;
+  }
+  if (memoryWithdrawalEnabled.has(tenantId)) {
+    return Boolean(memoryWithdrawalEnabled.get(tenantId));
+  }
+  const profile = await getCompanyProfile(tenantId);
+  return Boolean(profile.customerWithdrawalEnabled);
 }
 
 export async function isCustomerAccountEnabled(tenantId: string): Promise<boolean> {
@@ -140,12 +159,26 @@ export async function getCustomerAccountPublicStatus(
   }
   const enabled =
     tenant.subscriptionStatus !== "inactive" && (await isCustomerAccountEnabled(tenant.id));
+  let officePhone: string | undefined;
+  let officeAddress: string | undefined;
+  try {
+    const profile = await getCompanyProfile(tenant.id);
+    officePhone = profile.phone || profile.ownerAlertPhone;
+    officeAddress = profile.address;
+  } catch {
+    officePhone = undefined;
+    officeAddress = undefined;
+  }
   return {
     enabled,
+    withdrawalEnabled: enabled && (await isCustomerWithdrawalEnabled(tenant.id)),
     name: tenant.name,
     subdomain: tenant.subdomain,
     logoUrl: tenant.logoUrl,
-    brandColor: tenant.brandColor
+    brandColor: tenant.brandColor,
+    tenantId: tenant.id,
+    officePhone,
+    officeAddress
   };
 }
 
@@ -306,7 +339,8 @@ async function issueSession(tenantId: string, customerId: string, phone: string)
       customerId,
       phone,
       tokenHash,
-      expiresAt: expiresAt.getTime()
+      expiresAt: expiresAt.getTime(),
+      createdAt: Date.now()
     });
     return token;
   }
@@ -422,23 +456,25 @@ export async function startCustomerAccountLogin(input: {
   if (accounts.length === 0) {
     return { method: "otp", accounts: [], smsAvailable: true };
   }
-  const { listCustomerAccountPinFlags } = await import("./customerAccountPinService.js");
-  const pins = await listCustomerAccountPinFlags(tenant.id, phone);
-  const pinIds = new Set(pins.filter((row) => row.pinSet).map((row) => row.customerId));
-  const smsAvailable = accounts.some((account) => !pinIds.has(account.id));
-  if (pinIds.size === 0) {
+  const { getCustomerAccountPhonePinStatus } = await import("./customerAccountPinService.js");
+  const phonePin = await getCustomerAccountPhonePinStatus(tenant.id, phone);
+  if (!phonePin.pinSet) {
     return { method: "otp", accounts, smsAvailable: true };
   }
   return {
     method: "pin",
-    accounts: accounts
-      .filter((account) => pinIds.has(account.id))
-      .map((account) => ({
-        ...account,
-        pinLocked: pins.some((row) => row.customerId === account.id && row.pinLocked)
-      })),
-    smsAvailable
+    accounts: accounts.map((account) => ({
+      ...account,
+      pinLocked: phonePin.pinLocked
+    })),
+    smsAvailable: false
   };
+}
+
+function defaultCustomerAccountId(
+  accounts: Array<{ id: string; accountType?: string }>
+): string | undefined {
+  return accounts.find((account) => (account.accountType ?? "susu") === "susu")?.id ?? accounts[0]?.id;
 }
 
 export async function loginCustomerAccountWithPin(input: {
@@ -453,16 +489,19 @@ export async function loginCustomerAccountWithPin(input: {
   if (accounts.length === 0) {
     throw new Error("Incorrect phone or PIN.");
   }
-  const { listCustomerAccountPinFlags, verifyCustomerAccountPinForLogin } = await import(
+  const { getCustomerAccountPhonePinStatus, verifyCustomerAccountPinForLogin } = await import(
     "./customerAccountPinService.js"
   );
-  const pins = await listCustomerAccountPinFlags(tenant.id, phone);
-  const pinAccounts = accounts.filter((account) => pins.some((row) => row.customerId === account.id));
+  const phonePin = await getCustomerAccountPhonePinStatus(tenant.id, phone);
+  if (!phonePin.pinSet) {
+    throw new Error("Incorrect phone or PIN.");
+  }
   const targetId =
-    input.customerId ??
-    (pinAccounts.length === 1 ? pinAccounts[0]!.id : undefined);
-  if (!targetId || !pinAccounts.some((account) => account.id === targetId)) {
-    throw new Error("Choose the account to open.");
+    input.customerId && accounts.some((account) => account.id === input.customerId)
+      ? input.customerId
+      : defaultCustomerAccountId(accounts);
+  if (!targetId) {
+    throw new Error("Incorrect phone or PIN.");
   }
   await verifyCustomerAccountPinForLogin(tenant.id, targetId, phone, input.pin);
   const token = await issueSession(tenant.id, targetId, phone);
@@ -687,7 +726,7 @@ export async function updateCustomerAccountSessionUnlock(
   if (error) {
     throw new Error(
       /balance_unlocked_until|amounts_unlocked_until|does not exist|schema cache/i.test(error.message)
-        ? "Customer PIN storage is not ready. Apply migration 133_customer_account_pin.sql in Supabase, then try again."
+        ? "Customer PIN storage is not ready. Apply migrations 133 to 138 in Supabase, then try again."
         : `Failed to update account unlock: ${error.message}`
     );
   }
@@ -843,31 +882,100 @@ export async function getCustomerAccountHome(
   const { getCustomerAccountPinStatus } = await import("./customerAccountPinService.js");
   const pin = await getCustomerAccountPinStatus(session);
   const home = maskHome(await loadHome(session.tenantId, session.customerId), session, pin);
+  const withdrawalEnabled = await isCustomerWithdrawalEnabled(session.tenantId);
+  let pendingWithdrawal = null;
+  let unreadNotificationCount = 0;
+  try {
+    const { getCustomerAccountWithdrawalHomeBits } = await import(
+      "./customerAccountWithdrawalService.js"
+    );
+    const bits = await getCustomerAccountWithdrawalHomeBits(session.tenantId, session.customerId);
+    pendingWithdrawal = bits.pendingWithdrawal;
+    unreadNotificationCount = bits.unreadNotificationCount;
+  } catch {
+    pendingWithdrawal = null;
+    unreadNotificationCount = 0;
+  }
+  const customer = await getCustomerById(session.tenantId, session.customerId);
+  const branches = await listBranches(session.tenantId).catch(() => []);
+  const branch = branches.find((item) => item.id === customer?.homeBranchId);
+  let officeAddress: string | undefined;
+  try {
+    officeAddress = (await getCompanyProfile(session.tenantId)).address;
+  } catch {
+    officeAddress = undefined;
+  }
   return {
     ...home,
-    linkedAccounts: await findAccountsForPhone(session.tenantId, session.phone)
+    withdrawalEnabled,
+    pendingWithdrawal,
+    unreadNotificationCount,
+    linkedAccounts: await findAccountsForPhone(session.tenantId, session.phone),
+    branchName: branch?.name,
+    branchCode: branch?.code,
+    officeAddress,
+    lastSignedInAt: await loadPreviousCustomerSignIn(session)
   };
+}
+
+async function loadPreviousCustomerSignIn(session: CustomerAccountSession): Promise<string | null> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    const previous = memorySessions
+      .filter(
+        (row) =>
+          row.tenantId === session.tenantId &&
+          row.phone === session.phone &&
+          row.tokenHash !== session.tokenHash
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    return previous ? new Date(previous.createdAt).toISOString() : null;
+  }
+  const { data } = await supabase
+    .from("customer_account_sessions")
+    .select("created_at, token_hash")
+    .eq("tenant_id", session.tenantId)
+    .eq("phone_normalized", session.phone)
+    .neq("token_hash", session.tokenHash)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data?.created_at ? String(data.created_at) : null;
 }
 
 export async function getCustomerAccountStatement(
   session: CustomerAccountSession
 ): Promise<CustomerAccountStatementLine[]> {
   const ledger = await getCustomerLedger(session.tenantId, session.customerId);
+  const { isCustomerAppDisclosure, listCustomerAccountWithdrawalRows } = await import(
+    "./balanceDisclosureService.js"
+  );
+  const customerAppDisclosureIds = new Set(
+    (await listCustomerAccountWithdrawalRows(session.tenantId, session.customerId).catch(() => []))
+      .filter((row) => isCustomerAppDisclosure(row))
+      .map((row) => row.id)
+  );
   const lines = ledger
     .slice()
     .reverse()
-    .map((entry) => ({
-      id: entry.id,
-      createdAt: entry.createdAt,
-      entryType: entry.entryType,
-      amount: entry.amount,
-      balanceAfter: entry.balanceAfter,
-      reason: customerAccountActivityLabel(
-        entry.reason ?? ledgerDisplayReason(entry.notes),
-        entry.entryType
-      ),
-      reversalStatus: entry.reversalStatus
-    }));
+    .map((entry) => {
+      const disclosureId = String(entry.notes ?? "").match(/disclosure:([0-9a-f-]+)/i)?.[1];
+      const customerAppWithdrawal = Boolean(disclosureId && customerAppDisclosureIds.has(disclosureId));
+      return {
+        id: entry.id,
+        createdAt: entry.createdAt,
+        entryType: entry.entryType,
+        amount: entry.amount,
+        balanceAfter: entry.balanceAfter,
+        reason: customerAccountActivityLabel(
+          customerAppWithdrawal
+            ? "Customer app withdrawal"
+            : (entry.reason ?? ledgerDisplayReason(entry.notes)),
+          entry.entryType
+        ),
+        reversalStatus: entry.reversalStatus
+      };
+    });
   const { getCustomerAccountPinStatus } = await import("./customerAccountPinService.js");
   const pin = await getCustomerAccountPinStatus(session);
   return maskStatement(lines, pin.pinSet && customerAccountUnlockActive(session.amountsUnlockedUntil));

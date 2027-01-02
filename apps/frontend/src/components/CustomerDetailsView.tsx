@@ -39,6 +39,8 @@ import {
   useCustomerLedgerStore
 } from "../app/stores/customerLedgerStore";
 import { useCustomersStore } from "../app/stores/customersStore";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import { CustomerFormScansPanel } from "../app/CustomerFormScansPanel";
 import { useCustomerFormScansLiveSync } from "../app/hooks/useCustomerFormScansLiveSync";
 import { useRoutesStore } from "../app/stores/routesStore";
@@ -158,6 +160,8 @@ export function CustomerDetailsView({
 }: Props) {
   const { showToast } = useToast();
   const { user } = useAuth();
+  const { confirm, dialogProps } = useConfirmDialog();
+  const canResetAccountPin = hasAnyPermission(user?.permissions, ["customers.account_pin.reset"]);
   const [idLightbox, setIdLightbox] = useState(false);
   const [statementFromDate, setStatementFromDate] = useState(() => daysAgoIsoDate(30));
   const [statementToDate, setStatementToDate] = useState(() => todayIsoDate());
@@ -212,6 +216,8 @@ export function CustomerDetailsView({
   const passbookSummary = useSusuCycleCommissionStore(
     (s) => s.summaryByCustomer[customerProp.id]
   );
+  const pinStatus = useCustomerLedgerStore((s) => s.pinStatusByCustomer[customerProp.id]);
+  const pinStatusFetchedAt = useCustomerLedgerStore((s) => s.pinStatusFetchedAt[customerProp.id]);
 
   useEffect(() => {
     if (customerProp.routeId || liveCustomer?.routeId) {
@@ -239,19 +245,24 @@ export function CustomerDetailsView({
   }, [customerProp.id, liveCustomer?.routeId, liveCustomer?.assignedFieldAgentId]);
 
   useEffect(() => {
-    if (!showFinancials) {
+    if (!showFinancials && !canResetAccountPin) {
       return;
     }
     const store = useCustomerLedgerStore.getState();
-    void store.ensureLedger(customerProp.id, { force: true });
-    if ((customerProp.accountType ?? "susu") === "susu") {
-      void useSusuCycleCommissionStore
-        .getState()
-        .ensureCustomerPassbook(customerProp.id, { force: true });
+    if (showFinancials) {
+      void store.ensureLedger(customerProp.id, { force: true });
+      if ((customerProp.accountType ?? "susu") === "susu") {
+        void useSusuCycleCommissionStore
+          .getState()
+          .ensureCustomerPassbook(customerProp.id, { force: true });
+      }
+    }
+    if (canResetAccountPin) {
+      void store.ensurePinStatus(customerProp.id, { force: true });
     }
     store.startLiveSync();
     return () => useCustomerLedgerStore.getState().stopLiveSync();
-  }, [customerProp.id, customerProp.accountType, showFinancials]);
+  }, [customerProp.id, customerProp.accountType, showFinancials, canResetAccountPin]);
 
   useEffect(() => {
     if (showFinancials) {
@@ -406,7 +417,6 @@ export function CustomerDetailsView({
     user?.role === "customer_service";
   const canMebaEmergency = officeCanEditDailySusu;
   const canManageCustomerSms = user?.role === "admin" || user?.role === "super_admin";
-  const canResetAccountPin = hasAnyPermission(user?.permissions, ["customers.account_pin.reset"]);
   const canManageFormScans =
     user?.role === "admin" || user?.role === "super_admin" || user?.role === "coordinator";
   useCustomerFormScansLiveSync(canManageFormScans);
@@ -596,9 +606,16 @@ export function CustomerDetailsView({
                 <span>{branchLabel ?? "—"}</span>
               </p>
             </div>
-            <span className={`status-pill status-pill--${STATUS_PILL[customer.status]} cif-account-card__status`}>
-              {status}
-            </span>
+            <div className="cif-account-card__pills">
+              <span className={`status-pill status-pill--${STATUS_PILL[customer.status]} cif-account-card__status`}>
+                {status}
+              </span>
+              {canResetAccountPin && pinStatus?.pinLocked ? (
+                <span className="status-pill status-pill--failed cif-account-card__status" role="status">
+                  PIN locked
+                </span>
+              ) : null}
+            </div>
           </article>
 
           {loanBadge ? (
@@ -1074,9 +1091,26 @@ export function CustomerDetailsView({
                 }
                 title="Customer app PIN"
               >
-                <p className="muted" style={{ margin: 0 }}>
-                  Reset this after checking the customer’s ID in the office. The customer then signs
-                  in with an SMS code and sets a new PIN.
+                <div className="cif-pin-status" role="status">
+                  {pinStatus?.pinLocked ? (
+                    <span className="status-pill status-pill--failed">PIN locked</span>
+                  ) : pinStatus?.pinSet ? (
+                    <span className="status-pill status-pill--active">PIN not locked</span>
+                  ) : pinStatus ? (
+                    <span className="status-pill status-pill--pending">No PIN set</span>
+                  ) : pinStatusFetchedAt ? (
+                    <span className="muted">PIN status unavailable</span>
+                  ) : (
+                    <span className="muted">Checking PIN status…</span>
+                  )}
+                  {pinStatus?.securityLocked ? (
+                    <span className="status-pill status-pill--failed">Security question locked</span>
+                  ) : null}
+                </div>
+                <p className="muted" style={{ margin: "0.65rem 0 0" }}>
+                  {pinStatus?.pinLocked
+                    ? "This phone’s app PIN is locked after 3 wrong tries. Reset it after checking the customer’s ID in the office. The customer then signs in with an SMS code and sets a new PIN for every account on this number."
+                    : "This PIN opens every account on this phone. Reset it after checking the customer’s ID in the office. The customer then signs in with an SMS code and sets a new PIN."}
                 </p>
                 <button
                   type="button"
@@ -1084,16 +1118,28 @@ export function CustomerDetailsView({
                   style={{ marginTop: "0.75rem" }}
                   disabled={resettingAccountPin}
                   onClick={() => {
-                    if (!window.confirm("Reset this customer’s app PIN? They will set a new PIN after SMS sign-in.")) {
-                      return;
-                    }
-                    setResettingAccountPin(true);
-                    void resetCustomerAccountPin(customer.id)
-                      .then(() => showToast("Customer app PIN reset", "success"))
-                      .catch((error) =>
-                        showToast(error instanceof Error ? error.message : "Could not reset PIN", "error")
-                      )
-                      .finally(() => setResettingAccountPin(false));
+                    void (async () => {
+                      const ok = await confirm({
+                        title: "Reset customer PIN",
+                        message:
+                          "Reset this phone’s app PIN? Susu, Savings, and Meba Daakye on this number will use the new PIN after SMS sign-in.",
+                        confirmLabel: "Reset customer PIN",
+                        danger: true
+                      });
+                      if (!ok) {
+                        return;
+                      }
+                      setResettingAccountPin(true);
+                      try {
+                        await resetCustomerAccountPin(customer.id);
+                        await useCustomerLedgerStore.getState().ensurePinStatus(customer.id, { force: true });
+                        showToast("Customer app PIN reset", "success");
+                      } catch (error) {
+                        showToast(error instanceof Error ? error.message : "Could not reset PIN", "error");
+                      } finally {
+                        setResettingAccountPin(false);
+                      }
+                    })();
                   }}
                 >
                   {resettingAccountPin ? "Resetting…" : "Reset customer PIN"}
@@ -1616,6 +1662,7 @@ export function CustomerDetailsView({
           void passbookStore.ensureCustomerPassbook(customerProp.id, { force: true });
         }}
       />
+      <ConfirmDialog {...dialogProps} />
     </>
   );
 }

@@ -34,6 +34,20 @@ export type BuiltinRolePermissionView = {
 
 const memoryOverrides = new Map<string, Permission[]>();
 
+function parseStoredDuties(raw: unknown): Permission[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("Stored duties for role are invalid");
+  }
+  const duties: Permission[] = [];
+  for (const item of raw) {
+    const parsed = permissionSchema.safeParse(item);
+    if (parsed.success) {
+      duties.push(parsed.data);
+    }
+  }
+  return [...new Set(duties)];
+}
+
 function memoryKey(tenantId: string, role: Role): string {
   return `${tenantId}:${role}`;
 }
@@ -58,13 +72,8 @@ async function loadOverrideRow(
       return null;
     }
 
-    const parsed = z.array(permissionSchema).safeParse(data.duties ?? []);
-    if (!parsed.success) {
-      throw new Error("Stored duties for role are invalid");
-    }
-
     return {
-      duties: parsed.data,
+      duties: parseStoredDuties(data.duties ?? []),
       updatedAt: data.updated_at ?? undefined,
       updatedBy: data.updated_by ?? undefined
     };
@@ -288,11 +297,7 @@ async function loadBuiltinRoleOverrides(
     if (!isTenantCustomizableBuiltinRole(row.role as Role)) {
       continue;
     }
-    const parsed = z.array(permissionSchema).safeParse(row.duties ?? []);
-    if (!parsed.success) {
-      throw new Error("Stored duties for role are invalid");
-    }
-    overrides.set(row.role as Role, { duties: parsed.data });
+    overrides.set(row.role as Role, { duties: parseStoredDuties(row.duties ?? []) });
   }
   return overrides;
 }

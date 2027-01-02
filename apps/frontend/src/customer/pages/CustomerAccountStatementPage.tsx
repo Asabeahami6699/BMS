@@ -7,6 +7,7 @@ import { useCustomerAccountStore } from "../stores/customerAccountStore";
 import { toUserFacingError } from "../../lib/networkError";
 
 type Filter = "7d" | "30d" | "all" | "custom";
+type KindFilter = "all" | "credit" | "debit";
 
 function isoLocalDate(date: Date): string {
   const year = date.getFullYear();
@@ -45,6 +46,7 @@ export function CustomerAccountStatementPage() {
   const recoverPin = useCustomerAccountStore((s) => s.recoverPin);
   const initialRange = rangeForChip("30d");
   const [filter, setFilter] = useState<Filter>("30d");
+  const [kind, setKind] = useState<KindFilter>("all");
   const [fromDate, setFromDate] = useState(initialRange.fromDate);
   const [toDate, setToDate] = useState(initialRange.toDate);
   const [pinOpen, setPinOpen] = useState(false);
@@ -91,8 +93,8 @@ export function CustomerAccountStatementPage() {
         return false;
       }
       return true;
-    });
-  }, [fromDate, statement, toDate]);
+    }).filter((line) => kind === "all" || line.entryType === kind);
+  }, [fromDate, kind, statement, toDate]);
 
   function applyChip(next: Exclude<Filter, "custom">) {
     const range = rangeForChip(next);
@@ -165,6 +167,27 @@ export function CustomerAccountStatementPage() {
             aria-selected={filter === id}
             className={filter === id ? "is-active" : undefined}
             onClick={() => applyChip(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="cust-filters" role="tablist" aria-label="Statement type">
+        {(
+          [
+            ["all", "All"],
+            ["credit", "Deposit"],
+            ["debit", "Withdrawal"]
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={kind === id}
+            className={kind === id ? "is-active" : undefined}
+            onClick={() => setKind(id)}
           >
             {label}
           </button>

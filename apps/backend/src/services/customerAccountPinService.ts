@@ -5,6 +5,7 @@ import {
   CUSTOMER_ACCOUNT_SECURITY_MAX_ATTEMPTS,
   customerAccountSecurityQuestionLabel,
   normalizeCustomerAccountSecurityAnswer,
+  normalizeGhanaPhone,
   validateCustomerAccountPinFormat,
   type CustomerAccountSecurityQuestionId
 } from "@bms/shared";
@@ -15,6 +16,7 @@ import {
   updateCustomerAccountSessionUnlock,
   type CustomerAccountSession
 } from "./customerAccountService.js";
+import { getCustomerById } from "./customerService.js";
 
 type PinRecord = {
   tenantId: string;
@@ -31,18 +33,44 @@ type PinRecord = {
 
 const memoryPins = new Map<string, PinRecord>();
 
-function pinKey(tenantId: string, customerId: string): string {
-  return `${tenantId}:${customerId}`;
+function pinKey(tenantId: string, phone: string): string {
+  return `${tenantId}:${phone}`;
+}
+
+function phoneKey(raw: string): string {
+  return normalizeGhanaPhone(raw) ?? raw;
+}
+
+async function resolvePhone(tenantId: string, customerId: string, phone: string): Promise<string> {
+  if (phone) {
+    return phoneKey(phone);
+  }
+  const customer = await getCustomerById(tenantId, customerId);
+  return customer?.phone ? phoneKey(customer.phone) : "";
+}
+
+function pickCanonicalPin(rows: PinRecord[]): PinRecord | null {
+  if (rows.length === 0) {
+    return null;
+  }
+  return (
+    rows.find((row) => pinIsLocked(row)) ??
+    rows.find((row) => row.securityQuestion && row.securityAnswerHash) ??
+    rows[0] ??
+    null
+  );
 }
 
 function migrationError(message: string): Error {
   return new Error(
-    /customer_account_pins|customer_id|security_question|security_answer_hash|security_failed_attempts|does not exist|schema cache/i.test(
-      message
-    )
-      ? "Customer PIN storage is not ready. Apply migrations 133, 134, and 135 in Supabase, then try again."
+    /does not exist|schema cache|could not find the (table|column)/i.test(message)
+      ? "Customer PIN storage is not ready. Apply migrations 133 to 138 in Supabase, then try again."
       : message
   );
+}
+
+function phonePinAlreadySet(message: string): boolean {
+  return /customer_account_pins_phone_uidx|duplicate key value violates unique constraint/i.test(message);
 }
 
 function missingRecoveryColumns(message: string): boolean {
@@ -82,9 +110,13 @@ function mapPinRow(
 }
 
 async function loadPin(tenantId: string, customerId: string, phone: string): Promise<PinRecord | null> {
+  const resolvedPhone = await resolvePhone(tenantId, customerId, phone);
+  if (resolvedPhone) {
+    return pickCanonicalPin(await loadPinsForPhone(tenantId, resolvedPhone));
+  }
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
-    return memoryPins.get(pinKey(tenantId, customerId)) ?? null;
+    return [...memoryPins.values()].find((row) => row.tenantId === tenantId && row.customerId === customerId) ?? null;
   }
   const first = await supabase
     .from("customer_account_pins")
@@ -112,21 +144,22 @@ async function loadPin(tenantId: string, customerId: string, phone: string): Pro
 
 async function loadPinsForPhone(tenantId: string, phone: string): Promise<PinRecord[]> {
   const supabase = getSupabaseAdminClient();
+  const normalized = phoneKey(phone);
   if (!supabase) {
-    return [...memoryPins.values()].filter((row) => row.tenantId === tenantId && row.phone === phone);
+    return [...memoryPins.values()].filter((row) => row.tenantId === tenantId && phoneKey(row.phone) === normalized);
   }
   const first = await supabase
     .from("customer_account_pins")
     .select(`customer_id, ${PIN_SELECT_RECOVERY}`)
     .eq("tenant_id", tenantId)
-    .eq("phone_normalized", phone);
+    .eq("phone_normalized", normalized);
   const loaded =
     first.error && missingRecoveryColumns(first.error.message)
       ? await supabase
           .from("customer_account_pins")
           .select(`customer_id, ${PIN_SELECT_BASE}`)
           .eq("tenant_id", tenantId)
-          .eq("phone_normalized", phone)
+          .eq("phone_normalized", normalized)
       : first;
   if (loaded.error) {
     throw migrationError(`Failed to load account PINs: ${loaded.error.message}`);
@@ -137,51 +170,70 @@ async function loadPinsForPhone(tenantId: string, phone: string): Promise<PinRec
 }
 
 async function savePin(record: PinRecord): Promise<void> {
+  const phone = phoneKey(record.phone);
+  const next = { ...record, phone };
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
-    memoryPins.set(pinKey(record.tenantId, record.customerId), record);
+    memoryPins.set(pinKey(next.tenantId, phone), next);
     return;
   }
-  const { error } = await supabase.from("customer_account_pins").upsert({
-    tenant_id: record.tenantId,
-    customer_id: record.customerId,
-    phone_normalized: record.phone,
-    pin_hash: record.pinHash,
-    failed_attempts: record.failedAttempts,
-    locked_until: record.lockedUntil ? new Date(record.lockedUntil).toISOString() : null,
-    locked: record.locked,
-    security_question: record.securityQuestion,
-    security_answer_hash: record.securityAnswerHash,
-    security_failed_attempts: record.securityFailedAttempts,
-    updated_at: new Date().toISOString()
-  });
+  const extras = (await loadPinsForPhone(next.tenantId, phone)).filter(
+    (row) => row.customerId !== next.customerId
+  );
+  if (extras.length > 0) {
+    const { error: deleteError } = await supabase
+      .from("customer_account_pins")
+      .delete()
+      .eq("tenant_id", next.tenantId)
+      .eq("phone_normalized", phone)
+      .neq("customer_id", next.customerId);
+    if (deleteError) {
+      throw migrationError(`Failed to save account PIN: ${deleteError.message}`);
+    }
+  }
+  const { error } = await supabase.from("customer_account_pins").upsert(
+    {
+      tenant_id: next.tenantId,
+      customer_id: next.customerId,
+      phone_normalized: phone,
+      pin_hash: next.pinHash,
+      failed_attempts: next.failedAttempts,
+      locked_until: next.lockedUntil ? new Date(next.lockedUntil).toISOString() : null,
+      locked: next.locked,
+      security_question: next.securityQuestion,
+      security_answer_hash: next.securityAnswerHash,
+      security_failed_attempts: next.securityFailedAttempts,
+      updated_at: new Date().toISOString()
+    },
+    { onConflict: "tenant_id,customer_id" }
+  );
   if (error) {
+    if (phonePinAlreadySet(error.message)) {
+      throw new Error("A PIN is already set for this phone. Sign in with that PIN.");
+    }
     throw migrationError(`Failed to save account PIN: ${error.message}`);
   }
 }
 
-async function deletePin(tenantId: string, customerId: string): Promise<void> {
+async function deletePin(tenantId: string, customerId: string, phone: string): Promise<void> {
+  const resolvedPhone = await resolvePhone(tenantId, customerId, phone);
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
-    memoryPins.delete(pinKey(tenantId, customerId));
+    if (resolvedPhone) {
+      memoryPins.delete(pinKey(tenantId, resolvedPhone));
+    }
+    for (const [key, row] of memoryPins) {
+      if (row.tenantId === tenantId && row.customerId === customerId) {
+        memoryPins.delete(key);
+      }
+    }
     return;
   }
-  const { error } = await supabase
-    .from("customer_account_pins")
-    .delete()
-    .eq("tenant_id", tenantId)
-    .eq("customer_id", customerId);
+  let query = supabase.from("customer_account_pins").delete().eq("tenant_id", tenantId);
+  query = resolvedPhone ? query.eq("phone_normalized", resolvedPhone) : query.eq("customer_id", customerId);
+  const { error } = await query;
   if (error) {
     throw migrationError(`Failed to reset account PIN: ${error.message}`);
-  }
-}
-
-async function assertPinUniqueOnPhone(session: CustomerAccountSession, pin: string): Promise<void> {
-  const others = (await loadPinsForPhone(session.tenantId, session.phone)).filter(
-    (row) => row.customerId !== session.customerId
-  );
-  if (others.some((row) => verifyPassword(pin, row.pinHash))) {
-    throw new Error("Use a different PIN for this account.");
   }
 }
 
@@ -241,11 +293,28 @@ export async function listCustomerAccountPinFlags(
   phone: string
 ): Promise<Array<{ customerId: string; pinSet: boolean; pinLocked: boolean }>> {
   const rows = await loadPinsForPhone(tenantId, phone);
-  return rows.map((row) => ({
-    customerId: row.customerId,
-    pinSet: true,
-    pinLocked: pinIsLocked(row)
-  }));
+  const record = pickCanonicalPin(rows);
+  if (!record) {
+    return [];
+  }
+  return [
+    {
+      customerId: record.customerId,
+      pinSet: true,
+      pinLocked: rows.some((row) => pinIsLocked(row))
+    }
+  ];
+}
+
+export async function getCustomerAccountPhonePinStatus(
+  tenantId: string,
+  phone: string
+): Promise<{ pinSet: boolean; pinLocked: boolean }> {
+  const rows = await loadPinsForPhone(tenantId, phone);
+  return {
+    pinSet: rows.length > 0,
+    pinLocked: rows.some((row) => pinIsLocked(row))
+  };
 }
 
 async function unlockSession(session: CustomerAccountSession, scope: "balance" | "amounts"): Promise<void> {
@@ -257,23 +326,41 @@ async function unlockSession(session: CustomerAccountSession, scope: "balance" |
 }
 
 async function verifyPin(session: CustomerAccountSession, pin: string): Promise<PinRecord> {
-  const record = await loadPin(session.tenantId, session.customerId, session.phone);
+  const rows = await loadPinsForPhone(session.tenantId, session.phone);
+  const record = pickCanonicalPin(rows);
   if (!record) {
     throw new Error("Set a 6-digit PIN before viewing balances.");
   }
-  if (pinIsLocked(record)) {
+  if (rows.some((row) => pinIsLocked(row)) || pinIsLocked(record)) {
     throw new Error("PIN is locked after 3 wrong tries. Answer your security question or visit the office.");
   }
-  if (!verifyPassword(pin, record.pinHash)) {
+  const matched = rows.find((row) => verifyPassword(pin, row.pinHash));
+  if (!matched) {
     const failedAttempts = record.failedAttempts + 1;
     const locked = failedAttempts >= CUSTOMER_ACCOUNT_PIN_MAX_ATTEMPTS;
     await savePin({ ...record, failedAttempts, locked, lockedUntil: null });
     throw new Error(attemptsMessage(CUSTOMER_ACCOUNT_PIN_MAX_ATTEMPTS - failedAttempts));
   }
-  if (record.failedAttempts > 0 || record.lockedUntil || record.locked) {
-    await savePin({ ...record, failedAttempts: 0, lockedUntil: null, locked: false });
+  const consolidated = {
+    ...record,
+    customerId: matched.customerId,
+    pinHash: matched.pinHash,
+    securityQuestion: record.securityQuestion ?? matched.securityQuestion,
+    securityAnswerHash: record.securityAnswerHash ?? matched.securityAnswerHash,
+    failedAttempts: 0,
+    lockedUntil: null,
+    locked: false
+  };
+  if (
+    rows.length > 1 ||
+    record.failedAttempts > 0 ||
+    record.lockedUntil ||
+    record.locked ||
+    record.pinHash !== matched.pinHash
+  ) {
+    await savePin(consolidated);
   }
-  return record;
+  return consolidated;
 }
 
 export async function setupCustomerAccountPin(
@@ -291,7 +378,6 @@ export async function setupCustomerAccountPin(
   if (existing) {
     throw new Error("A PIN is already set. Change it from the account menu.");
   }
-  await assertPinUniqueOnPhone(session, pin);
   await savePin({
     tenantId: session.tenantId,
     customerId: session.customerId,
@@ -336,6 +422,13 @@ export async function unlockCustomerAccountPin(
   await unlockSession(session, scope);
 }
 
+export async function verifyCustomerAccountPin(
+  session: CustomerAccountSession,
+  pin: string
+): Promise<void> {
+  await verifyPin(session, pin);
+}
+
 export async function verifyCustomerAccountPinForLogin(
   tenantId: string,
   customerId: string,
@@ -377,7 +470,6 @@ export async function changeCustomerAccountPin(
     throw new Error("Set a 6-digit PIN first.");
   }
   assertNewPinDifferent(existing, pin);
-  await assertPinUniqueOnPhone(session, pin);
   await savePin({
     tenantId: session.tenantId,
     customerId: session.customerId,
@@ -449,16 +541,7 @@ export async function recoverCustomerAccountPin(
         : `Incorrect answer. ${remaining} attempts left.`
     );
   }
-  const session: CustomerAccountSession = {
-    tenantId,
-    customerId,
-    phone,
-    tokenHash: "",
-    balanceUnlockedUntil: null,
-    amountsUnlockedUntil: null
-  };
   assertNewPinDifferent(record, pin);
-  await assertPinUniqueOnPhone(session, pin);
   await savePin({
     ...record,
     pinHash: hashPassword(pin),
@@ -469,8 +552,26 @@ export async function recoverCustomerAccountPin(
   });
 }
 
+export async function getCustomerAccountPinStaffStatus(
+  tenantId: string,
+  customerId: string
+): Promise<{
+  pinSet: boolean;
+  pinLocked: boolean;
+  securityLocked: boolean;
+  failedAttempts: number;
+}> {
+  const record = await loadPin(tenantId, customerId, "");
+  return {
+    pinSet: Boolean(record),
+    pinLocked: pinIsLocked(record),
+    securityLocked: securityIsLocked(record),
+    failedAttempts: record?.failedAttempts ?? 0
+  };
+}
+
 export async function resetCustomerAccountPinByStaff(tenantId: string, customerId: string): Promise<void> {
-  await deletePin(tenantId, customerId);
+  await deletePin(tenantId, customerId, "");
 }
 
 export function customerAccountBalanceIsVisible(session: CustomerAccountSession, pinSet: boolean): boolean {

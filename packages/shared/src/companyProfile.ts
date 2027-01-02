@@ -34,7 +34,9 @@ export const companyProfileSchema = z.object({
   /** Opt-in Susu ↔ Loans bridge. Only meaningful when both modules are subscribed. */
   susuLoanBridgeEnabled: z.boolean().default(false),
   /** When true, customers of this company can open /account with phone OTP. */
-  customerAccountEnabled: z.boolean().default(false)
+  customerAccountEnabled: z.boolean().default(false),
+  /** When true, signed-in customers can request a withdrawal for staff approval. */
+  customerWithdrawalEnabled: z.boolean().default(false)
 });
 
 export type CompanyProfile = z.infer<typeof companyProfileSchema>;
@@ -52,7 +54,8 @@ export const updateCompanyProfileSchema = z.object({
   fontSizeStep: fontSizeStepSchema.optional(),
   savingsOpeningFeeGhs: savingsOpeningFeeSchema.optional(),
   susuLoanBridgeEnabled: z.boolean().optional(),
-  customerAccountEnabled: z.boolean().optional()
+  customerAccountEnabled: z.boolean().optional(),
+  customerWithdrawalEnabled: z.boolean().optional()
 });
 
 export type UpdateCompanyProfileInput = z.infer<typeof updateCompanyProfileSchema>;

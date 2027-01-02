@@ -23,8 +23,10 @@ import { CustomerPinRecoverForm } from "./CustomerPinRecoverForm";
 import { CustomerPinSetupForm } from "./CustomerPinSetupForm";
 import { CustomerAccountLoader } from "./CustomerAccountLoader";
 import { CustomerAccountHomePage } from "./pages/CustomerAccountHomePage";
+import { CustomerAccountNotificationsPage } from "./pages/CustomerAccountNotificationsPage";
 import { CustomerAccountPassbookPage } from "./pages/CustomerAccountPassbookPage";
 import { CustomerAccountStatementPage } from "./pages/CustomerAccountStatementPage";
+import { CustomerAccountWithdrawPage } from "./pages/CustomerAccountWithdrawPage";
 import { useCustomerAccountStore } from "./stores/customerAccountStore";
 
 function resolveSubdomain(): string {
@@ -58,7 +60,6 @@ export function CustomerAccountApp() {
   const [pinVisible, setPinVisible] = useState(false);
   const [code, setCode] = useState("");
   const [otpSent, setOtpSent] = useState(false);
-  const [pinLogin, setPinLogin] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [smsAvailable, setSmsAvailable] = useState(true);
   const [devCode, setDevCode] = useState<string | null>(null);
@@ -156,12 +157,6 @@ export function CustomerAccountApp() {
       setSmsAvailable(result.smsAvailable);
       setAccounts(result.accounts);
       if (result.method === "pin") {
-        if (result.accounts.length > 1) {
-          setPinLogin(true);
-          setRecovering(false);
-          setSelectedAccountId(null);
-          return;
-        }
         const account = result.accounts[0];
         if (account?.pinLocked) {
           setBusy(false);
@@ -173,7 +168,7 @@ export function CustomerAccountApp() {
           return;
         }
         try {
-          const signedIn = await loginCustomerAccountWithPin(subdomain, phone, pin, account?.id);
+          const signedIn = await loginCustomerAccountWithPin(subdomain, phone, pin);
           await finishSignIn(signedIn.token);
         } catch (err) {
           const message = toUserFacingError(err, "Could not sign in");
@@ -201,36 +196,10 @@ export function CustomerAccountApp() {
     setFormError(null);
     try {
       const otp = await requestCustomerAccountOtp(subdomain, phone);
-      setPinLogin(false);
       setOtpSent(true);
       setDevCode(otp.devCode ?? null);
     } catch (err) {
       setFormError(toUserFacingError(err, "Could not send sign-in code"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handlePinLogin(accountId?: string) {
-    setBusy(true);
-    setFormError(null);
-    try {
-      const result = await loginCustomerAccountWithPin(
-        subdomain,
-        phone,
-        pin,
-        accountId ?? selectedAccountId ?? undefined
-      );
-      await finishSignIn(result.token);
-    } catch (err) {
-      const message = toUserFacingError(err, "Could not sign in");
-      const recoverId = accountId ?? selectedAccountId ?? undefined;
-      if (isPinLockedMessage(message) && recoverId) {
-        setBusy(false);
-        await handleStartRecover(recoverId);
-        return;
-      }
-      setFormError(message);
     } finally {
       setBusy(false);
     }
@@ -251,16 +220,10 @@ export function CustomerAccountApp() {
         accountsForPhone = started.accounts;
         setAccounts(started.accounts);
         setSmsAvailable(started.smsAvailable);
-        if (started.accounts.length > 1) {
-          setPinLogin(true);
-          setRecovering(true);
-          setSelectedAccountId(null);
-          return;
-        }
       }
       const recoverId = targetId ?? accountsForPhone[0]?.id;
       if (!recoverId) {
-        setFormError("Choose the account to recover.");
+        setFormError("This phone does not have a PIN yet. Use the SMS code.");
         return;
       }
       setSelectedAccountId(recoverId);
@@ -314,7 +277,6 @@ export function CustomerAccountApp() {
     await logoutCustomerAccount();
     clear();
     setOtpSent(false);
-    setPinLogin(false);
     setRecovering(false);
     setPin("");
     setPinVisible(false);
@@ -348,7 +310,7 @@ export function CustomerAccountApp() {
       );
     }
     if (!status) {
-      return <p className="cust-empty">Loading company account…</p>;
+      return error ? null : <p className="cust-empty">Loading company account…</p>;
     }
     if (!status.enabled) {
       return <p className="cust-empty">Customer account access is not enabled for this company.</p>;
@@ -401,35 +363,6 @@ export function CustomerAccountApp() {
           }}
         />
       );
-    }
-    if (pinLogin) {
-      if (accounts.length > 1 && !selectedAccountId) {
-        return (
-          <div className="cust-choice">
-            <p>{recovering ? "Choose the account to recover." : "Choose the account to open."}</p>
-            {accounts.map((account) => (
-              <button
-                key={account.id}
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setSelectedAccountId(account.id);
-                  if (recovering || account.pinLocked) {
-                    void handleStartRecover(account.id);
-                    return;
-                  }
-                  void handlePinLogin(account.id);
-                }}
-              >
-                <strong>{account.fullName}</strong>
-                <small>
-                  {account.accountNumber || "Pending account"} · {(account.accountType ?? "susu").replace(/_/g, " ")}
-                </small>
-              </button>
-            ))}
-          </div>
-        );
-      }
     }
     if (!otpSent) {
       return (
@@ -549,14 +482,14 @@ export function CustomerAccountApp() {
     otpSent,
     phone,
     pin,
-    pinLogin,
     pinVisible,
     recoverQuestion,
     recovering,
     selectedAccountId,
     smsAvailable,
     status,
-    subdomain
+    subdomain,
+    error
   ]);
 
   if (subdomain && !status && !error) {
@@ -580,8 +513,7 @@ export function CustomerAccountApp() {
             <p>{companyName}</p>
             <h1>Create your PIN</h1>
             <small>
-              {home.accountNumber || "This account"} needs its own 6-digit PIN. After this, you sign in with
-              the PIN.
+              Set one 6-digit PIN for this phone. It opens Susu, Savings, and Meba Daakye.
             </small>
           </section>
           <section className="cust-login__sheet">
@@ -644,6 +576,8 @@ export function CustomerAccountApp() {
           <Route path="home" element={<CustomerAccountHomePage />} />
           <Route path="statement" element={<CustomerAccountStatementPage />} />
           <Route path="passbook" element={<CustomerAccountPassbookPage />} />
+          <Route path="withdraw" element={<CustomerAccountWithdrawPage />} />
+          <Route path="notifications" element={<CustomerAccountNotificationsPage />} />
           <Route path="*" element={<Navigate to="home" replace />} />
         </Routes>
       </CustomerAccountShell>

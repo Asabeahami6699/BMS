@@ -10,10 +10,12 @@ import {
   type TenantProductModule
 } from "@bms/shared";
 import { sendTenantTestSms, type MessageLogItem, type TenantSmsSettings } from "../api";
+import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { useSettingsWorkspaceStore } from "../stores/settingsWorkspaceStore";
 import { useSmsUsageStore } from "../stores/smsUsageStore";
 import { TenantSmsUsageSection } from "../SmsUsageSection";
+import { SettingsSmsBroadcastCard } from "./SettingsSmsBroadcastCard";
 
 type Props = {
   subscribedAddons: TenantAddon[] | undefined;
@@ -28,6 +30,7 @@ const EVENT_LABELS: Record<string, string> = {
   home_susu_contribution: "Home Susu contribution",
   home_susu_payout: "Home Susu payout",
   home_susu_cycle: "Home Susu cycle",
+  broadcast: "All customers",
   account_opened: "Account opened",
   owner_alert: "Owner security alert",
   test: "Test"
@@ -104,6 +107,8 @@ export function SettingsNotificationsPage({ subscribedAddons, subscribedModules 
   const showLedgerAlerts =
     hasTenantModule(subscribedModules, "banking") || hasTenantModule(subscribedModules, "susu_management");
   const { showToast } = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [testing, setTesting] = useState(false);
   const [testPhone, setTestPhone] = useState("");
 
@@ -617,6 +622,8 @@ export function SettingsNotificationsPage({ subscribedAddons, subscribedModules 
         </article>
         )}
       </div>
+
+      {hasSms && isAdmin ? <SettingsSmsBroadcastCard /> : null}
 
       {hasSms ? (
         <TenantSmsUsageSection

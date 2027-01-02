@@ -14,9 +14,15 @@ function requestTypeLabel(type: BalanceDisclosure["requestType"]): string {
   return type === "withdrawal" ? "Withdrawal" : "Balance";
 }
 
-function fulfillmentLabel(mode?: BalanceDisclosure["fulfillmentMode"]): string {
+function fulfillmentLabel(
+  mode?: BalanceDisclosure["fulfillmentMode"],
+  requestSource?: BalanceDisclosure["requestSource"]
+): string {
   if (mode === "momo") {
     return "MoMo (instant)";
+  }
+  if (requestSource === "customer_app") {
+    return "Cash · collect at branch";
   }
   if (mode === "agent_next_day" || mode === "next_day_cash") {
     return "Cash · agent delivers next visit";
@@ -152,7 +158,10 @@ export function PendingBalanceApprovalsCard() {
                     </span>
                   </strong>
                   <small>
-                    Agent: {row.fieldAgentName ?? row.fieldAgentId} ·{" "}
+                    {row.requestSource === "customer_app" || row.fieldAgentId === "customer-app"
+                      ? "Customer app"
+                      : `Agent: ${row.fieldAgentName ?? row.fieldAgentId}`}{" "}
+                    ·{" "}
                     {new Date(row.requestedAt).toLocaleString()}
                   </small>
                   {row.requestType === "withdrawal" ? (
@@ -161,7 +170,7 @@ export function PendingBalanceApprovalsCard() {
                         {row.withdrawalAmount != null
                           ? `GHS ${formatAccountAmount(row.withdrawalAmount)}`
                           : "—"}{" "}
-                        · {fulfillmentLabel(row.fulfillmentMode)}
+                        · {fulfillmentLabel(row.fulfillmentMode, row.requestSource)}
                       </small>
                       {row.customerPhone ? (
                         <small>
@@ -175,6 +184,9 @@ export function PendingBalanceApprovalsCard() {
                       {row.fulfillmentMode === "momo" ? (
                         <small>
                           MoMo: {row.momoAccountName} · {row.momoNumber}
+                          {row.momoNetwork
+                            ? ` · ${row.momoNetwork === "VOD" ? "Telecel" : row.momoNetwork === "ATL" ? "AirtelTigo" : "MTN"}`
+                            : ""}
                         </small>
                       ) : null}
                     </>

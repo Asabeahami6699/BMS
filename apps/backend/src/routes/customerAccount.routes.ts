@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   customerAccountLoginStartSchema,
+  customerAccountMomoLookupSchema,
   customerAccountOtpRequestSchema,
   customerAccountOtpVerifySchema,
   customerAccountPinChangeSchema,
@@ -12,7 +13,9 @@ import {
   customerAccountPinUnlockSchema,
   customerAccountSecuritySetupSchema,
   customerAccountSelectSchema,
-  customerAccountSwitchSchema
+  customerAccountSwitchSchema,
+  customerAccountWithdrawalCancelSchema,
+  customerAccountWithdrawalRequestSchema
 } from "@bms/shared";
 import {
   getCustomerAccountHome,
@@ -39,6 +42,14 @@ import {
   setupCustomerAccountSecurityQuestion,
   unlockCustomerAccountPin
 } from "../services/customerAccountPinService.js";
+import {
+  cancelCustomerAccountWithdrawal,
+  listCustomerAccountNotifications,
+  listCustomerAccountWithdrawals,
+  lookupCustomerAccountMomo,
+  markCustomerAccountNotificationsRead,
+  requestCustomerAccountWithdrawal
+} from "../services/customerAccountWithdrawalService.js";
 
 export const customerAccountRouter = Router();
 
@@ -394,6 +405,107 @@ customerAccountRouter.get("/passbook", async (req, res) => {
   } catch (error) {
     res.status(400).json({
       error: error instanceof Error ? error.message : "Could not load passbook"
+    });
+  }
+});
+
+customerAccountRouter.get("/withdrawals", async (req, res) => {
+  const session = await requireCustomerSession(req, res);
+  if (!session) {
+    return;
+  }
+  try {
+    res.json(await listCustomerAccountWithdrawals(session));
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not load withdrawals"
+    });
+  }
+});
+
+customerAccountRouter.post("/withdrawals", async (req, res) => {
+  const session = await requireCustomerSession(req, res);
+  if (!session) {
+    return;
+  }
+  const parsed = customerAccountWithdrawalRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid withdrawal" });
+    return;
+  }
+  try {
+    res.json(await requestCustomerAccountWithdrawal(session, parsed.data));
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not submit withdrawal"
+    });
+  }
+});
+
+customerAccountRouter.post("/withdrawals/:id/cancel", async (req, res) => {
+  const session = await requireCustomerSession(req, res);
+  if (!session) {
+    return;
+  }
+  const parsed = customerAccountWithdrawalCancelSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Enter your PIN" });
+    return;
+  }
+  try {
+    res.json(await cancelCustomerAccountWithdrawal(session, req.params.id, parsed.data));
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not cancel withdrawal"
+    });
+  }
+});
+
+customerAccountRouter.post("/momo-lookup", async (req, res) => {
+  const session = await requireCustomerSession(req, res);
+  if (!session) {
+    return;
+  }
+  const parsed = customerAccountMomoLookupSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid MoMo lookup" });
+    return;
+  }
+  try {
+    res.json(await lookupCustomerAccountMomo(session, parsed.data));
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not look up that MoMo account"
+    });
+  }
+});
+
+customerAccountRouter.get("/notifications", async (req, res) => {
+  const session = await requireCustomerSession(req, res);
+  if (!session) {
+    return;
+  }
+  try {
+    res.json(await listCustomerAccountNotifications(session));
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not load notifications"
+    });
+  }
+});
+
+customerAccountRouter.post("/notifications/read", async (req, res) => {
+  const session = await requireCustomerSession(req, res);
+  if (!session) {
+    return;
+  }
+  const notificationId =
+    typeof req.body?.id === "string" && req.body.id.trim() ? req.body.id.trim() : undefined;
+  try {
+    res.json(await markCustomerAccountNotificationsRead(session, notificationId));
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not update notifications"
     });
   }
 });

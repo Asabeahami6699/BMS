@@ -94,6 +94,32 @@ export const customerAccountPinRateLimit = rateLimit({
   message: { error: "Too many PIN tries. Please wait a few minutes and try again." }
 });
 
+export const customerAccountMomoLookupRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => {
+    const ip = req.ip ?? "unknown-ip";
+    const auth = typeof req.headers.authorization === "string" ? req.headers.authorization.slice(-16) : "";
+    return `customer-momo:${ip}:${auth}`;
+  },
+  message: { error: "Too many MoMo lookups. Wait a moment and try again." }
+});
+
+export const customerAccountWithdrawalRateLimit = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 12,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => {
+    const ip = req.ip ?? "unknown-ip";
+    const auth = typeof req.headers.authorization === "string" ? req.headers.authorization.slice(-16) : "";
+    return `customer-withdraw:${ip}:${auth}`;
+  },
+  message: { error: "Too many withdrawal tries. Please wait a few minutes and try again." }
+});
+
 export const momoLookupRateLimit = rateLimit({
   windowMs: 60_000,
   limit: 30,

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { CustomerAccountBalanceCarousel } from "../CustomerAccountBalanceCarousel";
 import { CustomerPinPad } from "../CustomerPinPad";
 import { CustomerPinRecoverForm } from "../CustomerPinRecoverForm";
 import {
-  customerAccountTypeLabel,
   customerActivityLabel,
   customerMoney,
   customerWhen
@@ -14,18 +14,31 @@ import { toUserFacingError } from "../../lib/networkError";
 
 export function CustomerAccountHomePage() {
   const home = useCustomerAccountStore((s) => s.home);
+  const refresh = useCustomerAccountStore((s) => s.refresh);
   const status = useCustomerAccountStore((s) => s.status);
   const statement = useCustomerAccountStore((s) => s.statement);
   const loading = useCustomerAccountStore((s) => s.loading);
   const unlockPin = useCustomerAccountStore((s) => s.unlockPin);
   const hideBalance = useCustomerAccountStore((s) => s.hideBalance);
+  const switchAccount = useCustomerAccountStore((s) => s.switchAccount);
   const startPinRecovery = useCustomerAccountStore((s) => s.startPinRecovery);
   const recoverPin = useCustomerAccountStore((s) => s.recoverPin);
   const [pinOpen, setPinOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [recoverQuestion, setRecoverQuestion] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!home?.pendingWithdrawal) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, 12_000);
+    return () => window.clearInterval(timer);
+  }, [home?.pendingWithdrawal, refresh]);
 
   useEffect(() => {
     if (!home?.balanceVisible || !home.balanceUnlockExpiresAt) {
@@ -57,7 +70,6 @@ export function CustomerAccountHomePage() {
   }
 
   const hidden = !home.balanceVisible;
-  const locked = Math.max(0, (home.accountBalance ?? 0) - (home.withdrawableBalance ?? 0));
   const amountsHidden = !home.amountsVisible;
 
   async function handleUnlock(pin: string) {
@@ -97,37 +109,27 @@ export function CustomerAccountHomePage() {
     <div className="cust-page">
       <section className="cust-hero">
         <p className="cust-hero__label">My accounts</p>
-        <div className="cust-balance-card">
-          <div className="cust-balance-card__acct">
-            <strong>{customerAccountTypeLabel(home.accountType)} Account</strong>
-            <span>{home.accountNumber || "Pending account"}</span>
-          </div>
-          <div className="cust-balance-card__top">
-            <span>Available balance</span>
-            {hidden ? null : (
-              <button type="button" onClick={() => void hideBalance()}>
-                Hide
-              </button>
-            )}
-          </div>
-          <strong className="cust-balance-card__amount">{customerMoney(home.accountBalance, hidden)}</strong>
-          <div className="cust-balance-card__row">
-            <span>Withdrawable {customerMoney(home.withdrawableBalance, hidden)}</span>
-            {!hidden && locked > 0 ? <span>Locked {customerMoney(locked)}</span> : null}
-          </div>
-          {hidden ? (
-            <button type="button" className="cust-balance-card__show" onClick={() => setPinOpen(true)}>
-              Show my balance
-            </button>
-          ) : null}
-        </div>
+        <CustomerAccountBalanceCarousel
+          home={home}
+          switching={switching}
+          onShowBalance={() => setPinOpen(true)}
+          onHideBalance={() => void hideBalance()}
+          onSwitchAccount={(customerId) => {
+            setSwitching(true);
+            setError(null);
+            void switchAccount(customerId)
+              .catch((err) => setError(toUserFacingError(err, "Could not switch account")))
+              .finally(() => setSwitching(false));
+          }}
+        />
       </section>
 
       {pinOpen ? (
         <div className="cust-pin-sheet">
           <CustomerPinPad
             title="Enter your PIN"
-            subtitle="Your balance will show for 30 seconds."
+            subtitle="Your balance will show as soon as the 6 digits are in."
+            autoSubmit
             busy={busy}
             error={error}
             submitLabel="Show balance"
@@ -195,7 +197,37 @@ export function CustomerAccountHomePage() {
         </div>
       ) : null}
 
+      {error && !pinOpen && !resetOpen ? <p className="cust-login__error">{error}</p> : null}
+
+      {home.pendingWithdrawal ? (
+        <Link to="/account/withdraw" className="cust-withdraw-banner">
+          <strong>
+            {home.pendingWithdrawal.status === "pending"
+              ? "Withdrawal in progress"
+              : home.pendingWithdrawal.status === "completed"
+                ? "Withdrawal paid"
+                : "Withdrawal approved"}
+          </strong>
+          <span>
+            {hidden ? "" : `${customerMoney(home.pendingWithdrawal.amount)} · `}
+            {home.pendingWithdrawal.fulfillmentMode === "momo" ? "MoMo" : "Cash at branch"}
+            {" · "}
+            {home.pendingWithdrawal.status === "pending"
+              ? "Waiting for office"
+              : home.pendingWithdrawal.status === "completed"
+                ? "Paid"
+                : "Teller paying"}
+          </span>
+        </Link>
+      ) : null}
+
       <section className="cust-quick" aria-label="Account shortcuts">
+        {home.withdrawalEnabled ? (
+          <Link to="/account/withdraw" className="cust-quick__item cust-quick__item--withdraw">
+            <span aria-hidden>↗</span>
+            Withdraw
+          </Link>
+        ) : null}
         <Link to="/account/statement" className="cust-quick__item">
           <span aria-hidden>☰</span>
           Statement

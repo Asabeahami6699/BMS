@@ -160,7 +160,7 @@ export const useWithdrawalsStore = create<WithdrawalsState>((set, get) => ({
 export function selectWithdrawalKpis(withdrawals: BalanceDisclosure[]) {
   const pending = withdrawals.filter((r) => r.status === "pending");
   const approved = withdrawals.filter((r) => r.status === "approved");
-  const rejected = withdrawals.filter((r) => r.status === "rejected");
+  const rejected = withdrawals.filter((r) => r.status === "rejected" || r.status === "cancelled");
   const pendingAmount = pending.reduce((sum, r) => sum + (r.withdrawalAmount ?? 0), 0);
   return {
     total: withdrawals.length,

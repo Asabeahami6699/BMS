@@ -1229,6 +1229,32 @@ customersRouter.post(
   }
 );
 
+customersRouter.get(
+  "/:customerId/account-pin",
+  requirePermission("customers.account_pin.reset"),
+  async (req, res) => {
+    const context = req.userContext;
+    if (!context) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const customerId = String(req.params.customerId);
+      const customer = await getCustomerById(context.tenantId, customerId);
+      if (!customer) {
+        res.status(404).json({ error: "Customer not found" });
+        return;
+      }
+      const { getCustomerAccountPinStaffStatus } = await import("../services/customerAccountPinService.js");
+      res.json(await getCustomerAccountPinStaffStatus(context.tenantId, customerId));
+    } catch (error) {
+      res.status(400).json({
+        error: error instanceof Error ? error.message : "Could not load customer PIN status"
+      });
+    }
+  }
+);
+
 customersRouter.post(
   "/:customerId/account-pin/reset",
   requirePermission("customers.account_pin.reset"),

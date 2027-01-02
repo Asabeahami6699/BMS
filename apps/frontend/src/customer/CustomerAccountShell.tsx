@@ -4,7 +4,8 @@ import type { CustomerAccountHome } from "@bms/shared";
 import { toUserFacingError } from "../lib/networkError";
 import { CustomerPinPad } from "./CustomerPinPad";
 import { CustomerPinRecoverForm } from "./CustomerPinRecoverForm";
-import { customerAccountTypeLabel, customerInitials } from "./customerAccountFormat";
+import { customerAccountTypeLabel, customerInitials, customerWhen } from "./customerAccountFormat";
+import { CustomerCallOffice } from "./CustomerCallOffice";
 import { CustomerPullToRefresh } from "./CustomerPullToRefresh";
 import { useCustomerAccountStore } from "./stores/customerAccountStore";
 
@@ -135,6 +136,18 @@ export function CustomerAccountShell({
           <span aria-hidden>▤</span>
           Passbook
         </NavLink>
+        <NavLink
+          to="/account/notifications"
+          className={({ isActive }) => `cust-tab${isActive ? " is-active" : ""}`}
+        >
+          <span className="cust-tab__icon" aria-hidden>
+            🔔
+            {(home.unreadNotificationCount ?? 0) > 0 ? (
+              <i>{home.unreadNotificationCount}</i>
+            ) : null}
+          </span>
+          Alerts
+        </NavLink>
       </nav>
 
       {menuOpen ? (
@@ -176,7 +189,18 @@ export function CustomerAccountShell({
                 <dt>Status</dt>
                 <dd>{home.status.replace(/_/g, " ")}</dd>
               </div>
+              {home.branchName ? (
+                <div>
+                  <dt>Branch</dt>
+                  <dd>{home.branchName}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>Last sign-in</dt>
+                <dd>{home.lastSignedInAt ? customerWhen(home.lastSignedInAt) : "This sign-in"}</dd>
+              </div>
             </dl>
+            <CustomerCallOffice label="Call office" className="cust-menu__action cust-menu__call" />
             {canSwitch ? (
               <button
                 type="button"
@@ -252,7 +276,7 @@ export function CustomerAccountShell({
                 ✕
               </button>
             </div>
-            <p>Each account uses its own PIN.</p>
+            <p>All accounts on this number use the same PIN.</p>
             {switchError ? <p className="cust-login__error">{switchError}</p> : null}
             {linkedAccounts.map((account) => (
               <button
@@ -283,7 +307,7 @@ export function CustomerAccountShell({
         <div className="cust-pin-sheet">
           <CustomerPinPad
             title="Change PIN"
-            subtitle="Enter your current PIN, then a different 6-digit PIN."
+            subtitle="This PIN opens every account on this phone. Enter the current PIN, then a different 6-digit PIN."
             confirm
             askCurrent
             busy={busy}

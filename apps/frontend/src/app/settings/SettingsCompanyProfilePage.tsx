@@ -57,6 +57,7 @@ export function SettingsCompanyProfilePage() {
   const [fontSizeStep, setFontSizeStep] = useState(0);
   const [susuLoanBridgeEnabled, setSusuLoanBridgeEnabled] = useState(false);
   const [customerAccountEnabled, setCustomerAccountEnabled] = useState(false);
+  const [customerWithdrawalEnabled, setCustomerWithdrawalEnabled] = useState(false);
   const savedFontStep = useRef(0);
   const canConfigureBridge = tenantHasSusuAndLoans(user?.subscribedModules);
 
@@ -104,6 +105,7 @@ export function SettingsCompanyProfilePage() {
     applyTenantFontStep(step);
     setSusuLoanBridgeEnabled(Boolean(profile.susuLoanBridgeEnabled));
     setCustomerAccountEnabled(Boolean(profile.customerAccountEnabled));
+    setCustomerWithdrawalEnabled(Boolean(profile.customerWithdrawalEnabled));
   }
 
   function onLogoFile(file: File) {
@@ -148,7 +150,8 @@ export function SettingsCompanyProfilePage() {
         brandColor,
         fontSizeStep,
         ...(canConfigureBridge ? { susuLoanBridgeEnabled } : {}),
-        customerAccountEnabled
+        customerAccountEnabled,
+        customerWithdrawalEnabled: customerAccountEnabled && customerWithdrawalEnabled
       });
       applyProfile(saved);
       window.dispatchEvent(new CustomEvent(COMPANY_PROFILE_UPDATED_EVENT, { detail: saved }));
@@ -373,6 +376,25 @@ export function SettingsCompanyProfilePage() {
                 {customerAccountEnabled
                   ? "Customers can sign in with their phone and view balance and statement."
                   : "Customers cannot open the account page."}
+              </small>
+            </span>
+            <span className="company-profile-switch" aria-hidden />
+          </button>
+          <button
+            type="button"
+            className={`company-profile-toggle${customerWithdrawalEnabled && customerAccountEnabled ? " is-on" : ""}`}
+            aria-pressed={customerWithdrawalEnabled && customerAccountEnabled}
+            disabled={!customerAccountEnabled}
+            onClick={() => setCustomerWithdrawalEnabled((on) => !on)}
+          >
+            <span>
+              <strong>Customer app withdrawals</strong>
+              <small>
+                {!customerAccountEnabled
+                  ? "Turn on the customer account page first."
+                  : customerWithdrawalEnabled
+                    ? "Customers can request cash or MoMo. The office still approves and pays."
+                    : "Customers can view the account, but cannot request a withdrawal."}
               </small>
             </span>
             <span className="company-profile-switch" aria-hidden />
