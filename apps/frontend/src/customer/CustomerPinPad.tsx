@@ -11,10 +11,13 @@ type Props = {
   error?: string | null;
   devCode?: string | null;
   submitLabel: string;
+  layout?: "sheet" | "screen";
   onSubmit: (values: { pin: string; confirmPin: string; currentPin: string; code: string }) => void;
   onCancel?: () => void;
   footer?: ReactNode;
 };
+
+const PAD_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "back", "0", "ok"] as const;
 
 export function CustomerPinPad({
   title,
@@ -27,6 +30,7 @@ export function CustomerPinPad({
   error,
   devCode,
   submitLabel,
+  layout = "sheet",
   onSubmit,
   onCancel,
   footer
@@ -69,6 +73,75 @@ export function CustomerPinPad({
     submittedPin.current = pin;
     onSubmitRef.current({ pin, confirmPin, currentPin, code });
   }, [askCode, askCurrent, autoSubmit, busy, code, confirm, confirmPin, currentPin, pin]);
+
+  useEffect(() => {
+    if (layout !== "screen") {
+      return;
+    }
+    function onKey(event: KeyboardEvent) {
+      if (busy) {
+        return;
+      }
+      if (event.key === "Escape") {
+        onCancel?.();
+        return;
+      }
+      if (event.key === "Backspace") {
+        event.preventDefault();
+        setPin((value) => value.slice(0, -1));
+        return;
+      }
+      if (/^\d$/.test(event.key)) {
+        setPin((value) => digits(value + event.key));
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, layout, onCancel]);
+
+  if (layout === "screen") {
+    return (
+      <div className="cust-pin-screen" role="dialog" aria-modal="true" aria-labelledby="cust-pin-screen-title">
+        {onCancel ? (
+          <button type="button" className="cust-pin-screen__close" onClick={onCancel} aria-label="Close">
+            ×
+          </button>
+        ) : null}
+        <h2 id="cust-pin-screen-title">{title}</h2>
+        <div className="cust-pin-screen__dots" aria-hidden>
+          {Array.from({ length: 6 }, (_, index) => (
+            <span key={index} className={index < pin.length ? "is-filled" : ""} />
+          ))}
+        </div>
+        {busy ? <p className="cust-pin-screen__status">Please wait…</p> : null}
+        {error ? <p className="cust-login__error">{error}</p> : null}
+        <div className="cust-pin-screen__pad">
+          {PAD_KEYS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              className={`cust-pin-screen__key${key === "ok" || key === "back" ? " is-action" : ""}`}
+              disabled={busy || (key === "ok" && pin.length < 6)}
+              onClick={() => {
+                if (key === "back") {
+                  setPin((value) => value.slice(0, -1));
+                  return;
+                }
+                if (key === "ok") {
+                  onSubmit({ pin, confirmPin, currentPin, code });
+                  return;
+                }
+                setPin((value) => digits(value + key));
+              }}
+            >
+              {key === "back" ? "←" : key === "ok" ? "Ok" : key}
+            </button>
+          ))}
+        </div>
+        {footer}
+      </div>
+    );
+  }
 
   return (
     <form className="cust-pin" onSubmit={handleSubmit}>

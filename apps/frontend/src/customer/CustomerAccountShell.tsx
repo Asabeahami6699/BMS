@@ -42,7 +42,8 @@ export function CustomerAccountShell({
   const [pinError, setPinError] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const location = useLocation();
-  const refresh = useCustomerAccountStore((s) => s.refresh);
+  const hideAmounts = useCustomerAccountStore((s) => s.hideAmounts);
+  const refreshSilent = useCustomerAccountStore((s) => s.refreshSilent);
   const changePin = useCustomerAccountStore((s) => s.changePin);
   const startPinRecovery = useCustomerAccountStore((s) => s.startPinRecovery);
   const recoverPin = useCustomerAccountStore((s) => s.recoverPin);
@@ -62,10 +63,11 @@ export function CustomerAccountShell({
     }
     const wait = Math.max(0, new Date(home.amountsUnlockExpiresAt).getTime() - Date.now());
     const timer = window.setTimeout(() => {
-      void refresh();
+      hideAmounts();
+      void refreshSilent();
     }, wait);
     return () => window.clearTimeout(timer);
-  }, [home.amountsUnlockExpiresAt, home.amountsVisible, refresh]);
+  }, [hideAmounts, home.amountsUnlockExpiresAt, home.amountsVisible, refreshSilent]);
 
   return (
     <div className="cust-app" style={brandStyle}>
@@ -115,7 +117,7 @@ export function CustomerAccountShell({
         <CustomerPullToRefresh
           refreshing={refreshing}
           disabled={menuOpen || switchOpen || pinMode !== null}
-          onRefresh={refresh}
+          onRefresh={onRefresh}
         >
           {children}
         </CustomerPullToRefresh>

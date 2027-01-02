@@ -36798,6 +36798,7 @@ button.cif-ledger__row:hover {
   padding: max(0.7rem, env(safe-area-inset-top, 0px)) 0.85rem 0.7rem;
   background: var(--cust-brand);
   color: var(--cust-on-brand);
+  border-bottom: 3px solid rgba(255, 255, 255, 0.88);
 }
 
 .cust-account-switch {
@@ -36973,8 +36974,7 @@ button.cif-ledger__row:hover {
   background: color-mix(in srgb, #102033 28%, var(--cust-brand));
 }
 
-.cust-balance-card__empty,
-.cust-balance-card__locked {
+.cust-balance-card__empty {
   margin: 0.35rem 0 0;
   color: rgba(255, 255, 255, 0.86);
   font-size: 0.9rem;
@@ -37068,8 +37068,9 @@ button.cif-ledger__row:hover {
 
 .cust-quick {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr));
-  gap: 0.7rem;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.55rem;
   padding: 0 1rem;
 }
 
@@ -37077,14 +37078,16 @@ button.cif-ledger__row:hover {
   display: grid;
   justify-items: center;
   gap: 0.35rem;
-  padding: 0.75rem 0.6rem;
+  min-width: 0;
+  padding: 0.75rem 0.35rem;
   border-radius: 1rem;
   background: var(--cust-card);
   color: var(--cust-ink);
   text-decoration: none;
   box-shadow: 0 8px 18px rgba(16, 32, 51, 0.06);
   font-weight: 700;
-  font-size: 0.86rem;
+  font-size: 0.8rem;
+  text-align: center;
 }
 
 .cust-quick__item span {
@@ -38265,6 +38268,110 @@ button.cif-ledger__row:hover {
   width: 100%;
   padding: 0;
   border-radius: 0;
+}
+
+.cust-pin-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  display: grid;
+  grid-template-rows: auto auto auto 1fr auto auto;
+  justify-items: center;
+  padding: 1.1rem 1.25rem 1.6rem;
+  background: #fff;
+  color: #2b3340;
+}
+
+.cust-pin-screen__close {
+  justify-self: start;
+  width: 2.4rem;
+  height: 2.4rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1aa3c7;
+  font-size: 2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cust-pin-screen h2 {
+  margin: 2.4rem 0 0;
+  max-width: 16rem;
+  text-align: center;
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.cust-pin-screen__dots {
+  display: flex;
+  gap: 0.7rem;
+  margin-top: 1.4rem;
+}
+
+.cust-pin-screen__dots span {
+  width: 0.72rem;
+  height: 0.72rem;
+  border-radius: 999px;
+  border: 1.5px solid #c5ced8;
+  background: transparent;
+}
+
+.cust-pin-screen__dots span.is-filled {
+  background: #2b3340;
+  border-color: #2b3340;
+}
+
+.cust-pin-screen__status,
+.cust-pin-screen .cust-login__error {
+  margin: 0.85rem 0 0;
+  text-align: center;
+}
+
+.cust-pin-screen__pad {
+  align-self: end;
+  display: grid;
+  grid-template-columns: repeat(3, 4.6rem);
+  gap: 0.85rem 1.35rem;
+  margin: 1.5rem 0 0.4rem;
+}
+
+.cust-pin-screen__key {
+  width: 4.6rem;
+  height: 4.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #2b3340;
+  box-shadow: 0 8px 18px rgba(16, 32, 51, 0.1);
+  font-size: 1.55rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cust-pin-screen__key.is-action {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.cust-pin-screen__key:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cust-pin-screen__forgot {
+  margin: 0.35rem 0 0;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  background: transparent;
+  color: #2b3340;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .cust-loader,

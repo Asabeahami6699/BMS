@@ -13,7 +13,7 @@ type CardModel = {
 type Props = {
   home: CustomerAccountHome;
   switching?: boolean;
-  onShowBalance: () => void;
+  onShowBalance: (customerId?: string) => void;
   onHideBalance: () => void;
   onSwitchAccount: (customerId: string) => void;
 };
@@ -185,26 +185,17 @@ export function CustomerAccountBalanceCarousel({
                         </p>
                       ) : null}
                     </>
-                  ) : (
-                    <p className="cust-balance-card__locked">
-                      {current ? "Enter your PIN to see this balance." : "Open this account to see its balance."}
-                    </p>
-                  )}
-                  {current && hidden ? (
-                    <button type="button" className="cust-balance-card__show" onClick={onShowBalance}>
-                      Show my balance
-                    </button>
                   ) : null}
-                  {!current ? (
+                  {current && !hidden ? null : (
                     <button
                       type="button"
                       className="cust-balance-card__show"
                       disabled={switching}
-                      onClick={() => card.account && onSwitchAccount(card.account.id)}
+                      onClick={() => onShowBalance(card.account?.id)}
                     >
-                      {switching ? "Opening…" : "Open this account"}
+                      Show my balance
                     </button>
-                  ) : null}
+                  )}
                 </>
               ) : (
                 <p className="cust-balance-card__empty">

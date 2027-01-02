@@ -14,7 +14,7 @@ import { toUserFacingError } from "../../lib/networkError";
 
 export function CustomerAccountHomePage() {
   const home = useCustomerAccountStore((s) => s.home);
-  const refresh = useCustomerAccountStore((s) => s.refresh);
+  const refreshSilent = useCustomerAccountStore((s) => s.refreshSilent);
   const status = useCustomerAccountStore((s) => s.status);
   const statement = useCustomerAccountStore((s) => s.statement);
   const loading = useCustomerAccountStore((s) => s.loading);
@@ -35,10 +35,10 @@ export function CustomerAccountHomePage() {
       return;
     }
     const timer = window.setInterval(() => {
-      void refresh();
+      void refreshSilent();
     }, 12_000);
     return () => window.clearInterval(timer);
-  }, [home?.pendingWithdrawal, refresh]);
+  }, [home?.pendingWithdrawal, refreshSilent]);
 
   useEffect(() => {
     if (!home?.balanceVisible || !home.balanceUnlockExpiresAt) {
@@ -112,7 +112,18 @@ export function CustomerAccountHomePage() {
         <CustomerAccountBalanceCarousel
           home={home}
           switching={switching}
-          onShowBalance={() => setPinOpen(true)}
+          onShowBalance={(customerId) => {
+            if (customerId && customerId !== home.id) {
+              setSwitching(true);
+              setError(null);
+              void switchAccount(customerId)
+                .then(() => setPinOpen(true))
+                .catch((err) => setError(toUserFacingError(err, "Could not switch account")))
+                .finally(() => setSwitching(false));
+              return;
+            }
+            setPinOpen(true);
+          }}
           onHideBalance={() => void hideBalance()}
           onSwitchAccount={(customerId) => {
             setSwitching(true);
@@ -125,33 +136,31 @@ export function CustomerAccountHomePage() {
       </section>
 
       {pinOpen ? (
-        <div className="cust-pin-sheet">
-          <CustomerPinPad
-            title="Enter your PIN"
-            subtitle="Your balance will show as soon as the 6 digits are in."
-            autoSubmit
-            busy={busy}
-            error={error}
-            submitLabel="Show balance"
-            onSubmit={({ pin }) => void handleUnlock(pin)}
-            onCancel={() => {
-              setPinOpen(false);
-              setError(null);
-            }}
-            footer={
-              <button
-                type="button"
-                className="cust-pin__cancel"
-                onClick={() => {
-                  setPinOpen(false);
-                  void beginRecovery();
-                }}
-              >
-                Forgot PIN?
-              </button>
-            }
-          />
-        </div>
+        <CustomerPinPad
+          layout="screen"
+          title="Please enter current PIN to continue"
+          autoSubmit
+          busy={busy}
+          error={error}
+          submitLabel="Show balance"
+          onSubmit={({ pin }) => void handleUnlock(pin)}
+          onCancel={() => {
+            setPinOpen(false);
+            setError(null);
+          }}
+          footer={
+            <button
+              type="button"
+              className="cust-pin-screen__forgot"
+              onClick={() => {
+                setPinOpen(false);
+                void beginRecovery();
+              }}
+            >
+              Forgot?
+            </button>
+          }
+        />
       ) : null}
 
       {resetOpen ? (

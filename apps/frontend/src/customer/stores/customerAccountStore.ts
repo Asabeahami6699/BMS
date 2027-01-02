@@ -62,6 +62,7 @@ type CustomerAccountState = {
   hydrate: (input: { subdomain: string; force?: boolean }) => Promise<void>;
   refresh: () => Promise<void>;
   refreshSilent: () => Promise<void>;
+  hideAmounts: () => void;
   startLiveSync: () => void;
   stopLiveSync: () => void;
   setupPin: (
@@ -100,6 +101,7 @@ type CustomerAccountState = {
 const liveSync = createLiveSyncManager();
 const silentScheduler = createSilentRefreshScheduler();
 let inFlight: Promise<void> | null = null;
+let statusFetchedAt: number | null = null;
 
 async function loadAll(): Promise<{
   home: CustomerAccountHome;
@@ -135,19 +137,28 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
   lastFetchedAt: null,
 
   hydrate: async ({ subdomain, force }) => {
+    const sameCompany = get().subdomain === subdomain && get().status;
     set({ subdomain });
-    try {
-      const status = await getCustomerAccountStatus(subdomain);
-      set({ status, error: null });
-      if (!status.enabled || !readCustomerAccountToken()) {
+    if (!force && sameCompany && isFresh(statusFetchedAt, STALE_MS)) {
+      if (!get().status?.enabled || !readCustomerAccountToken()) {
         return;
       }
-    } catch (error) {
-      set({
-        status: null,
-        error: toUserFacingError(error, "Could not open this company account page")
-      });
-      return;
+    } else {
+      try {
+        const status = await getCustomerAccountStatus(subdomain);
+        statusFetchedAt = Date.now();
+        set({ status, error: null });
+        if (!status.enabled || !readCustomerAccountToken()) {
+          return;
+        }
+      } catch (error) {
+        statusFetchedAt = null;
+        set({
+          status: null,
+          error: toUserFacingError(error, "Could not open this company account page")
+        });
+        return;
+      }
     }
     if (!force && isFresh(get().lastFetchedAt, STALE_MS) && get().home) {
       return;
@@ -160,7 +171,10 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
       return;
     }
     if (inFlight) {
+      set({ refreshing: Boolean(get().home) });
       await inFlight;
+      set({ refreshing: false });
+      return;
     }
     set({ loading: !get().home, refreshing: Boolean(get().home), error: null });
     inFlight = loadAll()
@@ -194,18 +208,61 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
     if (!readCustomerAccountToken()) {
       return;
     }
-    silentScheduler.schedule(() => {
-      void get().refresh();
+    if (inFlight) {
+      return inFlight;
+    }
+    inFlight = loadAll()
+      .then((payload) => {
+        set({
+          home: payload.home,
+          statement: payload.statement,
+          passbook: payload.passbook,
+          withdrawals: payload.withdrawals ?? get().withdrawals,
+          notifications: payload.notifications,
+          loading: false,
+          lastFetchedAt: Date.now(),
+          error: null
+        });
+      })
+      .catch(() => {
+        set({ loading: false });
+      })
+      .finally(() => {
+        inFlight = null;
+      });
+    return inFlight;
+  },
+
+  hideAmounts: () => {
+    const home = get().home;
+    const passbook = get().passbook;
+    set({
+      home: home
+        ? {
+            ...home,
+            amountsVisible: false,
+            amountsUnlockExpiresAt: null
+          }
+        : home,
+      passbook: passbook
+        ? {
+            ...passbook,
+            amountsVisible: false
+          }
+        : passbook
     });
   },
 
   startLiveSync: () => {
     liveSync.start({
       getTenantId: () => get().status?.tenantId ?? get().subdomain ?? "customer-account",
-      tables: ["ledger_entries", "customers", "customer_balance_disclosures", "customer_account_notifications"],
+      tables: ["ledger_entries", "customer_balance_disclosures", "customer_account_notifications"],
       onRefresh: () => {
-        void get().refreshSilent();
-      }
+        silentScheduler.schedule(() => {
+          void get().refreshSilent();
+        });
+      },
+      isStale: () => !isFresh(get().lastFetchedAt, STALE_MS)
     });
   },
 
@@ -220,19 +277,19 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
     if (inFlight) {
       await inFlight;
     }
-    await get().refresh();
+    await get().refreshSilent();
   },
 
   setupSecurityQuestion: async (securityQuestion, securityAnswer) => {
     const home = await setupCustomerAccountSecurityQuestion(securityQuestion, securityAnswer);
     set({ home, lastFetchedAt: null });
-    await get().refresh();
+    await get().refreshSilent();
   },
 
   unlockPin: async (pin, scope) => {
     const home = await unlockCustomerAccountPin(pin, scope);
     set({ home, lastFetchedAt: null });
-    void get().refresh();
+    void get().refreshSilent();
   },
 
   hideBalance: async () => {
@@ -266,7 +323,7 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
   recoverPin: async (securityAnswer, pin, confirmPin) => {
     const home = await recoverCustomerAccountPin(securityAnswer, pin, confirmPin);
     set({ home, lastFetchedAt: null });
-    void get().refresh();
+    void get().refreshSilent();
   },
 
   switchAccount: async (customerId) => {
@@ -282,7 +339,7 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
     if (inFlight) {
       await inFlight;
     }
-    await get().refresh();
+    await get().refreshSilent();
   },
 
   lookupMomo: async (phone, network) => lookupCustomerAccountMomo(phone, network),
@@ -293,7 +350,7 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
       withdrawals: [created, ...get().withdrawals.filter((row) => row.id !== created.id)],
       lastFetchedAt: null
     });
-    await get().refresh();
+    await get().refreshSilent();
     return created;
   },
 
@@ -303,7 +360,7 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
       withdrawals: get().withdrawals.map((row) => (row.id === cancelled.id ? cancelled : row)),
       lastFetchedAt: null
     });
-    await get().refresh();
+    await get().refreshSilent();
     return cancelled;
   },
 
@@ -331,5 +388,6 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
       lastFetchedAt: null,
       error: null
     });
+    statusFetchedAt = null;
   }
 }));

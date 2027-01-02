@@ -65,7 +65,7 @@ export function CustomerAccountWithdrawPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const refresh = useCustomerAccountStore((s) => s.refresh);
+  const refreshSilent = useCustomerAccountStore((s) => s.refreshSilent);
   const lastMomo =
     withdrawals.find(
       (row) => row.status === "completed" && row.fulfillmentMode === "momo" && row.momoNumber
@@ -107,10 +107,10 @@ export function CustomerAccountWithdrawPage() {
       return;
     }
     const timer = window.setInterval(() => {
-      void refresh();
+      void refreshSilent();
     }, 12_000);
     return () => window.clearInterval(timer);
-  }, [pending, refresh]);
+  }, [pending, refreshSilent]);
 
   async function handleLookup() {
     if (!network || !phoneReady) {
@@ -450,7 +450,7 @@ export function CustomerAccountWithdrawPage() {
             disabled={checkingStatus}
             onClick={() => {
               setCheckingStatus(true);
-              void refresh().finally(() => setCheckingStatus(false));
+              void refreshSilent().finally(() => setCheckingStatus(false));
             }}
           >
             {checkingStatus ? "Checking…" : "Check status"}
@@ -555,7 +555,7 @@ export function CustomerAccountWithdrawPage() {
                 ? "Enter your PIN to cancel this waiting request."
                 : pinPurpose === "request"
                   ? "Enter your PIN to send this withdrawal request."
-                  : "Your available amount will show for 30 seconds."
+                  : "Your available amount will show for 1 minute."
             }
             autoSubmit
             busy={busy}
