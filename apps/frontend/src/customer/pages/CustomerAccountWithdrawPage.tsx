@@ -89,6 +89,8 @@ export function CustomerAccountWithdrawPage() {
   const available = home?.withdrawableBalance ?? null;
   const pending = home?.pendingWithdrawal ?? null;
   const amountValue = Number(amount);
+  const insufficientBalance =
+    available != null && Number.isFinite(amountValue) && amountValue > 0 && amountValue > available;
   const phoneReady = isCompleteGhanaMomoPhone(phone);
   const lookupReady = Boolean(lookup && lookup.phone && (!lookup.configured || lookup.verified));
 
@@ -334,8 +336,11 @@ export function CustomerAccountWithdrawPage() {
             inputMode="decimal"
             placeholder="0.00"
             value={amount}
+            aria-invalid={insufficientBalance}
+            className={insufficientBalance ? "is-insufficient" : undefined}
             onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
           />
+          {insufficientBalance ? <small className="cust-withdraw__insufficient">Insufficient balance</small> : null}
         </label>
         <div className="cust-withdraw__chips">
           {AMOUNT_CHIPS.map((chip) => (

@@ -862,6 +862,14 @@ export async function approveLoanApplication(
     approvedBy: context.userId
   };
   await persistApplication(updated);
+  const { notifyCustomerLoanProgress } = await import("./customerAccountLoanService.js");
+  await notifyCustomerLoanProgress({
+    tenantId: context.tenantId,
+    customerId: updated.customerId,
+    kind: "loan_approved",
+    title: "Loan approved",
+    body: `Your loan request for GHS ${formatAccountAmount(updated.principalAmount)} was approved. The office will disburse it next.`
+  });
   return updated;
 }
 
@@ -887,6 +895,16 @@ export async function rejectLoanApplication(
     approvedAt: new Date().toISOString()
   };
   await persistApplication(updated);
+  const { notifyCustomerLoanProgress } = await import("./customerAccountLoanService.js");
+  await notifyCustomerLoanProgress({
+    tenantId: context.tenantId,
+    customerId: updated.customerId,
+    kind: "loan_rejected",
+    title: "Loan request declined",
+    body: updated.rejectionReason
+      ? `Your loan request was declined. ${updated.rejectionReason}`
+      : "Your loan request was declined. Contact the office if you need help."
+  });
   return updated;
 }
 
@@ -978,6 +996,14 @@ export async function disburseLoan(context: ActorContext, loanId: string): Promi
     parEscalatedAt: undefined
   };
   await persistApplication(updated);
+  const { notifyCustomerLoanProgress } = await import("./customerAccountLoanService.js");
+  await notifyCustomerLoanProgress({
+    tenantId: context.tenantId,
+    customerId: updated.customerId,
+    kind: "loan_disbursed",
+    title: "Loan disbursed",
+    body: `GHS ${formatAccountAmount(updated.principalAmount)} has been disbursed. Check with the office for collection or Susu credit.`
+  });
 
   if (await isSusuLoanBridgeActive(context.tenantId)) {
     try {
@@ -1302,6 +1328,16 @@ export async function recordLoanRepayment(
     }
 
     await persistApplication(updated);
+    const { notifyCustomerLoanProgress } = await import("./customerAccountLoanService.js");
+    await notifyCustomerLoanProgress({
+      tenantId: context.tenantId,
+      customerId: updated.customerId,
+      kind: closed ? "loan_closed" : "loan_repayment",
+      title: closed ? "Loan closed" : "Loan repayment received",
+      body: closed
+        ? "Your loan is fully repaid and closed."
+        : `GHS ${formatAccountAmount(payAmount)} was received. Outstanding balance: GHS ${formatAccountAmount(updated.outstandingPrincipal)}.`
+    });
     return { application: updated, repayment, schedule };
   } catch (error) {
     if (paymentSource === "susu_account" && susuTransactionId) {

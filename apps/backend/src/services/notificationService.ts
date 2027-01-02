@@ -38,7 +38,8 @@ export type AgentNotificationKind =
   | "susu_collection_reversed"
   | "loan_repayment_reserved"
   | "loan_auto_repayment"
-  | "loan_auto_repayment_failed";
+  | "loan_auto_repayment_failed"
+  | "loan_application_pending";
 
 export type AgentNotification = {
   id: string;

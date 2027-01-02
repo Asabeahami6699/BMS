@@ -116,6 +116,7 @@ export function LoanApplicationsPage({ role: _role }: Props) {
               render: (row) => (
                 <Link to={`/app/loans/applications/${row.id}`} className="loans-row-link">
                   <strong>{customerDisplayName(row.customerName)}</strong>
+                  {row.createdBy === "customer-app" ? <small> · Customer app</small> : null}
                 </Link>
               )
             },

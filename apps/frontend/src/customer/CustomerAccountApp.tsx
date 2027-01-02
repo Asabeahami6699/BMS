@@ -5,7 +5,7 @@ import {
   parseTenantSubdomain,
   sanitizeCustomerAccountPhoneInput
 } from "@bms/shared";
-import type { CustomerAccountChoice } from "@bms/shared";
+import type { CustomerAccountChoice, CustomerAccountHome } from "@bms/shared";
 import { API_BASE_URL } from "../app/api";
 import { brandColorStyle } from "../app/brandColor";
 import { applyDocumentBranding } from "../lib/documentBranding";
@@ -37,6 +37,7 @@ import { CustomerAccountHomePage } from "./pages/CustomerAccountHomePage";
 import { CustomerAccountNotificationsPage } from "./pages/CustomerAccountNotificationsPage";
 import { CustomerAccountPassbookPage } from "./pages/CustomerAccountPassbookPage";
 import { CustomerAccountStatementPage } from "./pages/CustomerAccountStatementPage";
+import { CustomerAccountLoanPage } from "./pages/CustomerAccountLoanPage";
 import { CustomerAccountWithdrawPage } from "./pages/CustomerAccountWithdrawPage";
 import { useCustomerAccountStore } from "./stores/customerAccountStore";
 
@@ -58,6 +59,7 @@ export function CustomerAccountApp() {
   const clear = useCustomerAccountStore((s) => s.clear);
   const status = useCustomerAccountStore((s) => s.status);
   const home = useCustomerAccountStore((s) => s.home);
+  const acceptHome = useCustomerAccountStore((s) => s.acceptHome);
   const setupPin = useCustomerAccountStore((s) => s.setupPin);
   const setupSecurityQuestion = useCustomerAccountStore((s) => s.setupSecurityQuestion);
   const error = useCustomerAccountStore((s) => s.error);
@@ -87,12 +89,13 @@ export function CustomerAccountApp() {
   const showingLoginForm = !readCustomerAccountToken() && !otpSent;
 
   useEffect(() => {
-    if (!holdSplash || !status) {
+    if (!holdSplash) {
       return;
     }
-    const timer = window.setTimeout(() => setHoldSplash(false), 1200);
-    return () => window.clearTimeout(timer);
-  }, [holdSplash, status]);
+    if (home && status) {
+      setHoldSplash(false);
+    }
+  }, [holdSplash, home, status]);
 
   useEffect(() => {
     if (!recoverQuestion) {
@@ -175,11 +178,16 @@ export function CustomerAccountApp() {
   const brandStyle = status?.brandColor ? brandColorStyle(status.brandColor) : undefined;
   const companyName = status?.name || subdomain || "Customer account";
 
-  async function finishSignIn(token: string) {
+  async function finishSignIn(token: string, customer?: CustomerAccountHome) {
     writeCustomerAccountToken(token);
-    setHoldSplash(true);
-    await hydrate({ subdomain, force: true });
+    if (customer) {
+      acceptHome(customer);
+      setHoldSplash(false);
+    } else {
+      setHoldSplash(true);
+    }
     navigate("/account/home", { replace: true });
+    void hydrate({ subdomain });
   }
 
   function isPinLockedMessage(message: string): boolean {
@@ -217,7 +225,7 @@ export function CustomerAccountApp() {
         }
         try {
           const signedIn = await loginCustomerAccountWithPin(subdomain, phone, pin);
-          await finishSignIn(signedIn.token);
+          await finishSignIn(signedIn.token, signedIn.customer);
         } catch (err) {
           const message = toUserFacingError(err, "Could not sign in");
           if (isPinLockedMessage(message) && account?.id) {
@@ -302,11 +310,20 @@ export function CustomerAccountApp() {
     try {
       const result = await verifyCustomerAccountOtp(subdomain, phone, code);
       if ("needsAccountChoice" in result) {
-        setChoiceToken(result.choiceToken);
-        setAccounts(result.accounts);
+        const preferred =
+          result.accounts.find((account) => (account.accountType ?? "susu") === "susu") ??
+          result.accounts.find((account) => account.accountType === "savings") ??
+          result.accounts.find((account) => account.accountType !== "meba_daakye") ??
+          result.accounts[0];
+        if (!preferred) {
+          setFormError("No active account was found for this phone.");
+          return;
+        }
+        const opened = await selectCustomerAccount(result.choiceToken, preferred.id);
+        await finishSignIn(opened.token, opened.customer);
         return;
       }
-      await finishSignIn(result.token);
+      await finishSignIn(result.token, result.customer);
     } catch (err) {
       setFormError(toUserFacingError(err, "Could not verify sign-in code"));
     } finally {
@@ -323,7 +340,7 @@ export function CustomerAccountApp() {
     try {
       const result = await selectCustomerAccount(choiceToken, customerId);
       setChoiceToken(null);
-      await finishSignIn(result.token);
+      await finishSignIn(result.token, result.customer);
     } catch (err) {
       setFormError(toUserFacingError(err, "Could not open that account"));
     } finally {
@@ -411,7 +428,7 @@ export function CustomerAccountApp() {
               pin,
               confirmPin
             })
-              .then((result) => finishSignIn(result.token))
+              .then((result) => finishSignIn(result.token, result.customer))
               .catch((err) => setFormError(toUserFacingError(err, "Could not reset PIN")))
               .finally(() => setBusy(false));
           }}
@@ -638,6 +655,7 @@ export function CustomerAccountApp() {
             <Route path="statement" element={<CustomerAccountStatementPage />} />
             <Route path="passbook" element={<CustomerAccountPassbookPage />} />
             <Route path="withdraw" element={<CustomerAccountWithdrawPage />} />
+            <Route path="loan" element={<CustomerAccountLoanPage />} />
             <Route path="notifications" element={<CustomerAccountNotificationsPage />} />
             <Route path="*" element={<Navigate to="home" replace />} />
           </Routes>

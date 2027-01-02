@@ -331,6 +331,82 @@ export type CustomerAccountWithdrawal = {
   momoNetwork?: CustomerAccountMomoNetwork;
 };
 
+export type CustomerAccountLoanSummary = {
+  id: string;
+  productName?: string;
+  principalAmount: number;
+  status: string;
+  appliedAt: string;
+  rejectionReason?: string;
+  outstandingPrincipal?: number;
+};
+
+export type CustomerAccountLoanProduct = {
+  id: string;
+  name: string;
+  minAmount: number;
+  maxAmount: number;
+  interestRatePercent: number;
+  termMonths: number;
+  repaymentFrequency: string;
+};
+
+export type CustomerAccountLoanPortal = {
+  enabled: boolean;
+  qualified: boolean;
+  kycReady: boolean;
+  suggestedMaxLoanGhs: number;
+  reasons: string[];
+  products: CustomerAccountLoanProduct[];
+  applications: CustomerAccountLoanSummary[];
+};
+
+export const customerAccountLoanRequestSchema = z.object({
+  pin: customerAccountPinValueSchema,
+  productId: z.string().trim().min(1, "Choose a loan product"),
+  principalAmount: z.number().positive("Enter a loan amount"),
+  loanPurpose: z.enum([
+    "working_capital",
+    "business_expansion",
+    "education",
+    "medical",
+    "home_improvement",
+    "debt_consolidation",
+    "equipment",
+    "personal",
+    "other"
+  ]),
+  loanPurposeOther: z.string().trim().max(120).optional(),
+  sourceOfIncome: z.enum(["salary", "business", "trading", "farming", "pension", "remittance", "other"]),
+  sourceOfIncomeOther: z.string().trim().max(120).optional(),
+  occupation: z.string().trim().min(1, "Enter your occupation"),
+  monthlyIncome: z.number().positive("Enter your monthly income"),
+  guarantor: z.object({
+    fullName: z.string().trim().min(1, "Enter the guarantor name"),
+    phone: z.string().trim().min(9, "Enter the guarantor phone"),
+    relationship: z.string().trim().min(1, "Enter the relationship"),
+    occupation: z.string().trim().min(1, "Enter the guarantor occupation"),
+    location: z.string().trim().min(1, "Enter the guarantor location")
+  })
+}).superRefine((data, ctx) => {
+  if (data.loanPurpose === "other" && !data.loanPurposeOther?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Describe the loan purpose",
+      path: ["loanPurposeOther"]
+    });
+  }
+  if (data.sourceOfIncome === "other" && !data.sourceOfIncomeOther?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Describe the income source",
+      path: ["sourceOfIncomeOther"]
+    });
+  }
+});
+
+export type CustomerAccountLoanRequest = z.infer<typeof customerAccountLoanRequestSchema>;
+
 export type CustomerAccountNotification = {
   id: string;
   kind: string;
@@ -410,6 +486,10 @@ export type CustomerAccountHome = {
   linkedAccounts?: CustomerAccountChoice[];
   withdrawalEnabled?: boolean;
   pendingWithdrawal?: CustomerAccountWithdrawal | null;
+  loanRequestEnabled?: boolean;
+  loanQualified?: boolean;
+  loanSuggestedMaxGhs?: number | null;
+  pendingLoan?: CustomerAccountLoanSummary | null;
   unreadNotificationCount?: number;
   branchName?: string;
   branchCode?: string;

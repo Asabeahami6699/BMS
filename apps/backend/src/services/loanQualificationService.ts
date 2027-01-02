@@ -17,13 +17,9 @@ const memorySetup = new Map<string, LoanQualificationSetup>();
 export async function getLoanQualificationSetup(
   tenantId: string
 ): Promise<LoanQualificationSetup> {
-  const cached = memorySetup.get(tenantId);
-  if (cached) {
-    return cached;
-  }
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
-    return parseLoanQualificationSetup({});
+    return memorySetup.get(tenantId) ?? parseLoanQualificationSetup({});
   }
   const { data, error } = await supabase
     .from("tenants")

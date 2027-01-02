@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type {
   CustomerAccountHome,
+  CustomerAccountLoanPortal,
+  CustomerAccountLoanRequest,
   CustomerAccountMomoLookupResult,
   CustomerAccountMomoNetwork,
   CustomerAccountNotification,
@@ -19,6 +21,7 @@ import {
 import {
   changeCustomerAccountPin,
   getCustomerAccountHome,
+  getCustomerAccountLoanPortal,
   getCustomerAccountPassbook,
   getCustomerAccountStatement,
   getCustomerAccountStatus,
@@ -30,6 +33,7 @@ import {
   readCustomerAccountToken,
   recoverCustomerAccountPin,
   cancelCustomerAccountWithdrawal,
+  requestCustomerAccountLoan,
   requestCustomerAccountWithdrawal,
   setupCustomerAccountPin,
   setupCustomerAccountSecurityQuestion,
@@ -55,11 +59,13 @@ type CustomerAccountState = {
   passbook: PassbookPayload | null;
   withdrawals: CustomerAccountWithdrawal[];
   notifications: CustomerAccountNotification[];
+  loanPortal: CustomerAccountLoanPortal | null;
   loading: boolean;
   refreshing: boolean;
   error: string | null;
   lastFetchedAt: number | null;
   hydrate: (input: { subdomain: string; force?: boolean }) => Promise<void>;
+  acceptHome: (home: CustomerAccountHome) => void;
   refresh: () => Promise<void>;
   refreshSilent: () => Promise<void>;
   hideAmounts: () => void;
@@ -94,6 +100,7 @@ type CustomerAccountState = {
     momoAccountName?: string;
   }) => Promise<CustomerAccountWithdrawal>;
   cancelWithdrawal: (id: string, pin: string) => Promise<CustomerAccountWithdrawal>;
+  submitLoan: (input: CustomerAccountLoanRequest) => Promise<void>;
   markNotificationsRead: (id?: string) => Promise<void>;
   clear: () => void;
 };
@@ -103,15 +110,17 @@ const silentScheduler = createSilentRefreshScheduler();
 let inFlight: Promise<void> | null = null;
 let statusFetchedAt: number | null = null;
 
-async function loadAll(): Promise<{
+async function loadAll(onHome?: (home: CustomerAccountHome) => void): Promise<{
   home: CustomerAccountHome;
   statement: CustomerAccountStatementLine[];
   passbook: PassbookPayload;
   withdrawals: CustomerAccountWithdrawal[] | null;
   notifications: CustomerAccountNotification[];
+  loanPortal: CustomerAccountLoanPortal | null;
 }> {
-  const [home, statement, passbook, notifications] = await Promise.all([
-    getCustomerAccountHome(),
+  const home = await getCustomerAccountHome();
+  onHome?.(home);
+  const [statement, passbook, notifications] = await Promise.all([
     getCustomerAccountStatement(),
     getCustomerAccountPassbook(),
     listCustomerAccountNotifications().catch(() => [])
@@ -120,7 +129,10 @@ async function loadAll(): Promise<{
   if (home.withdrawalEnabled) {
     withdrawals = await listCustomerAccountWithdrawals().catch(() => null);
   }
-  return { home, statement, passbook, withdrawals, notifications };
+  const loanPortal = home.loanRequestEnabled
+    ? await getCustomerAccountLoanPortal().catch(() => null)
+    : null;
+  return { home, statement, passbook, withdrawals, notifications, loanPortal };
 }
 
 export const useCustomerAccountStore = create<CustomerAccountState>((set, get) => ({
@@ -131,6 +143,7 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
   passbook: null,
   withdrawals: [],
   notifications: [],
+  loanPortal: null,
   loading: false,
   refreshing: false,
   error: null,
@@ -166,6 +179,10 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
     await get().refresh();
   },
 
+  acceptHome: (home) => {
+    set({ home, loading: false, error: null });
+  },
+
   refresh: async () => {
     if (!readCustomerAccountToken()) {
       return;
@@ -177,7 +194,9 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
       return;
     }
     set({ loading: !get().home, refreshing: Boolean(get().home), error: null });
-    inFlight = loadAll()
+    inFlight = loadAll((home) => {
+      set({ home, loading: false });
+    })
       .then((payload) => {
         set({
           home: payload.home,
@@ -185,6 +204,7 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
           passbook: payload.passbook,
           withdrawals: payload.withdrawals ?? get().withdrawals,
           notifications: payload.notifications,
+          loanPortal: payload.loanPortal,
           loading: false,
           refreshing: false,
           lastFetchedAt: Date.now(),
@@ -219,6 +239,7 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
           passbook: payload.passbook,
           withdrawals: payload.withdrawals ?? get().withdrawals,
           notifications: payload.notifications,
+          loanPortal: payload.loanPortal,
           loading: false,
           lastFetchedAt: Date.now(),
           error: null
@@ -256,7 +277,12 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
   startLiveSync: () => {
     liveSync.start({
       getTenantId: () => get().status?.tenantId ?? get().subdomain ?? "customer-account",
-      tables: ["ledger_entries", "customer_balance_disclosures", "customer_account_notifications"],
+      tables: [
+        "ledger_entries",
+        "customer_balance_disclosures",
+        "customer_account_notifications",
+        "loan_applications"
+      ],
       onRefresh: () => {
         silentScheduler.schedule(() => {
           void get().refreshSilent();
@@ -334,12 +360,10 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
       passbook: null,
       withdrawals: [],
       notifications: [],
+      loanPortal: null,
       lastFetchedAt: null
     });
-    if (inFlight) {
-      await inFlight;
-    }
-    await get().refreshSilent();
+    void get().refreshSilent();
   },
 
   lookupMomo: async (phone, network) => lookupCustomerAccountMomo(phone, network),
@@ -364,6 +388,12 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
     return cancelled;
   },
 
+  submitLoan: async (input) => {
+    await requestCustomerAccountLoan(input);
+    set({ lastFetchedAt: null });
+    await get().refreshSilent();
+  },
+
   markNotificationsRead: async (id) => {
     const notifications = await markCustomerAccountNotificationsRead(id);
     const home = get().home;
@@ -385,6 +415,7 @@ export const useCustomerAccountStore = create<CustomerAccountState>((set, get) =
       passbook: null,
       withdrawals: [],
       notifications: [],
+      loanPortal: null,
       lastFetchedAt: null,
       error: null
     });

@@ -49,7 +49,7 @@ export function CustomerAccountShell({
   const startPinRecovery = useCustomerAccountStore((s) => s.startPinRecovery);
   const recoverPin = useCustomerAccountStore((s) => s.recoverPin);
   const switchAccount = useCustomerAccountStore((s) => s.switchAccount);
-  const linkedAccounts = home.linkedAccounts ?? [];
+  const linkedAccounts = (home.linkedAccounts ?? []).filter((account) => account.accountType !== "meba_daakye");
   const canSwitch = linkedAccounts.length > 1;
 
   useEffect(() => {

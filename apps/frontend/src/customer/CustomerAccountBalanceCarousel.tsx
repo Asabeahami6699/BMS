@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CustomerAccountChoice, CustomerAccountHome } from "@bms/shared";
 import { customerAccountTypeLabel, customerMoney } from "./customerAccountFormat";
 
-const PRODUCT_TYPES = ["susu", "savings", "meba_daakye"] as const;
+const PRODUCT_TYPES = ["susu", "savings"] as const;
+
+function isCustomerVisibleAccount(accountType?: string): boolean {
+  return accountType !== "meba_daakye";
+}
 
 type CardModel = {
   key: string;
@@ -23,16 +27,18 @@ function normalizeType(accountType?: string): string {
 }
 
 function buildCards(home: CustomerAccountHome): CardModel[] {
-  const linked = home.linkedAccounts?.length
-    ? home.linkedAccounts
-    : [
-        {
-          id: home.id,
-          fullName: home.fullName,
-          accountNumber: home.accountNumber,
-          accountType: home.accountType
-        }
-      ];
+  const linked = (
+    home.linkedAccounts?.length
+      ? home.linkedAccounts
+      : [
+          {
+            id: home.id,
+            fullName: home.fullName,
+            accountNumber: home.accountNumber,
+            accountType: home.accountType
+          }
+        ]
+  ).filter((row) => isCustomerVisibleAccount(row.accountType));
   const used = new Set<string>();
   const cards: CardModel[] = PRODUCT_TYPES.map((accountType) => {
     const account =
@@ -69,7 +75,7 @@ export function CustomerAccountBalanceCarousel({
   onHideBalance,
   onSwitchAccount
 }: Props) {
-  const cards = useMemo(() => buildCards(home), [home]);
+  const cards = useMemo(() => buildCards(home).filter((card) => card.account), [home]);
   const railRef = useRef<HTMLDivElement>(null);
   const switchingRef = useRef(false);
   const scrollTimer = useRef(0);
@@ -136,6 +142,14 @@ export function CustomerAccountBalanceCarousel({
     switchingRef.current = switching;
   }, [switching]);
 
+  if (cards.length === 0) {
+    return (
+      <div className="cust-balance-carousel">
+        <p className="cust-balance-card__empty">No Susu or Savings account is open on this number.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="cust-balance-carousel">
       <div
@@ -179,18 +193,12 @@ export function CustomerAccountBalanceCarousel({
                         <span>Withdrawable {customerMoney(home.withdrawableBalance)}</span>
                         {locked > 0 ? <span>Locked {customerMoney(locked)}</span> : null}
                       </div>
-                      {locked > 0 ? (
-                        <p className="cust-balance-card__lock-note">
-                          Locked money stays on the account for susu opening or a loan hold.
-                        </p>
-                      ) : null}
                     </>
                   ) : null}
                   {current && !hidden ? null : (
                     <button
                       type="button"
                       className="cust-balance-card__show"
-                      disabled={switching}
                       onClick={() => onShowBalance(card.account?.id)}
                     >
                       Show my balance
@@ -211,7 +219,7 @@ export function CustomerAccountBalanceCarousel({
           <span key={card.key} className={card.key === activeKey ? "is-active" : ""} />
         ))}
       </div>
-      <p className="cust-balance-hint">Swipe left for Savings and Meba Daakye</p>
+      {cards.length > 1 ? <p className="cust-balance-hint">Swipe left for Savings</p> : null}
     </div>
   );
 }

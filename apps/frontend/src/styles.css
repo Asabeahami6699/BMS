@@ -37074,6 +37074,11 @@ button.cif-ledger__row:hover {
   padding: 0 1rem;
 }
 
+.cust-quick:has(> :nth-child(4)) {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .cust-quick__item {
   display: grid;
   justify-items: center;
@@ -37561,6 +37566,61 @@ button.cif-ledger__row:hover {
   outline: none;
   border-color: var(--cust-brand, #0b6e4f);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--cust-brand, #0b6e4f) 22%, transparent);
+}
+
+.cust-withdraw__card input.is-insufficient,
+.cust-withdraw__card input.is-insufficient:focus {
+  border-color: #d92d20;
+  box-shadow: 0 0 0 3px rgba(217, 45, 32, 0.18);
+}
+
+.cust-withdraw__insufficient {
+  display: block;
+  margin-top: 0.4rem;
+  color: #b42318;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.cust-loan-form,
+.cust-loan-list {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.cust-loan-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cust-loan-list li {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.cust-loan-hint,
+.cust-withdraw__card select {
+  width: 100%;
+}
+
+.cust-withdraw__card select {
+  border: 1.5px solid #b7c4d4;
+  border-radius: 0.9rem;
+  padding: 0.85rem 0.95rem;
+  background: #eef3f8;
+  color: #102033;
+  font-size: 1.05rem;
+}
+
+.cust-loan-hint {
+  margin: 0;
+  color: var(--cust-muted);
+  font-size: 0.8rem;
+}
+
+.cust-loan-form .cust-withdraw__submit {
+  margin: 0 1rem 1rem;
 }
 
 .cust-withdraw__chips,

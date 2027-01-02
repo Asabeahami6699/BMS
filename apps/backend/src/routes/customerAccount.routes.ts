@@ -14,6 +14,7 @@ import {
   customerAccountSecuritySetupSchema,
   customerAccountSelectSchema,
   customerAccountSwitchSchema,
+  customerAccountLoanRequestSchema,
   customerAccountWithdrawalCancelSchema,
   customerAccountWithdrawalRequestSchema
 } from "@bms/shared";
@@ -50,6 +51,10 @@ import {
   markCustomerAccountNotificationsRead,
   requestCustomerAccountWithdrawal
 } from "../services/customerAccountWithdrawalService.js";
+import {
+  getCustomerAccountLoanPortal,
+  requestCustomerAccountLoan
+} from "../services/customerAccountLoanService.js";
 
 export const customerAccountRouter = Router();
 
@@ -476,6 +481,39 @@ customerAccountRouter.post("/momo-lookup", async (req, res) => {
   } catch (error) {
     res.status(400).json({
       error: error instanceof Error ? error.message : "Could not look up that MoMo account"
+    });
+  }
+});
+
+customerAccountRouter.get("/loans", async (req, res) => {
+  const session = await requireCustomerSession(req, res);
+  if (!session) {
+    return;
+  }
+  try {
+    res.json(await getCustomerAccountLoanPortal(session));
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not load loan requests"
+    });
+  }
+});
+
+customerAccountRouter.post("/loans", async (req, res) => {
+  const session = await requireCustomerSession(req, res);
+  if (!session) {
+    return;
+  }
+  const parsed = customerAccountLoanRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid loan request" });
+    return;
+  }
+  try {
+    res.status(201).json(await requestCustomerAccountLoan(session, parsed.data));
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Could not send loan request"
     });
   }
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CustomerAccountBalanceCarousel } from "../CustomerAccountBalanceCarousel";
 import { CustomerPinPad } from "../CustomerPinPad";
@@ -29,6 +29,35 @@ export function CustomerAccountHomePage() {
   const [busy, setBusy] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pendingSwitchRef = useRef<Promise<void> | null>(null);
+
+  function beginSwitch(customerId: string) {
+    setSwitching(true);
+    setError(null);
+    const task = switchAccount(customerId)
+      .catch((err) => {
+        setError(toUserFacingError(err, "Could not switch account"));
+        throw err;
+      })
+      .finally(() => {
+        setSwitching(false);
+        if (pendingSwitchRef.current === task) {
+          pendingSwitchRef.current = null;
+        }
+      });
+    pendingSwitchRef.current = task;
+    return task;
+  }
+
+  useEffect(() => {
+    if (home?.accountType !== "meba_daakye") {
+      return;
+    }
+    const next = (home.linkedAccounts ?? []).find((account) => account.accountType !== "meba_daakye");
+    if (next) {
+      void switchAccount(next.id);
+    }
+  }, [home?.accountType, home?.linkedAccounts, switchAccount]);
 
   useEffect(() => {
     if (!home?.pendingWithdrawal) {
@@ -76,6 +105,9 @@ export function CustomerAccountHomePage() {
     setBusy(true);
     setError(null);
     try {
+      if (pendingSwitchRef.current) {
+        await pendingSwitchRef.current;
+      }
       await unlockPin(pin, "balance");
       setPinOpen(false);
     } catch (err) {
@@ -113,24 +145,14 @@ export function CustomerAccountHomePage() {
           home={home}
           switching={switching}
           onShowBalance={(customerId) => {
-            if (customerId && customerId !== home.id) {
-              setSwitching(true);
-              setError(null);
-              void switchAccount(customerId)
-                .then(() => setPinOpen(true))
-                .catch((err) => setError(toUserFacingError(err, "Could not switch account")))
-                .finally(() => setSwitching(false));
-              return;
-            }
             setPinOpen(true);
+            if (customerId && customerId !== home.id) {
+              void beginSwitch(customerId);
+            }
           }}
           onHideBalance={() => void hideBalance()}
           onSwitchAccount={(customerId) => {
-            setSwitching(true);
-            setError(null);
-            void switchAccount(customerId)
-              .catch((err) => setError(toUserFacingError(err, "Could not switch account")))
-              .finally(() => setSwitching(false));
+            void beginSwitch(customerId);
           }}
         />
       </section>
@@ -235,6 +257,12 @@ export function CustomerAccountHomePage() {
           <Link to="/account/withdraw" className="cust-quick__item cust-quick__item--withdraw">
             <span aria-hidden>↗</span>
             Withdraw
+          </Link>
+        ) : null}
+        {home.loanRequestEnabled ? (
+          <Link to="/account/loan" className="cust-quick__item cust-quick__item--loan">
+            <span aria-hidden>₵</span>
+            {home.pendingLoan ? "Loan status" : "Request loan"}
           </Link>
         ) : null}
         <Link to="/account/statement" className="cust-quick__item">

@@ -474,7 +474,12 @@ export async function startCustomerAccountLogin(input: {
 function defaultCustomerAccountId(
   accounts: Array<{ id: string; accountType?: string }>
 ): string | undefined {
-  return accounts.find((account) => (account.accountType ?? "susu") === "susu")?.id ?? accounts[0]?.id;
+  return (
+    accounts.find((account) => (account.accountType ?? "susu") === "susu")?.id ??
+    accounts.find((account) => account.accountType === "savings")?.id ??
+    accounts.find((account) => account.accountType !== "meba_daakye")?.id ??
+    accounts[0]?.id
+  );
 }
 
 export async function loginCustomerAccountWithPin(input: {
@@ -566,16 +571,12 @@ export async function verifyCustomerAccountOtp(input: {
   if (accounts.length === 0) {
     throw new Error("No active account was found for this phone.");
   }
-  if (accounts.length > 1) {
-    const choiceToken = await issueChoice(
-      tenant.id,
-      phone,
-      accounts.map((account) => account.id)
-    );
-    return { needsAccountChoice: true, choiceToken, accounts };
+  const customerId = defaultCustomerAccountId(accounts);
+  if (!customerId) {
+    throw new Error("No active account was found for this phone.");
   }
-  const token = await issueSession(tenant.id, accounts[0]!.id, phone);
-  return { token, customer: await loadCustomerAccountHomeForLogin(tenant.id, accounts[0]!.id, phone) };
+  const token = await issueSession(tenant.id, customerId, phone);
+  return { token, customer: await loadCustomerAccountHomeForLogin(tenant.id, customerId, phone) };
 }
 
 export async function selectCustomerAccount(input: {
@@ -905,10 +906,32 @@ export async function getCustomerAccountHome(
   } catch {
     officeAddress = undefined;
   }
+  let loanRequestEnabled = false;
+  let loanQualified = false;
+  let loanSuggestedMaxGhs: number | null = null;
+  let pendingLoan = null;
+  try {
+    const { getCustomerAccountLoanHomeBits } = await import("./customerAccountLoanService.js");
+    const loanBits = await getCustomerAccountLoanHomeBits(session.tenantId, session.customerId);
+    loanRequestEnabled = loanBits.loanRequestEnabled;
+    loanQualified = loanBits.loanQualified;
+    loanSuggestedMaxGhs = loanBits.loanSuggestedMaxGhs;
+    pendingLoan = loanBits.pendingLoan;
+  } catch (error) {
+    console.warn(
+      "[customer-account] loan home bits failed:",
+      error instanceof Error ? error.message : error
+    );
+    loanRequestEnabled = false;
+  }
   return {
     ...home,
     withdrawalEnabled,
     pendingWithdrawal,
+    loanRequestEnabled,
+    loanQualified,
+    loanSuggestedMaxGhs,
+    pendingLoan,
     unreadNotificationCount,
     linkedAccounts: await findAccountsForPhone(session.tenantId, session.phone),
     branchName: branch?.name,

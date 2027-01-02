@@ -25,7 +25,7 @@ export function CustomerAccountNotificationsPage() {
         ) : null}
       </section>
       {notifications.length === 0 ? (
-        <p className="cust-empty">No notifications yet. Withdrawal updates will land here.</p>
+        <p className="cust-empty">No notifications yet. Withdrawal and loan updates will land here.</p>
       ) : (
         <ul className="cust-alerts">
           {notifications.map((item) => {

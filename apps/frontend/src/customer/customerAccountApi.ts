@@ -1,6 +1,9 @@
 import type {
   CustomerAccountChoice,
   CustomerAccountHome,
+  CustomerAccountLoanPortal,
+  CustomerAccountLoanRequest,
+  CustomerAccountLoanSummary,
   CustomerAccountLoginStartResult,
   CustomerAccountMomoLookupResult,
   CustomerAccountMomoNetwork,
@@ -295,6 +298,19 @@ export async function lookupCustomerAccountMomo(
   return customerFetch("/api/v1/public/customer-account/momo-lookup", {
     method: "POST",
     body: JSON.stringify({ phone, network })
+  });
+}
+
+export async function getCustomerAccountLoanPortal(): Promise<CustomerAccountLoanPortal> {
+  return customerFetch("/api/v1/public/customer-account/loans");
+}
+
+export async function requestCustomerAccountLoan(
+  input: CustomerAccountLoanRequest
+): Promise<CustomerAccountLoanSummary> {
+  return customerFetch("/api/v1/public/customer-account/loans", {
+    method: "POST",
+    body: JSON.stringify(input)
   });
 }
 

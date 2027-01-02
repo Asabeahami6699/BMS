@@ -207,15 +207,9 @@ describe("customer account portal", () => {
       code: requested.body.devCode
     });
     expect(verified.status, verified.body.error).toBe(200);
-    expect(verified.body.needsAccountChoice).toBe(true);
-    expect(verified.body.accounts.length).toBeGreaterThan(1);
-
-    const selected = await request(app).post("/api/v1/public/customer-account/select").send({
-      choiceToken: verified.body.choiceToken,
-      customerId: first.body.id
-    });
-    expect(selected.status, selected.body.error).toBe(200);
-    const token = selected.body.token as string;
+    expect(verified.body.needsAccountChoice).toBeUndefined();
+    expect(verified.body.token).toBeTruthy();
+    const token = verified.body.token as string;
 
     const setupFirst = await request(app)
       .post("/api/v1/public/customer-account/pin/setup")
