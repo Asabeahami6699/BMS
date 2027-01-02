@@ -51,6 +51,39 @@ describe("customer account portal", () => {
     setCustomerAccountEnabledForTests("tenant-demo", true);
   });
 
+  it("rejects a customer-app phone that is not 10 digits or +233 plus 9 digits", async () => {
+    const shortLocal = await request(app).post("/api/v1/public/customer-account/login/start").send({
+      subdomain: "tenant-demo",
+      phone: "024412345"
+    });
+    expect(shortLocal.status).toBe(400);
+    expect(shortLocal.body.error).toMatch(/10-digit|\+233/i);
+
+    const nineWithoutZero = await request(app).post("/api/v1/public/customer-account/login/start").send({
+      subdomain: "tenant-demo",
+      phone: "244123456"
+    });
+    expect(nineWithoutZero.status).toBe(400);
+
+    const plusWithoutNine = await request(app).post("/api/v1/public/customer-account/login/start").send({
+      subdomain: "tenant-demo",
+      phone: "+23324412345"
+    });
+    expect(plusWithoutNine.status).toBe(400);
+
+    const international = await request(app).post("/api/v1/public/customer-account/login/start").send({
+      subdomain: "tenant-demo",
+      phone: "+233244123456"
+    });
+    expect(String(international.body.error ?? "")).not.toMatch(/10-digit|\+233/i);
+
+    const localTen = await request(app).post("/api/v1/public/customer-account/login/start").send({
+      subdomain: "tenant-demo",
+      phone: "0244123456"
+    });
+    expect(String(localTen.body.error ?? "")).not.toMatch(/10-digit|\+233/i);
+  });
+
   it("lets a registered customer sign in with a phone code and read only their account", async () => {
     const created = await request(app)
       .post("/api/v1/customers")

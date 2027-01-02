@@ -24,6 +24,32 @@ export function normalizeCustomerAccountSecurityAnswer(answer: string): string {
   return answer.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+export const CUSTOMER_ACCOUNT_PHONE_ERROR =
+  "Enter a 10-digit phone number, or +233 followed by 9 digits.";
+
+/** Local 10-digit `0XXXXXXXXX`, or `+233` plus exactly 9 digits. Spaces and dashes are ignored. */
+export function compactCustomerAccountPhone(raw: string): string {
+  return raw.trim().replace(/[\s-]/g, "");
+}
+
+export function isCustomerAccountPhone(raw: string): boolean {
+  const value = compactCustomerAccountPhone(raw);
+  return /^0\d{9}$/.test(value) || /^\+233\d{9}$/.test(value);
+}
+
+export function customerAccountPhoneError(raw: string): string | null {
+  return isCustomerAccountPhone(raw) ? null : CUSTOMER_ACCOUNT_PHONE_ERROR;
+}
+
+/** Keep a leading `+` for `+233…`; otherwise keep at most 10 digits. */
+export function sanitizeCustomerAccountPhoneInput(raw: string): string {
+  const compact = compactCustomerAccountPhone(raw);
+  if (compact.startsWith("+")) {
+    return `+${compact.slice(1).replace(/\D/g, "")}`.slice(0, 13);
+  }
+  return compact.replace(/\D/g, "").slice(0, 10);
+}
+
 const weakCustomerPins = new Set([
   "000000",
   "111111",
@@ -57,8 +83,7 @@ export function validateCustomerAccountPinFormat(pin: string): string | null {
 export const customerAccountPhoneSchema = z
   .string()
   .trim()
-  .min(9, "Enter the phone number registered on the account")
-  .max(20);
+  .refine(isCustomerAccountPhone, CUSTOMER_ACCOUNT_PHONE_ERROR);
 
 export const customerAccountOtpRequestSchema = z.object({
   subdomain: z.string().trim().min(2).max(63),

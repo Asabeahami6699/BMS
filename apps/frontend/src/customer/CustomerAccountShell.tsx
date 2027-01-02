@@ -35,6 +35,7 @@ export function CustomerAccountShell({
 }: Props) {
   const { installed } = usePwaInstall();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [pinMode, setPinMode] = useState<"change" | "reset" | null>(null);
   const [recoverQuestion, setRecoverQuestion] = useState<string | null>(null);
@@ -54,6 +55,7 @@ export function CustomerAccountShell({
   useEffect(() => {
     window.scrollTo(0, 0);
     setMenuOpen(false);
+    setDetailsOpen(false);
     setSwitchOpen(false);
   }, [location.pathname]);
 
@@ -75,7 +77,10 @@ export function CustomerAccountShell({
         <button
           type="button"
           className="cust-icon-btn"
-          onClick={() => setMenuOpen(true)}
+          onClick={() => {
+            setDetailsOpen(false);
+            setMenuOpen(true);
+          }}
           aria-label="Open account menu"
         >
           <span aria-hidden>☰</span>
@@ -160,7 +165,10 @@ export function CustomerAccountShell({
         <div
           className="cust-menu-backdrop"
           role="presentation"
-          onClick={() => setMenuOpen(false)}
+          onClick={() => {
+            setMenuOpen(false);
+            setDetailsOpen(false);
+          }}
         >
           <aside
             className="cust-menu"
@@ -176,98 +184,137 @@ export function CustomerAccountShell({
               <button
                 type="button"
                 className="cust-icon-btn"
-                onClick={() => setMenuOpen(false)}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setDetailsOpen(false);
+                }}
                 aria-label="Close menu"
               >
                 ✕
               </button>
             </div>
-            <dl className="cust-menu__meta">
-              <div>
-                <dt>Account type</dt>
-                <dd>{customerAccountTypeLabel(home.accountType)}</dd>
-              </div>
-              <div>
-                <dt>Phone</dt>
-                <dd>{home.phone}</dd>
-              </div>
-              <div>
-                <dt>Status</dt>
-                <dd>{home.status.replace(/_/g, " ")}</dd>
-              </div>
-              {home.branchName ? (
-                <div>
-                  <dt>Branch</dt>
-                  <dd>{home.branchName}</dd>
-                </div>
+            <p className="cust-menu__summary">
+              {[customerAccountTypeLabel(home.accountType), home.status.replace(/_/g, " "), home.branchName]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+            <div className="cust-menu__body">
+              <section className="cust-menu__group">
+                <h2>Account</h2>
+                {canSwitch ? (
+                  <button
+                    type="button"
+                    className="cust-menu__action"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setDetailsOpen(false);
+                      setSwitchError(null);
+                      setSwitchOpen(true);
+                    }}
+                  >
+                    Switch account
+                  </button>
+                ) : null}
+                <CustomerCallOffice label="Call office" className="cust-menu__action cust-menu__call" />
+              </section>
+              <section className="cust-menu__group">
+                <h2>Security</h2>
+                <button
+                  type="button"
+                  className="cust-menu__action"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setDetailsOpen(false);
+                    setPinMode("change");
+                    setPinError(null);
+                  }}
+                >
+                  Change PIN
+                </button>
+                <button
+                  type="button"
+                  className="cust-menu__action"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setDetailsOpen(false);
+                    setPinMode("reset");
+                    setPinError(null);
+                    setRecoverQuestion(null);
+                    void startPinRecovery()
+                      .then((result) => setRecoverQuestion(result.question))
+                      .catch((err) => setPinError(toUserFacingError(err, "Visit the office to reset this PIN.")));
+                  }}
+                >
+                  Forgot PIN
+                </button>
+              </section>
+              {!installed ? (
+                <section className="cust-menu__group">
+                  <h2>App</h2>
+                  <button
+                    type="button"
+                    className="cust-menu__action"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setDetailsOpen(false);
+                      onInstall();
+                    }}
+                  >
+                    Install app
+                  </button>
+                </section>
               ) : null}
-              <div>
-                <dt>Last sign-in</dt>
-                <dd>{home.lastSignedInAt ? customerWhen(home.lastSignedInAt) : "This sign-in"}</dd>
-              </div>
-            </dl>
-            <CustomerCallOffice label="Call office" className="cust-menu__action cust-menu__call" />
-            {!installed ? (
+              <section className="cust-menu__group">
+                <button
+                  type="button"
+                  className="cust-menu__details-toggle"
+                  aria-expanded={detailsOpen}
+                  onClick={() => setDetailsOpen((open) => !open)}
+                >
+                  Account details
+                  <span aria-hidden>{detailsOpen ? "▴" : "▾"}</span>
+                </button>
+                {detailsOpen ? (
+                  <dl className="cust-menu__meta">
+                    <div>
+                      <dt>Account type</dt>
+                      <dd>{customerAccountTypeLabel(home.accountType)}</dd>
+                    </div>
+                    <div>
+                      <dt>Phone</dt>
+                      <dd>{home.phone}</dd>
+                    </div>
+                    <div>
+                      <dt>Status</dt>
+                      <dd>{home.status.replace(/_/g, " ")}</dd>
+                    </div>
+                    {home.branchName ? (
+                      <div>
+                        <dt>Branch</dt>
+                        <dd>{home.branchName}</dd>
+                      </div>
+                    ) : null}
+                    <div>
+                      <dt>Last sign-in</dt>
+                      <dd>{home.lastSignedInAt ? customerWhen(home.lastSignedInAt) : "This sign-in"}</dd>
+                    </div>
+                  </dl>
+                ) : null}
+              </section>
+            </div>
+            <div className="cust-menu__foot">
               <button
                 type="button"
-                className="cust-menu__action"
+                className="cust-signout"
                 onClick={() => {
                   setMenuOpen(false);
-                  onInstall();
+                  setDetailsOpen(false);
+                  onLogout();
                 }}
               >
-                Install app
+                Sign out
               </button>
-            ) : null}
-            {canSwitch ? (
-              <button
-                type="button"
-                className="cust-menu__action"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setSwitchError(null);
-                  setSwitchOpen(true);
-                }}
-              >
-                Switch account
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="cust-menu__action"
-              onClick={() => {
-                setMenuOpen(false);
-                setPinMode("change");
-                setPinError(null);
-              }}
-            >
-              Change PIN
-            </button>
-            <button
-              type="button"
-              className="cust-menu__action"
-              onClick={() => {
-                setMenuOpen(false);
-                setPinMode("reset");
-                setPinError(null);
-                setRecoverQuestion(null);
-                void startPinRecovery()
-                  .then((result) => setRecoverQuestion(result.question))
-                  .catch((err) => setPinError(toUserFacingError(err, "Visit the office to reset this PIN.")));
-              }}
-            >
-              Forgot PIN
-            </button>
-            <button
-              type="button"
-              className="cust-signout"
-              onClick={() => {
-                setMenuOpen(false);
-                onLogout();
-              }}
-            >
-              Sign out
-            </button>
+            </div>
           </aside>
         </div>
       ) : null}

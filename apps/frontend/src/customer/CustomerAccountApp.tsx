@@ -1,6 +1,10 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
-import { parseTenantSubdomain } from "@bms/shared";
+import {
+  customerAccountPhoneError,
+  parseTenantSubdomain,
+  sanitizeCustomerAccountPhoneInput
+} from "@bms/shared";
 import type { CustomerAccountChoice } from "@bms/shared";
 import { API_BASE_URL } from "../app/api";
 import { brandColorStyle } from "../app/brandColor";
@@ -104,6 +108,12 @@ export function CustomerAccountApp() {
       if (phoneEl && (/@|[a-z]/i.test(phoneEl.value) || /@|[a-z]/i.test(phone))) {
         phoneEl.value = "";
         setPhone("");
+      } else if (phoneEl) {
+        const sanitized = sanitizeCustomerAccountPhoneInput(phoneEl.value);
+        if (sanitized !== phoneEl.value) {
+          phoneEl.value = sanitized;
+          setPhone(sanitized);
+        }
       }
       if (pinEl && /\D/.test(pinEl.value)) {
         pinEl.value = "";
@@ -183,6 +193,11 @@ export function CustomerAccountApp() {
       setFormError("Enter the phone number registered on the account.");
       return;
     }
+    const phoneError = customerAccountPhoneError(phone);
+    if (phoneError) {
+      setFormError(phoneError);
+      return;
+    }
     setBusy(true);
     setFormError(null);
     try {
@@ -225,6 +240,11 @@ export function CustomerAccountApp() {
   }
 
   async function handleUseSms() {
+    const phoneError = customerAccountPhoneError(phone);
+    if (phoneError) {
+      setFormError(phoneError);
+      return;
+    }
     setBusy(true);
     setFormError(null);
     try {
@@ -239,6 +259,11 @@ export function CustomerAccountApp() {
   }
 
   async function handleStartRecover(accountId?: string) {
+    const phoneError = customerAccountPhoneError(phone);
+    if (phoneError) {
+      setFormError(phoneError);
+      return;
+    }
     const targetId = accountId ?? selectedAccountId;
     setBusy(true);
     setFormError(null);
@@ -411,7 +436,8 @@ export function CustomerAccountApp() {
               name="customer-phone"
               inputMode="tel"
               autoComplete="off"
-              placeholder="0244123456"
+              placeholder="0244123456 or +233244123456"
+              maxLength={13}
               value={phone}
               onAnimationStart={(e) => {
                 if (e.animationName === "cust-autofill-start" && /@|[a-z]/i.test(e.currentTarget.value)) {
@@ -421,7 +447,7 @@ export function CustomerAccountApp() {
               }}
               onChange={(e) => {
                 const next = e.target.value;
-                setPhone(/@|[a-z]/i.test(next) ? "" : next);
+                setPhone(/@|[a-z]/i.test(next) ? "" : sanitizeCustomerAccountPhoneInput(next));
               }}
               required
             />
